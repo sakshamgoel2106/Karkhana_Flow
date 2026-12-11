@@ -125,12 +125,20 @@ const InvoiceDetailModal = ({ isOpen, onClose, invoice: initialInvoice, onPaymen
   };
 
   // Generate UPI QR URI for real scan-to-pay
-  const companyName = invoice.company?.name || 'StockSense Logistics Pvt Ltd';
-  const upiString = `upi://pay?pa=stocksense@hdfcbank&pn=${encodeURIComponent(companyName)}&am=${invoice.totalAmount}&cu=INR&tn=${invoice.invoiceNumber}`;
+  const companyName = invoice.company?.name || 'Company';
+  const companyAddress = [
+    invoice.company?.address,
+    invoice.company?.city,
+    invoice.company?.state,
+    invoice.company?.pincode
+  ].filter(Boolean).join(', ');
+  const companyInitials = companyName.slice(0, 2).toUpperCase();
+  const upiVpa = invoice.company?.email || 'billing@company.local';
+  const upiString = `upi://pay?pa=${encodeURIComponent(upiVpa)}&pn=${encodeURIComponent(companyName)}&am=${invoice.totalAmount}&cu=INR&tn=${invoice.invoiceNumber}`;
   const upiQrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=110x110&data=${encodeURIComponent(upiString)}`;
 
   // Realistic NIC e-Invoice QR code payload
-  const eInvoiceString = `GSTIN:27AABCS1429B1Z1;INV:${invoice.invoiceNumber};DT:${new Date(invoice.invoiceDate).toISOString().slice(0,10)};VAL:${invoice.totalAmount};IRN:4f8b912a7d6e5c83912a7d6e5c83109a823b4912a7d6e5c83210;POS:${invoice.isInterState ? '07' : '27'}`;
+  const eInvoiceString = `GSTIN:${invoice.company?.gstin || 'UNREGISTERED'};INV:${invoice.invoiceNumber};DT:${new Date(invoice.invoiceDate).toISOString().slice(0,10)};VAL:${invoice.totalAmount};POS:${invoice.isInterState ? 'INTERSTATE' : 'INTRASTATE'}`;
   const eInvoiceQrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=110x110&data=${encodeURIComponent(eInvoiceString)}`;
 
   // Group line items by HSN for statutory HSN tax summary table
@@ -424,25 +432,31 @@ const InvoiceDetailModal = ({ isOpen, onClose, invoice: initialInvoice, onPaymen
                 <div className="flex-1">
                   <div className="flex items-center gap-2.5 mb-1">
                     <div className="w-8 h-8 rounded bg-slate-900 text-white font-black flex items-center justify-center text-sm">
-                      SS
+                      {companyInitials}
                     </div>
                     <div>
                       <h1 className="text-lg font-black uppercase tracking-tight text-slate-900">
-                        {invoice.company?.name || 'StockSense India Logistics Private Limited'}
+                        {companyName}
                       </h1>
-                      <div className="text-[10px] text-slate-600 font-medium">
-                        CIN: <span className="font-mono font-bold text-slate-800">U72900MH2022PTC389140</span>
-                      </div>
+                      {invoice.company?.code && (
+                        <div className="text-[10px] text-slate-600 font-medium">
+                          Company Code: <span className="font-mono font-bold text-slate-800">{invoice.company.code}</span>
+                        </div>
+                      )}
                     </div>
                   </div>
 
-                  <div className="text-[10px] text-slate-600 max-w-sm leading-snug">
-                    {invoice.company?.address || 'Regd. Office: Hub #4, Bhiwandi Logistics Corridor, Mankoli Phata, Thane, Maharashtra - 421302'}
-                  </div>
+                  {companyAddress && (
+                    <div className="text-[10px] text-slate-600 max-w-sm leading-snug">
+                      {companyAddress}
+                    </div>
+                  )}
 
                   <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[10px] font-mono">
-                    <div>GSTIN / UIN: <strong className="text-slate-900 font-bold">{invoice.company?.gstin || '27AABCS1429B1Z1'}</strong></div>
-                    <div>State: <strong className="text-slate-900 font-bold">Maharashtra (Code: 27)</strong></div>
+                    <div>GSTIN / UIN: <strong className="text-slate-900 font-bold">{invoice.company?.gstin || 'Not provided'}</strong></div>
+                    {invoice.company?.state && (
+                      <div>State: <strong className="text-slate-900 font-bold">{invoice.company.state}</strong></div>
+                    )}
                   </div>
                 </div>
 
@@ -600,11 +614,14 @@ const InvoiceDetailModal = ({ isOpen, onClose, invoice: initialInvoice, onPaymen
                 </div>
 
                 <div className="p-2 bg-slate-50 border border-slate-200 rounded text-[10px] space-y-0.5">
-                  <div className="font-black text-slate-800 uppercase text-[9px]">Company Remittance Bank Account:</div>
-                  <div>Bank Name: <strong className="text-slate-900">HDFC Bank Limited</strong></div>
-                  <div>A/C Name: <strong className="text-slate-900">StockSense India Logistics Pvt Ltd</strong></div>
-                  <div>Account No: <strong className="font-mono text-slate-900">50200084920194</strong></div>
-                  <div>IFSC Code: <strong className="font-mono text-slate-900">HDFC0000128</strong> (Corporate Branch)</div>
+                  <div className="font-black text-slate-800 uppercase text-[9px]">Billing & Contact Details:</div>
+                  <div>Payee: <strong className="text-slate-900">{companyName}</strong></div>
+                  {invoice.company?.email && (
+                    <div>Email: <strong className="font-mono text-slate-900">{invoice.company.email}</strong></div>
+                  )}
+                  {invoice.company?.phone && (
+                    <div>Phone: <strong className="font-mono text-slate-900">{invoice.company.phone}</strong></div>
+                  )}
                 </div>
               </div>
 
@@ -743,14 +760,14 @@ const InvoiceDetailModal = ({ isOpen, onClose, invoice: initialInvoice, onPaymen
                 <ol className="list-decimal list-inside space-y-0.5 text-slate-600 leading-tight">
                   <li>Goods once sold will not be taken back without valid RMA confirmation.</li>
                   <li>Interest @ 18% per annum will be levied on delayed payments beyond due date.</li>
-                  <li>Subject to Thane / Mumbai Judicial Jurisdiction only. E. & O.E.</li>
+                  <li>Subject to {invoice.company?.city ? `${invoice.company.city} ` : 'local '}jurisdiction. E. & O.E.</li>
                 </ol>
               </div>
 
               <div className="pl-3 flex flex-col justify-between items-end text-right space-y-4 pt-2 sm:pt-0">
                 <div>
                   <div className="font-black text-slate-950 uppercase text-[10px]">
-                    For {invoice.company?.name || 'StockSense India Logistics Pvt Ltd'}
+                    For {companyName}
                   </div>
                   <div className="text-[9px] text-slate-500">Corporate Fulfillment Division</div>
                 </div>

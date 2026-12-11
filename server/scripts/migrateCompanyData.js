@@ -17,8 +17,8 @@ const migrate = async () => {
   console.log('MongoDB connected for company data migration');
 
   // 1. Find or create master primary company
-  let company = await Company.findOne({ code: 'SS-GLOBAL' });
-  let adminUser = await User.findOne({ email: 'demo@stocksense.com' });
+  let company = await Company.findOne({ code: 'KF-GLOBAL' });
+  let adminUser = await User.findOne({ email: 'demo@karkhanaflow.com' });
 
   if (!adminUser) {
     adminUser = await User.findOne({ role: 'ADMIN' }) || await User.findOne({});
@@ -30,10 +30,10 @@ const migrate = async () => {
   }
 
   if (!company) {
-    console.log(`Creating default company 'StockSense Global Logistics' under user ${adminUser.email}...`);
+    console.log(`Creating default company 'KarkhanaFlow Global Logistics' under user ${adminUser.email}...`);
     company = await Company.create({
-      name: 'StockSense Global Logistics',
-      code: 'SS-GLOBAL',
+      name: 'KarkhanaFlow Global Logistics',
+      code: 'KF-GLOBAL',
       createdBy: adminUser._id,
       settings: {
         currency: 'USD',

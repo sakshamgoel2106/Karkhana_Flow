@@ -1,5 +1,4 @@
 const mongoose = require('mongoose');
-const { MongoMemoryServer } = require('mongodb-memory-server');
 const request = require('supertest');
 const jwt = require('jsonwebtoken');
 const crypto = require('crypto');
@@ -12,31 +11,25 @@ const Product = require('../models/Product');
 const Warehouse = require('../models/Warehouse');
 const Stock = require('../models/Stock');
 const Operation = require('../models/Operation');
-
-let mongoServer;
+const { getJwtSecret } = require('../config/env');
+const { connectTestDB, clearTestDB, disconnectTestDB } = require('./testDb');
 
 jest.setTimeout(120000);
 
 beforeAll(async () => {
-  mongoServer = await MongoMemoryServer.create();
-  const uri = mongoServer.getUri();
-  await mongoose.connect(uri);
+  await connectTestDB();
 });
 
 afterAll(async () => {
-  await mongoose.disconnect();
-  await mongoServer.stop();
+  await disconnectTestDB();
 });
 
 afterEach(async () => {
-  const collections = mongoose.connection.collections;
-  for (const key in collections) {
-    await collections[key].deleteMany();
-  }
+  await clearTestDB();
 });
 
 const generateToken = (id) => {
-  return jwt.sign({ id }, process.env.JWT_SECRET || 'secret', {
+  return jwt.sign({ id }, getJwtSecret(), {
     expiresIn: '30d',
   });
 };
@@ -270,12 +263,14 @@ describe('Company Management, Roles & Multi-Tenant Authorization Test Suite', ()
     it('ensures Company B cannot view or modify Company A inventory', async () => {
       // Company A creates Warehouse and Product
       const whA = await Warehouse.create({
-        owner: company._id,
+        company: company._id,
+        owner: adminUser._id,
         name: 'Acme Warehouse Alpha',
         code: 'A-ALPHA'
       });
       const prodA = await Product.create({
-        owner: company._id,
+        company: company._id,
+        owner: adminUser._id,
         name: 'Acme Widget X',
         sku: 'WIDG-X',
         prices: [{ currency: 'USD', amount: 50 }]
@@ -317,12 +312,13 @@ describe('Company Management, Roles & Multi-Tenant Authorization Test Suite', ()
 
   describe('4. Warehouse Scope & Role Separation', () => {
     it('prevents worker from approving transfer operations', async () => {
-      const wh1 = await Warehouse.create({ owner: company._id, name: 'Main', code: 'MAIN' });
-      const wh2 = await Warehouse.create({ owner: company._id, name: 'Branch', code: 'BRAN' });
-      const prod = await Product.create({ owner: company._id, name: 'Item', sku: 'ITM1' });
+      const wh1 = await Warehouse.create({ company: company._id, owner: adminUser._id, name: 'Main', code: 'MAIN' });
+      const wh2 = await Warehouse.create({ company: company._id, owner: adminUser._id, name: 'Branch', code: 'BRAN' });
+      const prod = await Product.create({ company: company._id, owner: adminUser._id, name: 'Item', sku: 'ITM1' });
 
       const op = await Operation.create({
-        owner: company._id,
+        company: company._id,
+        owner: adminUser._id,
         type: 'TRANSFER',
         sourceWarehouse: wh1._id,
         destinationWarehouse: wh2._id,

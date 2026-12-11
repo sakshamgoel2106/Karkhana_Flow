@@ -8,6 +8,7 @@ const Reservations = () => {
   const [reservations, setReservations] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [actionLoadingId, setActionLoadingId] = useState(null);
 
   const fetchReservations = async () => {
     try {
@@ -27,17 +28,21 @@ const Reservations = () => {
   }, []);
 
   const handleAction = async (id, action) => {
+    if (actionLoadingId) return;
     const confirmMsg = action === 'fulfill' 
       ? 'Fulfill this client reservation? This will convert it into an outward delivery.' 
       : 'Cancel this reservation? This will release reserved stock back into general ATP inventory.';
     if (!window.confirm(confirmMsg)) return;
 
     try {
+      setActionLoadingId(id);
       await api.put(`/reservations/${id}/${action}`);
       toast.success(`Reservation ${action === 'fulfill' ? 'fulfilled' : 'cancelled'} successfully!`);
       fetchReservations();
     } catch (err) {
-      toast.error(err.response?.data?.message || `Failed to ${action} reservation`);
+      toast.error(err?.response?.data?.message || `Failed to ${action} reservation`);
+    } finally {
+      setActionLoadingId(null);
     }
   };
 
@@ -144,14 +149,16 @@ const Reservations = () => {
                       {item.status === 'ACTIVE' && (
                         <div className="flex justify-end gap-2">
                           <button 
+                            disabled={actionLoadingId === item._id}
                             onClick={() => handleAction(item._id, 'fulfill')} 
-                            className="bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 px-3 py-1.5 rounded-xl font-bold inline-flex items-center gap-1 shadow-2xs transition-colors"
+                            className="bg-emerald-50 hover:bg-emerald-100 disabled:opacity-50 text-emerald-700 border border-emerald-200 px-3 py-1.5 rounded-xl font-bold inline-flex items-center gap-1 shadow-2xs transition-colors"
                           >
                             <CheckCircle size={14} /> Fulfill
                           </button>
                           <button 
+                            disabled={actionLoadingId === item._id}
                             onClick={() => handleAction(item._id, 'cancel')} 
-                            className="bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 px-3 py-1.5 rounded-xl font-bold inline-flex items-center gap-1 shadow-2xs transition-colors"
+                            className="bg-rose-50 hover:bg-rose-100 disabled:opacity-50 text-rose-700 border border-rose-200 px-3 py-1.5 rounded-xl font-bold inline-flex items-center gap-1 shadow-2xs transition-colors"
                           >
                             <XCircle size={14} /> Release
                           </button>

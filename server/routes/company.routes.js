@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const {
+  getIndustryPresets,
   createCompany,
   getCurrentCompany,
   updateCompanySettings,
@@ -24,6 +25,7 @@ const { protect, requireCompany, authorize } = require('../middleware/auth.middl
 router.use(protect);
 
 // Public onboarding routes for authenticated user
+router.get('/presets', getIndustryPresets);
 router.post('/', createCompany);
 router.post('/invitations/accept', acceptInvitation);
 

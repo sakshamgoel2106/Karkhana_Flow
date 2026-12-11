@@ -1,12 +1,16 @@
-# StockSense
+# KarkhanaFlow
 
-StockSense is a modern multi-warehouse inventory intelligence platform built for companies that manage product catalogs, warehouse movement, stock health, supplier operations, and financial inventory visibility across multiple sites. It combines a production-ready full-stack MERN architecture with advanced decision support features like forecast-driven replenishment, automated transfer recommendations, AI copilots, custody-aware stock aging, and FIFO-based valuation.
+> **Inventory for shops, warehouses, workshops, and factories.**
 
-This project is designed for real-world B2B and distribution operations where inventory is not just a count, but a live operational, financial, and decision-making asset.
+KarkhanaFlow is a modern multi-location inventory intelligence platform built for businesses that manage product catalogs, warehouse and floor stock movement, stock health, supplier operations, and financial inventory visibility across multiple sites. It combines a production-ready full-stack MERN architecture with advanced decision support features like forecast-driven replenishment, automated transfer recommendations, AI copilots, custody-aware stock aging, and FIFO-based valuation.
 
-## Why StockSense exists
+> *Project origin:* KarkhanaFlow began as **StockSense** during a hackathon and is now evolving into a configurable inventory platform across industries while preserving existing data and API compatibility.
 
-Most inventory systems stop at basic stock counts. StockSense goes further by giving teams a single operational layer for:
+This project is designed for real-world B2B, retail, workshop, and distribution operations where inventory is not just a count, but a live operational, financial, and decision-making asset.
+
+## Why KarkhanaFlow exists
+
+Most inventory systems stop at basic stock counts. KarkhanaFlow goes further by giving teams a single operational layer for:
 
 - managing warehouses and team access across locations
 - tracking stock movement in real time
@@ -29,7 +33,7 @@ The system is built around a multi-hub network model. Businesses can manage mult
 Each company operates in its own isolated workspace. The backend applies a tenant-aware plugin that scopes data by company and ownership, which helps enforce business separation and privacy for teams managing multiple organizations or entities.
 
 ### 3. Intelligent replenishment and shortage prevention
-StockSense does not just show current stock; it evaluates risk categories like critical shortage, high risk, reorder soon, and excess inventory using demand trends, lead time, safety stock thresholds, and stock movement history. That turns stock data into operational decisions.
+KarkhanaFlow does not just show current stock; it evaluates risk categories like critical shortage, high risk, reorder soon, and excess inventory using demand trends, lead time, safety stock thresholds, and stock movement history. That turns stock data into operational decisions.
 
 ### 4. Transfer optimization instead of unnecessary buying
 The platform identifies surplus stock in one warehouse and shortage risk in another, then calculates whether an inter-warehouse transfer is faster, safer, and cheaper than reordering from suppliers. It preserves source safety stock and recommends transfer quantities before approvals are processed.
@@ -55,13 +59,13 @@ For sensitive warehouse movements, the workflow supports approval states such as
 Every validated stock movement is recorded in a stock ledger, and audits can be performed by product and warehouse. This ensures traceability from warehouse movements to inventory verification and reconciliation.
 
 ### 9. Finance and operations alignment
-StockSense connects inventory health to business value by combining product cost, warehouse value, and movement history. It supports the practical need to manage both stock level and financial exposure in one place.
+KarkhanaFlow connects inventory health to business value by combining product cost, warehouse value, and movement history. It supports the practical need to manage both stock level and financial exposure in one place.
 
 ---
 
 ## What this project delivers
 
-StockSense is built as a full-stack inventory management and intelligence platform with the following business and technical goals:
+KarkhanaFlow is built as a full-stack inventory management and intelligence platform with the following business and technical goals:
 
 - reduce stockouts and emergency purchasing
 - improve warehouse utilization across regions
@@ -205,7 +209,7 @@ Using stock layers and unit cost, the system calculates inventory value as the s
 - inventory-based financial analysis
 
 ### 14. Demand forecasting and replenishment
-StockSense tracks demand patterns from delivery history and evaluates replenishment risk. It estimates:
+KarkhanaFlow tracks demand patterns from delivery history and evaluates replenishment risk. It estimates:
 
 - lead-time demand
 - stock runway
@@ -254,7 +258,7 @@ Admins can manage:
 - team access by warehouse
 - invitations and access approvals
 
-This makes StockSense suitable for scaling across entire operations teams.
+This makes KarkhanaFlow suitable for scaling across entire operations teams.
 
 ---
 
@@ -320,7 +324,7 @@ This is the engine that makes the platform dependable for operational use.
 ## Repository structure
 
 ```text
-stock_sense-odoo-hackthon/
+karkhana-flow/
 ├── client/                        # React frontend
 │   ├── src/
 │   │   ├── components/
@@ -415,89 +419,156 @@ stock_sense-odoo-hackthon/
 
 ---
 
-## Env setup
+## Environment variables
 
-Create a backend environment file in the server folder:
+Create a backend environment file at `server/.env`:
 
 ```env
 PORT=5000
 NODE_ENV=development
-MONGO_URI=mongodb+srv://<username>:<password>@cluster.mongodb.net/stocksense?retryWrites=true&w=majority
-JWT_SECRET=your_jwt_secret_key_here
+MONGO_URI=mongodb://127.0.0.1:27017/karkhanaflow?replicaSet=rs0
+JWT_SECRET=<strong-random-non-placeholder-secret>
 
+# Optional: SMTP for password reset / invite OTP emails
 SMTP_HOST=smtp.gmail.com
 SMTP_PORT=465
 SMTP_USER=your_email@gmail.com
 SMTP_PASS=your_app_password
 
-GROQ_API_KEY=gsk_your_groq_api_key_here
-GEMINI_API_KEY=your_gemini_api_key_here
+# Optional: AI Copilot & Google OAuth
+GROQ_API_KEY=
+GROQ_MODEL=
+GEMINI_API_KEY=
+GOOGLE_CLIENT_ID=
+
+# Optional: Seed script demo login email (never used automatically by runtime tests)
+DEMO_USER_EMAIL=
 ```
 
-For the frontend, create a local environment file in the client folder:
+> **Startup validation:** `JWT_SECRET` has **no** default fallback. Placeholder strings (`secret`, `your_jwt_secret_key_here`, `changeme`, `default`) or empty values fail validation cleanly via `server/config/env.js`. In `NODE_ENV=production`, both `JWT_SECRET` and `MONGO_URI` are mandatory at boot.
+
+Create a frontend environment file at `client/.env`:
 
 ```env
 VITE_API_BASE_URL=http://localhost:5000/api/v1
+VITE_GOOGLE_CLIENT_ID=
 ```
 
 ---
 
-## Local development
+## Database requirements
 
-### 1. Clone the repo
+- **MongoDB Replica Set Required:** Stock-mutating workflows (receipts, deliveries, transfers, reservation fulfillment, audit approvals, invoice dispatches, purchase-order receipts, production runs, and service-job part issues/returns) use multi-document ACID transactions via `runWithTransaction` in `server/services/inventory.service.js`.
+- If connected to a **standalone** MongoDB instance without replica-set transactions, these operations intentionally abort before modifying records and return HTTP `503`. Use MongoDB Atlas or a local single-node replica set (`rs.initiate()`).
+- **Automated Integration Tests:** `npm test` in `server/` provisions an isolated in-memory replica set (`MongoMemoryReplSet` via `mongodb-memory-server` in `server/tests/testDb.js`) and never connects to your production `MONGO_URI`.
+
+---
+
+## Verified setup, build & test steps
+
+### 1. Clone and install dependencies
 
 ```bash
 git clone https://github.com/sakshamgoel2106/stock_sense-odoo-hackthon.git
 cd stock_sense-odoo-hackthon
+
+cd server && npm install
+cd ../client && npm install
 ```
 
-### 2. Install backend dependencies
+### 2. Run isolated backend integration tests
 
 ```bash
 cd server
-npm install
+npm test
 ```
 
-### 3. Install frontend dependencies
+Runs Jest (`jest --runInBand --detectOpenHandles`) against an isolated `MongoMemoryReplSet`, setting explicit test-only JWT configuration in `server/tests/setupEnv.js`.
+
+### 3. Run frontend lint & production build
 
 ```bash
-cd ../client
-npm install
+cd client
+npm run lint
+npm run build
 ```
 
-### 4. Start the backend
+- `npm run lint` runs `oxlint`.
+- `npm run build` outputs the production static bundle to `client/dist/`.
+
+### 4. Run locally in development or preview mode
 
 ```bash
-cd ../server
+# Terminal 1 (Backend on :5000)
+cd server
 npm run dev
-```
 
-### 5. Start the frontend
-
-```bash
-cd ../client
+# Terminal 2 (Frontend dev on :5173 or preview built dist)
+cd client
 npm run dev
+# Or serve production build: npx vite preview --port 5173
 ```
 
-By default, the frontend runs on a Vite development server and the backend runs on the configured Express port.
+---
+
+## Migrations & Upgrading Existing StockSense Data
+
+- **Backward Compatibility:** Existing `Company`, `Product`, `Warehouse`, `Stock`, `StockLayer`, `Operation`, `Invoice`, and `StockLedger` records remain intact without destructive rewrites. Products missing `trackingMode` operate cleanly as `QUANTITY`-tracked items, while historical `StockLedger` entries and `Invoice` references remain queryable.
+- **Company-Scoped Index Migration (`server/scripts/migrateCompanyIndexes.js`):** Aligns `Product` (`{ company: 1, sku: 1 }`) and `Warehouse` (`{ company: 1, code: 1 }`) unique indexes away from legacy `owner`-scoped indexes:
+  1. Run a **read-only duplicate-detection dry run** (`inspectCompanyIndexMigration`) before replacing any indexes:
+     ```bash
+     cd server
+     node scripts/migrateCompanyIndexes.js
+     ```
+  2. Resolve any reported `missingCompanyCount` or `duplicateGroups` manually — the script never silently merges or deletes records.
+  3. Only once `safeToApply` is true, apply index replacement explicitly against a verified non-production backup first:
+     ```bash
+     node scripts/migrateCompanyIndexes.js --apply
+     ```
+- **Legacy Owner-to-Company Backfill (`server/scripts/migrateCompanyData.js`):** Links pre-tenancy records to a company workspace; inspect and run only after backing up your target database.
+
+---
+
+## Demo Instructions
+
+1. **Seed Isolated Demo Data (Optional local DB only — never point at production Atlas):**
+   ```bash
+   cd server
+   npm run seed
+   ```
+2. **Walkthrough Flows to Verify:**
+   - **Onboarding & Presets:** Create a new company (`/onboarding`) choosing `Retail`, `Grocery/Food`, `Electronics`, `Wholesale/Distribution`, `Manufacturing`, `Service/Repair`, or `Custom` and preview its defaults.
+   - **Variants & Barcodes:** Create product variants (e.g., Blue Shirt Sizes `M` and `L`) with distinct SKUs/barcodes or import via Spreadsheet Import, then scan barcodes on `/receipts/new` and `/deliveries/new`.
+   - **Serial & Lot/FEFO Tracking:** Receive serial-tracked items (e.g. two unique serials) or lot-tracked batches (two expiry dates), verify `/serials` and `/lots` history, dispatch via FEFO, and record customer returns (`SELLABLE` vs `INSPECTION`).
+   - **Purchase Orders & Suppliers:** Create supplier + draft PO (`/purchase-orders`) -> Approve -> Receive partial (e.g. `60` of `100` -> `40` outstanding) -> Cancel remaining or Receive remainder -> inspect linked `PO-*` refs in `/ledger`.
+   - **Manufacturing & Service Workflows:** Define a BOM and execute a Production Run (`/production`) to consume raw materials + wastage and receive finished goods in one transaction; or open a Repair Job (`/service-jobs`), issue spares to a technician, record parts used, and return unused parts back into warehouse stock.
+   - **Unavailable / Reserved Material Guard:** Reserve units on `/reservations`, then attempt a delivery, production run, or service issue exceeding `On-Hand - Reserved` to confirm atomic rejection (`400`) with zero partial stock changes.
+
+---
+
+## Known Limitations
+
+1. **Accounting Valuation Method:** `FIFO` is the only active accounting valuation method; Weighted Average Cost (AVCO) was removed from UI options until backend calculation layers are implemented.
+2. **Replica Set Dependency:** Stock transactions cannot run on a standalone single-instance `mongod`; deployments must use MongoDB Atlas or a replica-set configuration (`rs.initiate()`).
+3. **Frontend Static Analysis Warnings:** `npm run lint` (`oxlint`) passes with `0` errors but currently reports non-blocking unused-import and `react/set-state-in-effect` / `exhaustive-deps` warnings across legacy pages.
+4. **Live Browser E2E Verification:** Interactive Chrome verification requires a running Chrome session with DevTools remote debugging enabled (`DevToolsActivePort`); when headless browser attachment is unavailable, workflow coverage relies on backend Supertest + `MongoMemoryReplSet` integration suites.
+5. **Legacy URLs:** Production hosting/repository links listed below still retain historical `stock-sense` naming until dedicated KarkhanaFlow endpoints are deployed.
 
 ---
 
 ## Deployment notes
 
-The project is structured for deployment in modern hosting environments:
+Keep releases local until explicitly ready to deploy. Hosted infrastructure compatibility:
 
-- Frontend: Vercel or Netlify
-- Backend: Render, Railway, or any Node-compatible hosting service
-- Database: MongoDB Atlas or a self-hosted MongoDB instance
-
-The application is designed to run as a standard full-stack web product with separate frontend and backend services.
+- Frontend: Vercel or Netlify (`client/dist`)
+- Backend: Render, Railway, or Node 18+ host (`NODE_ENV=production`)
+- Database: MongoDB Atlas (replica-set enabled by default)
 
 ---
 
 ## Key operational benefits
 
-StockSense is valuable because it solves the gap between raw inventory data and actionable management decisions. It helps organizations:
+KarkhanaFlow is valuable because it solves the gap between raw inventory data and actionable management decisions. It helps organizations:
 
 - avoid stockouts before they escalate
 - move inventory to the right place faster
@@ -524,7 +595,7 @@ It is a strong base for a real-world stock and supply chain system that can grow
 
 ## Project status
 
-StockSense is already implemented as a working multi-feature inventory management application with company onboarding, warehouse management, stock operations, valuation, risk intelligence, transfer optimization, AI assistant, invoice support, and audit workflows. It is a full product-ready application architecture that can be used as a foundation for production deployment, further expansion, or enterprise customization.
+KarkhanaFlow is already implemented as a working multi-feature inventory management application with company onboarding, warehouse management, stock operations, valuation, risk intelligence, transfer optimization, AI assistant, invoice support, and audit workflows. It is a full product-ready application architecture that can be used as a foundation for production deployment, further expansion, or enterprise customization.
 
 ---
 
@@ -532,8 +603,11 @@ StockSense is already implemented as a working multi-feature inventory managemen
 
 This project is provided for educational, demo, and portfolio use unless otherwise specified by the repository owner.
 
-## Links
+## Links & Legacy Hosted URLs
 
-- Live frontend: https://stock-sense-odoo-hackthon-iv5r.vercel.app/
-- Backend API: https://stock-sense-odoo-hackthon.vercel.app/api/v1
-- Demo video: https://youtu.be/dGGIwiUV6Ug?si=wz78s3EJzpOxL99k
+These hosted endpoints and repository links still carry the original `stock-sense` / `stock_sense` names from the hackathon release and remain active until replacement KarkhanaFlow deployments are provisioned:
+
+- **GitHub Repository** (used in `README.md` clone instructions): https://github.com/sakshamgoel2106/stock_sense-odoo-hackthon
+- **Live Frontend (Vercel)** (used in `README.md` links): https://stock-sense-odoo-hackthon-iv5r.vercel.app/
+- **Backend API (Vercel)** (used in `README.md` links; configure `VITE_API_BASE_URL` in `client/.env` if pointing a build to it): https://stock-sense-odoo-hackthon.vercel.app/api/v1
+- **Demo Video**: https://youtu.be/dGGIwiUV6Ug?si=wz78s3EJzpOxL99k

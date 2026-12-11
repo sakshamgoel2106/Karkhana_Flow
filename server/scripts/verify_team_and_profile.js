@@ -19,7 +19,7 @@ async function testTeamAndProfile() {
   const adminLogin = await req(`${API}/auth/login`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email: 'demo@stocksense.com', password: 'Password123!' })
+    body: JSON.stringify({ email: 'demo@karkhanaflow.com', password: 'Password123!' })
   });
   const adminToken = adminLogin.token;
   const adminHeaders = { 
@@ -56,7 +56,7 @@ async function testTeamAndProfile() {
   console.log('✔ Company settings updated successfully:', settingsRes.company.gstin, settingsRes.company.settings.currency);
 
   // 4. Test Direct Team Member Provisioning
-  const tempEmail = `testworker_${Date.now()}@stocksense.in`;
+  const tempEmail = `testworker_${Date.now()}@karkhanaflow.in`;
   const directMemberRes = await req(`${API}/companies/members/direct`, {
     method: 'POST',
     headers: adminHeaders,
@@ -74,7 +74,7 @@ async function testTeamAndProfile() {
   const managerLogin = await req(`${API}/auth/login`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email: 'manager@stocksense.com', password: 'Password123!' })
+    body: JSON.stringify({ email: 'manager@karkhanaflow.com', password: 'Password123!' })
   });
   const managerToken = managerLogin.token;
   const managerHeaders = { 

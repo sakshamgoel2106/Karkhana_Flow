@@ -5,11 +5,12 @@ const bcrypt = require('bcryptjs');
 const nodemailer = require('nodemailer');
 const crypto = require('crypto');
 const { OAuth2Client } = require('google-auth-library');
+const { getJwtSecret } = require('../config/env');
 
 const client = new OAuth2Client(process.env.GOOGLE_CLIENT_ID);
 
 const generateToken = (id) => {
-  return jwt.sign({ id }, process.env.JWT_SECRET || 'secret', {
+  return jwt.sign({ id }, getJwtSecret(), {
     expiresIn: '30d',
   });
 };
@@ -135,11 +136,11 @@ const forgotPassword = asyncHandler(async (req, res) => {
     });
 
     await transporter.sendMail({
-      from: `"StockSense" <${process.env.SMTP_USER}>`,
+      from: `"KarkhanaFlow" <${process.env.SMTP_USER}>`,
       to: user.email,
-      subject: 'Your Password Reset OTP',
-      text: `Your OTP for password reset is: ${otp}. It is valid for 5 minutes. Do not share it with anyone.`,
-      html: `<p>Your OTP for password reset is: <b>${otp}</b></p><p>It is valid for 5 minutes. Do not share it with anyone.</p>`
+      subject: 'Your KarkhanaFlow Password Reset OTP',
+      text: `Your KarkhanaFlow OTP for password reset is: ${otp}. It is valid for 5 minutes. Do not share it with anyone.`,
+      html: `<p>Your <b>KarkhanaFlow</b> OTP for password reset is: <b>${otp}</b></p><p>It is valid for 5 minutes. Do not share it with anyone.</p>`
     });
   } catch (error) {
     user.resetPasswordOtpHash = undefined;
@@ -255,31 +256,13 @@ const googleAuth = asyncHandler(async (req, res) => {
       await user.save();
     }
   } else {
+    // New Google users start with least-privileged WORKER role and complete onboarding/invitation flow
     user = await User.create({
       name: name,
       email: email,
       googleId: sub,
-      role: 'ADMIN'
+      role: 'WORKER'
     });
-  }
-
-  // Ensure user has access to demo company so all products and features are immediately accessible
-  const Membership = require('../models/Membership');
-  const Company = require('../models/Company');
-  let mem = await Membership.findOne({ userId: user._id, status: { $in: ['ACTIVE', 'PENDING_REMOVAL'] } });
-  if (!mem) {
-    const demoCompany = (await Company.findOne({ code: 'SS-INDIA' })) || 
-                        (await Company.findOne({ code: 'SS-GLOBAL' })) || 
-                        (await Company.findOne({}));
-    if (demoCompany) {
-      await Membership.create({
-        userId: user._id,
-        companyId: demoCompany._id,
-        role: 'COMPANY_ADMIN',
-        status: 'ACTIVE',
-        warehouseIds: []
-      });
-    }
   }
 
   res.json({

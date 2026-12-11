@@ -1,5 +1,4 @@
 const mongoose = require('mongoose');
-const { MongoMemoryServer } = require('mongodb-memory-server');
 const request = require('supertest');
 const jwt = require('jsonwebtoken');
 const app = require('../app');
@@ -10,31 +9,25 @@ const User = require('../models/User');
 const Audit = require('../models/Audit');
 const Company = require('../models/Company');
 const Membership = require('../models/Membership');
-
-let mongoServer;
+const { getJwtSecret } = require('../config/env');
+const { connectTestDB, clearTestDB, disconnectTestDB } = require('./testDb');
 
 jest.setTimeout(120000);
 
 beforeAll(async () => {
-  mongoServer = await MongoMemoryServer.create();
-  const uri = mongoServer.getUri();
-  await mongoose.connect(uri);
+  await connectTestDB();
 });
 
 afterAll(async () => {
-  await mongoose.disconnect();
-  await mongoServer.stop();
+  await disconnectTestDB();
 });
 
 afterEach(async () => {
-  const collections = mongoose.connection.collections;
-  for (const key in collections) {
-    await collections[key].deleteMany();
-  }
+  await clearTestDB();
 });
 
 const generateToken = (id) => {
-  return jwt.sign({ id }, process.env.JWT_SECRET || 'secret', {
+  return jwt.sign({ id }, getJwtSecret(), {
     expiresIn: '30d',
   });
 };
@@ -62,8 +55,8 @@ describe('Smart Stock Audit API', () => {
     productB = await Product.create({ company: company._id, owner: admin._id, name: 'Mouse', sku: 'MOU123', prices: [{ currency: 'USD', amount: 20 }] });
     warehouse = await Warehouse.create({ company: company._id, owner: admin._id, name: 'Main Warehouse', code: 'MAIN1' });
 
-    await Stock.create({ owner: admin._id, product: productA._id, warehouse: warehouse._id, quantity: 50 });
-    await Stock.create({ owner: admin._id, product: productB._id, warehouse: warehouse._id, quantity: 100 });
+    await Stock.create({ company: company._id, owner: admin._id, product: productA._id, warehouse: warehouse._id, quantity: 50 });
+    await Stock.create({ company: company._id, owner: admin._id, product: productB._id, warehouse: warehouse._id, quantity: 100 });
   });
 
   it('1. Staff creates audit and cannot see system quantity before or after submission', async () => {
@@ -103,6 +96,7 @@ describe('Smart Stock Audit API', () => {
 
   it('2. Unauthorized users (staff) cannot access manager approval APIs', async () => {
     const audit = await Audit.create({
+      company: company._id,
       warehouse: warehouse._id,
       status: 'PENDING_REVIEW',
       items: [{ product: productA._id, countedQuantity: 48, systemQuantitySnapshot: 50, variance: -2 }],
@@ -118,6 +112,7 @@ describe('Smart Stock Audit API', () => {
 
   it('3. Correct positive and negative variance calculations on submission', async () => {
     const audit = await Audit.create({
+      company: company._id,
       warehouse: warehouse._id,
       status: 'DRAFT',
       items: [
@@ -138,6 +133,7 @@ describe('Smart Stock Audit API', () => {
 
   it('4. Reasons are mandatory for discrepancies during approval', async () => {
     const audit = await Audit.create({
+      company: company._id,
       warehouse: warehouse._id,
       status: 'PENDING_REVIEW',
       items: [{ product: productA._id, countedQuantity: 48, systemQuantitySnapshot: 50, variance: -2 }],
@@ -155,6 +151,7 @@ describe('Smart Stock Audit API', () => {
 
   it('5. Rejection never changes stock', async () => {
     const audit = await Audit.create({
+      company: company._id,
       warehouse: warehouse._id,
       status: 'PENDING_REVIEW',
       items: [{ product: productA._id, countedQuantity: 48, systemQuantitySnapshot: 50, variance: -2 }],
@@ -172,6 +169,7 @@ describe('Smart Stock Audit API', () => {
 
   it('6. Approval applies the correct stock delta exactly once', async () => {
     const audit = await Audit.create({
+      company: company._id,
       warehouse: warehouse._id,
       status: 'PENDING_REVIEW',
       items: [{ product: productA._id, countedQuantity: 48, systemQuantitySnapshot: 50, variance: -2 }],
@@ -201,6 +199,7 @@ describe('Smart Stock Audit API', () => {
 
   it('7. Stock movement after submission triggers recount-required status', async () => {
     const audit = await Audit.create({
+      company: company._id,
       warehouse: warehouse._id,
       status: 'PENDING_REVIEW',
       items: [{ product: productA._id, countedQuantity: 48, systemQuantitySnapshot: 50, variance: -2 }],
@@ -224,6 +223,7 @@ describe('Smart Stock Audit API', () => {
 
   it('8. Recount preserves prior audit history and creates new draft', async () => {
     const audit = await Audit.create({
+      company: company._id,
       warehouse: warehouse._id,
       status: 'RECOUNT_REQUIRED',
       items: [{ product: productA._id, countedQuantity: 48, systemQuantitySnapshot: 50, variance: -2 }],

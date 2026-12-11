@@ -1,4 +1,4 @@
-# StockSense Advanced API Contracts
+# KarkhanaFlow Advanced API Contracts
 
 ## 1. Stock Aging & Valuation
 **`GET /api/v1/inventory/aging`**

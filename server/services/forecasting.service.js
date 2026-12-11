@@ -5,7 +5,7 @@ const StockLedger = require('../models/StockLedger');
  * Extracts and aggregates daily outbound demand (DELIVERY operations)
  * over a given historical window, filling zero-demand days for continuity.
  */
-const getDailyDemandSeries = async (productId, warehouseId, windowDays = 30) => {
+const getDailyDemandSeries = async (productId, warehouseId, windowDays = 30, companyId = null) => {
   const cutoffDate = new Date();
   cutoffDate.setHours(0, 0, 0, 0);
   cutoffDate.setDate(cutoffDate.getDate() - windowDays);
@@ -15,6 +15,10 @@ const getDailyDemandSeries = async (productId, warehouseId, windowDays = 30) => 
     operationType: 'DELIVERY',
     createdAt: { $gte: cutoffDate }
   };
+
+  if (companyId) {
+    match.company = new mongoose.Types.ObjectId(companyId);
+  }
 
   if (warehouseId) {
     match.warehouse = new mongoose.Types.ObjectId(warehouseId);

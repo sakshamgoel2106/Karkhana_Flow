@@ -174,10 +174,10 @@ const Dashboard = () => {
             </div>
             
             <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-white">
-              Supply Chain Command Center
+              KarkhanaFlow Command Center
             </h1>
             <p className="text-slate-300 text-xs sm:text-sm max-w-2xl leading-relaxed">
-              Real-time multi-hub stock telemetry, FIFO balance sheet asset valuation, and predictive replenishment tracking across India.
+              Inventory for shops, warehouses, workshops, and factories. Real-time multi-location stock telemetry, FIFO valuation, and predictive replenishment tracking.
             </p>
           </div>
 

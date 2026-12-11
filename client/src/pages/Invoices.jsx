@@ -167,7 +167,7 @@ const Invoices = () => {
     const ws = XLSX.utils.json_to_sheet(exportRows);
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'Invoices');
-    XLSX.writeFile(wb, `StockSense_Invoices_${new Date().toISOString().slice(0, 10)}.xlsx`);
+    XLSX.writeFile(wb, `KarkhanaFlow_Invoices_${new Date().toISOString().slice(0, 10)}.xlsx`);
     toast.success('Invoices spreadsheet exported successfully!');
   };
 
@@ -193,7 +193,7 @@ const Invoices = () => {
     const ws = XLSX.utils.json_to_sheet(exportRows);
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'Payment Receipts');
-    XLSX.writeFile(wb, `StockSense_Payment_Receipts_${new Date().toISOString().slice(0, 10)}.xlsx`);
+    XLSX.writeFile(wb, `KarkhanaFlow_Payment_Receipts_${new Date().toISOString().slice(0, 10)}.xlsx`);
     toast.success('Payment receipts spreadsheet exported successfully!');
   };
 

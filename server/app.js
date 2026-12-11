@@ -18,9 +18,18 @@ const auditRoutes = require('./routes/audit.routes');
 const intelligenceRoutes = require('./routes/intelligence.routes');
 const companyRoutes = require('./routes/company.routes');
 const invoiceRoutes = require('./routes/invoice.routes');
+const supplierRoutes = require('./routes/supplier.routes');
+const purchaseOrderRoutes = require('./routes/purchaseOrder.routes');
+const productionRoutes = require('./routes/production.routes');
+const serviceJobRoutes = require('./routes/serviceJob.routes');
 const connectDB = require('./config/db');
 
 require('dotenv').config();
+const { validateConfig } = require('./config/env');
+
+if (process.env.NODE_ENV === 'production') {
+  validateConfig();
+}
 
 const app = express();
 
@@ -45,9 +54,13 @@ app.use('/api/v1/reservations', reservationRoutes);
 app.use('/api/v1/audits', auditRoutes);
 app.use('/api/v1/intelligence', intelligenceRoutes);
 app.use('/api/v1/invoices', invoiceRoutes);
+app.use('/api/v1/suppliers', supplierRoutes);
+app.use('/api/v1/purchase-orders', purchaseOrderRoutes);
+app.use('/api/v1/production', productionRoutes);
+app.use('/api/v1/service-jobs', serviceJobRoutes);
 
 app.get('/', (req, res) => {
-  res.send('StockSense API is running...');
+  res.send('KarkhanaFlow API is running...');
 });
 
 // Error Handling

@@ -1,3 +1,4 @@
+const mongoose = require('mongoose');
 const Stock = require('../models/Stock');
 const Product = require('../models/Product');
 const Warehouse = require('../models/Warehouse');
@@ -8,13 +9,16 @@ const { getDailyDemandSeries, generateForecast } = require('./forecasting.servic
 /**
  * Calculates pending incoming receipts for a specific product and warehouse.
  */
-const getPendingReceiptQuantity = async (productId, warehouseId) => {
-  const operations = await Operation.find({
+const getPendingReceiptQuantity = async (productId, warehouseId, companyId = null) => {
+  const opQuery = {
     type: 'RECEIPT',
     destinationWarehouse: warehouseId,
     status: { $in: ['DRAFT', 'READY'] },
     'items.product': productId
-  });
+  };
+  if (companyId) opQuery.company = companyId;
+
+  const operations = await Operation.find(opQuery);
 
   let pendingQty = 0;
   operations.forEach(op => {
@@ -206,20 +210,29 @@ const computeReplenishmentMetrics = ({ product, warehouse, stock, dailySeries, p
  * for a specific product and warehouse.
  */
 const evaluateReplenishment = async (productId, warehouseId, options = {}) => {
-  const { historyWindowDays = 30 } = options;
+  const { historyWindowDays = 30, companyId = null } = options;
 
-  const product = options.productDoc || await Product.findById(productId);
-  const warehouse = options.warehouseDoc || await Warehouse.findById(warehouseId);
-  const stock = options.stockDoc || await Stock.findOne({ product: productId, warehouse: warehouseId });
+  const prodQuery = { _id: productId };
+  const whQuery = { _id: warehouseId };
+  const stockQuery = { product: productId, warehouse: warehouseId };
+  if (companyId) {
+    prodQuery.company = companyId;
+    whQuery.company = companyId;
+    stockQuery.company = companyId;
+  }
+
+  const product = options.productDoc || await Product.findOne(prodQuery);
+  const warehouse = options.warehouseDoc || await Warehouse.findOne(whQuery);
+  const stock = options.stockDoc || await Stock.findOne(stockQuery);
 
   if (!product || !warehouse) {
     throw new Error('Product or Warehouse not found');
   }
 
-  const dailySeries = options.dailySeries || await getDailyDemandSeries(productId, warehouseId, historyWindowDays);
+  const dailySeries = options.dailySeries || await getDailyDemandSeries(productId, warehouseId, historyWindowDays, companyId);
   const pendingReceipts = options.pendingReceipts !== undefined
     ? options.pendingReceipts
-    : await getPendingReceiptQuantity(productId, warehouseId);
+    : await getPendingReceiptQuantity(productId, warehouseId, companyId);
 
   return computeReplenishmentMetrics({
     product,
@@ -237,30 +250,54 @@ const evaluateReplenishment = async (productId, warehouseId, options = {}) => {
  * High-performance batched execution: runs only 3 parallel DB queries instead of hundreds.
  */
 const getAllReplenishmentRecommendations = async (filter = {}) => {
+  const { companyId, allowedWarehouseIds, warehouse, product } = filter;
   const stockQuery = {};
-  if (filter.warehouse) stockQuery.warehouse = filter.warehouse;
-  if (filter.product) stockQuery.product = filter.product;
+  const opQuery = {
+    type: 'RECEIPT',
+    status: { $in: ['DRAFT', 'READY'] }
+  };
+  const ledgerMatch = {
+    operationType: 'DELIVERY'
+  };
+
+  if (companyId) {
+    const companyObjId = new mongoose.Types.ObjectId(companyId);
+    stockQuery.company = companyObjId;
+    opQuery.company = companyObjId;
+    ledgerMatch.company = companyObjId;
+  }
+
+  if (warehouse) {
+    const whObjId = new mongoose.Types.ObjectId(warehouse);
+    stockQuery.warehouse = whObjId;
+    opQuery.destinationWarehouse = whObjId;
+    ledgerMatch.warehouse = whObjId;
+  } else if (Array.isArray(allowedWarehouseIds) && allowedWarehouseIds.length > 0) {
+    const allowedObjIds = allowedWarehouseIds.map(id => new mongoose.Types.ObjectId(id));
+    stockQuery.warehouse = { $in: allowedObjIds };
+    opQuery.destinationWarehouse = { $in: allowedObjIds };
+    ledgerMatch.warehouse = { $in: allowedObjIds };
+  }
+
+  if (product) {
+    stockQuery.product = new mongoose.Types.ObjectId(product);
+  }
 
   const cutoffDate = new Date();
   cutoffDate.setHours(0, 0, 0, 0);
   cutoffDate.setDate(cutoffDate.getDate() - 30);
+  ledgerMatch.createdAt = { $gte: cutoffDate };
 
-  // Parallel bulk-fetch: all stocks, all pending receipts, and aggregated delivery movements
+  // Parallel bulk-fetch: scoped stocks, pending receipts, and aggregated delivery movements
   const [stocks, pendingOps, rawMovements] = await Promise.all([
     Stock.find(stockQuery)
       .populate('product')
       .populate('warehouse')
       .lean(),
-    Operation.find({
-      type: 'RECEIPT',
-      status: { $in: ['DRAFT', 'READY'] }
-    }).select('destinationWarehouse items').lean(),
+    Operation.find(opQuery).select('destinationWarehouse items').lean(),
     StockLedger.aggregate([
       {
-        $match: {
-          operationType: 'DELIVERY',
-          createdAt: { $gte: cutoffDate }
-        }
+        $match: ledgerMatch
       },
       {
         $group: {

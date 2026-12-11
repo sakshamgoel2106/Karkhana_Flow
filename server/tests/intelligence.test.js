@@ -1,5 +1,4 @@
 const mongoose = require('mongoose');
-const { MongoMemoryServer } = require('mongodb-memory-server');
 const request = require('supertest');
 const jwt = require('jsonwebtoken');
 const app = require('../app');
@@ -16,36 +15,30 @@ const { generateForecast } = require('../services/forecasting.service');
 const { evaluateReplenishment } = require('../services/replenishment.service');
 const { calculateSourceSurplus, findTransferOpportunities } = require('../services/transferOptimizer.service');
 const { runInventorySimulation } = require('../services/simulation.service');
-
-let mongoServer;
+const { getJwtSecret } = require('../config/env');
+const { connectTestDB, clearTestDB, disconnectTestDB } = require('./testDb');
 
 jest.setTimeout(120000);
 
 beforeAll(async () => {
-  mongoServer = await MongoMemoryServer.create();
-  const uri = mongoServer.getUri();
-  await mongoose.connect(uri);
+  await connectTestDB();
 });
 
 afterAll(async () => {
-  await mongoose.disconnect();
-  await mongoServer.stop();
+  await disconnectTestDB();
 });
 
 afterEach(async () => {
-  const collections = mongoose.connection.collections;
-  for (const key in collections) {
-    await collections[key].deleteMany();
-  }
+  await clearTestDB();
 });
 
 const generateToken = (id) => {
-  return jwt.sign({ id }, process.env.JWT_SECRET || 'secret', {
+  return jwt.sign({ id }, getJwtSecret(), {
     expiresIn: '30d',
   });
 };
 
-describe('StockSense AI Intelligence Platform Test Suite', () => {
+describe('KarkhanaFlow AI Intelligence Platform Test Suite', () => {
   let user, token, product, whA, whB, company, membership;
 
   beforeEach(async () => {
@@ -104,6 +97,7 @@ describe('StockSense AI Intelligence Platform Test Suite', () => {
   describe('1. Replenishment & Stockout Engine', () => {
     it('calculates available stock considering active reservations', async () => {
       await Stock.create({
+        company: company._id,
         owner: user._id,
         product: product._id,
         warehouse: whA._id,
@@ -119,6 +113,7 @@ describe('StockSense AI Intelligence Platform Test Suite', () => {
 
     it('identifies CRITICAL risk when runway is <= supplier lead time', async () => {
       await Stock.create({
+        company: company._id,
         owner: user._id,
         product: product._id,
         warehouse: whA._id,
@@ -132,6 +127,7 @@ describe('StockSense AI Intelligence Platform Test Suite', () => {
         const d = new Date(now);
         d.setDate(d.getDate() - i);
         await StockLedger.create({
+          company: company._id,
           owner: user._id,
           operationType: 'DELIVERY',
           product: product._id,
@@ -152,6 +148,7 @@ describe('StockSense AI Intelligence Platform Test Suite', () => {
 
     it('handles zero demand gracefully with INSUFFICIENT_DATA status', async () => {
       await Stock.create({
+        company: company._id,
         owner: user._id,
         product: product._id,
         warehouse: whA._id,
@@ -186,6 +183,7 @@ describe('StockSense AI Intelligence Platform Test Suite', () => {
     it('safeguards source warehouse safety stock during surplus calculation', async () => {
       // Source has 40 units, but high demand requiring 35 units in reserve
       await Stock.create({
+        company: company._id,
         owner: user._id,
         product: product._id,
         warehouse: whB._id,
@@ -199,6 +197,7 @@ describe('StockSense AI Intelligence Platform Test Suite', () => {
         const d = new Date(now);
         d.setDate(d.getDate() - i);
         await StockLedger.create({
+          company: company._id,
           owner: user._id,
           operationType: 'DELIVERY',
           product: product._id,
@@ -220,6 +219,7 @@ describe('StockSense AI Intelligence Platform Test Suite', () => {
     it('identifies feasible transfer opportunity and ranks speed and capital savings', async () => {
       // Shortage in Chicago (24 units, demand 6/day)
       await Stock.create({
+        company: company._id,
         owner: user._id,
         product: product._id,
         warehouse: whA._id,
@@ -228,6 +228,7 @@ describe('StockSense AI Intelligence Platform Test Suite', () => {
       });
       // Surplus in Dallas (140 units, low demand)
       await Stock.create({
+        company: company._id,
         owner: user._id,
         product: product._id,
         warehouse: whB._id,
@@ -241,6 +242,7 @@ describe('StockSense AI Intelligence Platform Test Suite', () => {
         const d = new Date(now);
         d.setDate(d.getDate() - i);
         await StockLedger.create({
+          company: company._id,
           owner: user._id,
           operationType: 'DELIVERY',
           product: product._id,
@@ -264,6 +266,7 @@ describe('StockSense AI Intelligence Platform Test Suite', () => {
   describe('4. What-If Simulation Isolation', () => {
     it('simulates trajectory without mutating database records', async () => {
       await Stock.create({
+        company: company._id,
         owner: user._id,
         product: product._id,
         warehouse: whA._id,

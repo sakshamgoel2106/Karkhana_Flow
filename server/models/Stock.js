@@ -16,6 +16,12 @@ const stockSchema = new mongoose.Schema({
     required: true,
     default: 0,
     min: [0, 'Reserved quantity cannot be negative']
+  },
+  inspectionQuantity: {
+    type: Number,
+    required: true,
+    default: 0,
+    min: [0, 'Inspection quantity cannot be negative']
   }
 }, { timestamps: true });
 

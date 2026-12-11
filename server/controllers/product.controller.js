@@ -1,13 +1,128 @@
 const asyncHandler = require('express-async-handler');
+const mongoose = require('mongoose');
 const Product = require('../models/Product');
 const Stock = require('../models/Stock');
+const StockLayer = require('../models/StockLayer');
 const StockLedger = require('../models/StockLedger');
+const Operation = require('../models/Operation');
+const Reservation = require('../models/Reservation');
+const {
+  isValidTrackingMode,
+  getEffectiveTrackingMode,
+} = require('../config/industryPresets');
+
+function sanitizeVariantAttributes(rawAttributes) {
+  if (rawAttributes === undefined || rawAttributes === null) return undefined;
+  if (!Array.isArray(rawAttributes)) {
+    const err = new Error('variantAttributes must be an array of { name, value } entries');
+    err.statusCode = 400;
+    throw err;
+  }
+
+  const sanitized = [];
+  for (const attr of rawAttributes) {
+    const name = attr?.name !== undefined ? String(attr.name).trim() : '';
+    const value = attr?.value !== undefined ? String(attr.value).trim() : '';
+    if (!name && !value) continue;
+    if (!name || !value) {
+      const err = new Error('Each variant attribute requires both a name and a value');
+      err.statusCode = 400;
+      throw err;
+    }
+    sanitized.push({ name, value });
+  }
+  return sanitized;
+}
+
+async function resolveParentProduct(rawParentId, companyId, selfProductId = null) {
+  if (rawParentId === undefined) return undefined;
+  if (rawParentId === null || rawParentId === '') return null;
+
+  const parentIdStr = String(rawParentId._id || rawParentId).trim();
+  if (!mongoose.Types.ObjectId.isValid(parentIdStr)) {
+    const err = new Error('Invalid parentProduct ID');
+    err.statusCode = 400;
+    throw err;
+  }
+  if (selfProductId && String(selfProductId) === parentIdStr) {
+    const err = new Error('A product cannot be set as a variant of itself');
+    err.statusCode = 400;
+    throw err;
+  }
+
+  const query = { _id: parentIdStr };
+  if (companyId) query.company = companyId;
+  const parent = await Product.findOne(query).select('_id parentProduct');
+  if (!parent) {
+    const err = new Error('Referenced parent product not found in the active company');
+    err.statusCode = 400;
+    throw err;
+  }
+  return parent._id;
+}
+
+async function evaluateTrackingTransition(productId, companyId, currentMode, nextMode = null) {
+  const scopeFilter = { product: productId };
+  if (companyId) scopeFilter.company = companyId;
+
+  const [stocks, layers, activeReservationsCount, draftOperationsCount] = await Promise.all([
+    Stock.find(scopeFilter).select('quantity reservedQuantity inspectionQuantity').lean(),
+    StockLayer.find({ ...scopeFilter, remainingQuantity: { $gt: 0 } }).select('remainingQuantity').lean(),
+    Reservation.countDocuments({ ...scopeFilter, status: 'ACTIVE' }),
+    Operation.countDocuments({
+      ...(companyId ? { company: companyId } : {}),
+      status: 'DRAFT',
+      'items.product': productId,
+    }),
+  ]);
+
+  const onHandQuantity = stocks.reduce((sum, s) => sum + (Number(s.quantity) || 0), 0);
+  const reservedQuantity = stocks.reduce((sum, s) => sum + (Number(s.reservedQuantity) || 0), 0);
+  const inspectionQuantity = stocks.reduce((sum, s) => sum + (Number(s.inspectionQuantity) || 0), 0);
+  const remainingLayerQuantity = layers.reduce((sum, l) => sum + (Number(l.remainingQuantity) || 0), 0);
+
+  const blockers = {
+    onHandQuantity,
+    reservedQuantity,
+    inspectionQuantity,
+    remainingLayerQuantity,
+    activeReservationsCount,
+    draftOperationsCount,
+  };
+
+  const hasBlockers =
+    onHandQuantity > 0 ||
+    reservedQuantity > 0 ||
+    inspectionQuantity > 0 ||
+    remainingLayerQuantity > 0 ||
+    activeReservationsCount > 0 ||
+    draftOperationsCount > 0;
+
+  const allowed = !nextMode || nextMode === currentMode || !hasBlockers;
+
+  let reason = null;
+  if (hasBlockers) {
+    const parts = [];
+    if (onHandQuantity > 0) parts.push(`${onHandQuantity} unit(s) on hand`);
+    if (reservedQuantity > 0 || activeReservationsCount > 0) {
+      parts.push(`${reservedQuantity} reserved unit(s) / ${activeReservationsCount} active reservation(s)`);
+    }
+    if (draftOperationsCount > 0) parts.push(`${draftOperationsCount} open draft operation(s)`);
+    reason =
+      `Cannot change tracking mode while ${parts.join(', ')} exist. ` +
+      'To transition safely without reinterpreting old stock or historical ledger entries: ' +
+      '1) complete or cancel active reservations and draft operations, and ' +
+      '2) bring on-hand stock across all warehouses to 0 via a validated Delivery, Adjustment, or Audit, then update the tracking mode.';
+  }
+
+  return { allowed, hasBlockers, blockers, reason };
+}
 
 // @desc    Get all products
 // @route   GET /api/v1/products
 // @access  Private
 const getProducts = asyncHandler(async (req, res) => {
-  const { search, category, status } = req.query;
+  const { search, category, status, trackingMode, parentProduct } = req.query;
   const filter = {};
 
   if (req.company) {
@@ -17,14 +132,86 @@ const getProducts = asyncHandler(async (req, res) => {
   if (search) {
     filter.$or = [
       { name: { $regex: search, $options: 'i' } },
-      { sku: { $regex: search, $options: 'i' } }
+      { sku: { $regex: search, $options: 'i' } },
+      { barcode: { $regex: search, $options: 'i' } }
     ];
   }
   if (category) filter.category = category;
   if (status) filter.status = status;
+  if (trackingMode) {
+    if (!isValidTrackingMode(trackingMode)) {
+      res.status(400);
+      throw new Error(`Invalid trackingMode '${trackingMode}'`);
+    }
+    if (trackingMode === 'QUANTITY') {
+      filter.$and = [
+        ...(filter.$and || []),
+        { $or: [{ trackingMode: 'QUANTITY' }, { trackingMode: { $exists: false } }, { trackingMode: null }] },
+      ];
+    } else {
+      filter.trackingMode = trackingMode;
+    }
+  }
+  if (parentProduct === 'root') {
+    filter.parentProduct = null;
+  } else if (parentProduct) {
+    filter.parentProduct = parentProduct;
+  }
 
-  const products = await Product.find(filter).sort({ createdAt: -1 });
+  const products = await Product.find(filter)
+    .populate('parentProduct', 'name sku trackingMode')
+    .sort({ createdAt: -1 });
   res.json(products);
+});
+
+// @desc    Lookup product(s) by exact barcode/SKU or search term
+// @route   GET /api/v1/products/lookup
+// @access  Private
+const lookupProductByCode = asyncHandler(async (req, res) => {
+  const code = String(req.query.code || req.query.barcode || req.query.search || '').trim();
+  if (!code) {
+    res.status(400);
+    throw new Error('Provide code or barcode query parameter');
+  }
+
+  const companyFilter = req.company ? { company: req.company._id } : {};
+  const escapeRegex = (str) => str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const exactRegex = new RegExp(`^${escapeRegex(code)}$`, 'i');
+
+  const exactMatch = await Product.findOne({
+    ...companyFilter,
+    $or: [{ barcode: exactRegex }, { sku: exactRegex }],
+  }).populate('parentProduct', 'name sku trackingMode');
+
+  const partialMatches = await Product.find({
+    ...companyFilter,
+    $or: [
+      { barcode: { $regex: escapeRegex(code), $options: 'i' } },
+      { sku: { $regex: escapeRegex(code), $options: 'i' } },
+      { name: { $regex: escapeRegex(code), $options: 'i' } },
+    ],
+  })
+    .populate('parentProduct', 'name sku trackingMode')
+    .limit(20)
+    .sort({ createdAt: -1 });
+
+  res.json({
+    exactMatch: exactMatch || null,
+    matches: partialMatches,
+  });
+});
+
+// @desc    Get distinct product categories from active company's catalog
+// @route   GET /api/v1/products/categories
+// @access  Private
+const getProductCategories = asyncHandler(async (req, res) => {
+  const filter = { company: req.company._id };
+  const rawCategories = await Product.distinct('category', filter);
+  const categories = rawCategories
+    .map(c => (typeof c === 'string' ? c.trim() : ''))
+    .filter(Boolean)
+    .sort((a, b) => a.localeCompare(b));
+  res.json(categories);
 });
 
 // @desc    Create a product
@@ -32,10 +219,16 @@ const getProducts = asyncHandler(async (req, res) => {
 // @access  Private
 const createProduct = asyncHandler(async (req, res) => {
   const { 
-    name, sku, description, category, prices, costPrice,
+    name, sku, barcode, description, category, prices, costPrice,
     leadTimeDays, safetyStockDays, minOrderQuantity,
-    unitOfMeasure, reorderLevel, status 
+    unitOfMeasure, reorderLevel, status,
+    trackingMode, parentProduct, variantAttributes
   } = req.body;
+
+  if (trackingMode !== undefined && !isValidTrackingMode(trackingMode)) {
+    res.status(400);
+    throw new Error(`Invalid tracking mode '${trackingMode}'. Supported values: QUANTITY, LOT_BATCH, SERIAL.`);
+  }
 
   const skuQuery = { sku };
   if (req.company) skuQuery.company = req.company._id;
@@ -46,18 +239,36 @@ const createProduct = asyncHandler(async (req, res) => {
     throw new Error('Product with this SKU already exists');
   }
 
+  const cleanBarcode = barcode !== undefined && barcode !== null ? String(barcode).trim() : '';
+  if (cleanBarcode) {
+    const barcodeQuery = { barcode: new RegExp(`^${cleanBarcode.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i') };
+    if (req.company) barcodeQuery.company = req.company._id;
+    const dupBarcode = await Product.findOne(barcodeQuery);
+    if (dupBarcode) {
+      res.status(400);
+      throw new Error(`Product with barcode '${cleanBarcode}' already exists in active company`);
+    }
+  }
+
+  const sanitizedAttributes = sanitizeVariantAttributes(variantAttributes);
+  const resolvedParent = await resolveParentProduct(parentProduct, req.company?._id);
+
   const product = await Product.create({
-    name, sku, description, category, prices, 
+    name, sku, barcode: cleanBarcode, description, category, prices, 
     costPrice: costPrice !== undefined ? costPrice : (prices?.[0]?.amount || 0),
     leadTimeDays: leadTimeDays || 4,
     safetyStockDays: safetyStockDays || 3,
     minOrderQuantity: minOrderQuantity || 1,
     unitOfMeasure, reorderLevel, status,
+    trackingMode: trackingMode || 'QUANTITY',
+    parentProduct: resolvedParent ?? null,
+    variantAttributes: sanitizedAttributes || [],
     company: req.company?._id,
     owner: req.user._id
   });
 
-  res.status(201).json(product);
+  const populated = await Product.findById(product._id).populate('parentProduct', 'name sku trackingMode');
+  res.status(201).json(populated || product);
 });
 
 // @desc    Get product by ID
@@ -67,7 +278,7 @@ const getProductById = asyncHandler(async (req, res) => {
   const query = { _id: req.params.id };
   if (req.company) query.company = req.company._id;
 
-  const product = await Product.findOne(query);
+  const product = await Product.findOne(query).populate('parentProduct', 'name sku trackingMode');
   if (product) {
     res.json(product);
   } else {
@@ -76,15 +287,44 @@ const getProductById = asyncHandler(async (req, res) => {
   }
 });
 
+// @desc    Check whether a product can safely transition its tracking mode
+// @route   GET /api/v1/products/:id/tracking-eligibility
+// @access  Private
+const getTrackingEligibility = asyncHandler(async (req, res) => {
+  const query = { _id: req.params.id };
+  if (req.company) query.company = req.company._id;
+
+  const product = await Product.findOne(query);
+  if (!product) {
+    res.status(404);
+    throw new Error('Product not found');
+  }
+
+  const currentTrackingMode = getEffectiveTrackingMode(product);
+  const eligibility = await evaluateTrackingTransition(product._id, req.company?._id, currentTrackingMode);
+  res.json({
+    productId: product._id,
+    currentTrackingMode,
+    canChangeTrackingMode: !eligibility.hasBlockers,
+    ...eligibility,
+  });
+});
+
 // @desc    Update a product
 // @route   PUT /api/v1/products/:id
 // @access  Private
 const updateProduct = asyncHandler(async (req, res) => {
   const { 
-    name, sku, description, category, prices, costPrice,
+    name, sku, barcode, description, category, prices, costPrice,
     leadTimeDays, safetyStockDays, minOrderQuantity,
-    unitOfMeasure, reorderLevel, status 
+    unitOfMeasure, reorderLevel, status,
+    trackingMode, parentProduct, variantAttributes
   } = req.body;
+
+  if (trackingMode !== undefined && !isValidTrackingMode(trackingMode)) {
+    res.status(400);
+    throw new Error(`Invalid tracking mode '${trackingMode}'. Supported values: QUANTITY, LOT_BATCH, SERIAL.`);
+  }
 
   const query = { _id: req.params.id };
   if (req.company) query.company = req.company._id;
@@ -102,6 +342,45 @@ const updateProduct = asyncHandler(async (req, res) => {
       }
     }
 
+    if (barcode !== undefined) {
+      const cleanBarcode = barcode !== null ? String(barcode).trim() : '';
+      if (cleanBarcode && cleanBarcode.toLowerCase() !== (product.barcode || '').toLowerCase()) {
+        const barcodeQuery = {
+          _id: { $ne: product._id },
+          barcode: new RegExp(`^${cleanBarcode.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i'),
+        };
+        if (req.company) barcodeQuery.company = req.company._id;
+        const dupBarcode = await Product.findOne(barcodeQuery);
+        if (dupBarcode) {
+          res.status(400);
+          throw new Error(`Product with barcode '${cleanBarcode}' already exists in active company`);
+        }
+      }
+      product.barcode = cleanBarcode;
+    }
+
+    const currentMode = getEffectiveTrackingMode(product);
+    if (trackingMode !== undefined && trackingMode !== currentMode) {
+      const transition = await evaluateTrackingTransition(
+        product._id,
+        req.company?._id,
+        currentMode,
+        trackingMode
+      );
+      if (!transition.allowed) {
+        return res.status(409).json({
+          message: transition.reason,
+          code: 'TRACKING_MODE_TRANSITION_BLOCKED',
+          fromTrackingMode: currentMode,
+          toTrackingMode: trackingMode,
+          blockers: transition.blockers,
+        });
+      }
+    }
+
+    const sanitizedAttributes = sanitizeVariantAttributes(variantAttributes);
+    const resolvedParent = await resolveParentProduct(parentProduct, req.company?._id, product._id);
+
     product.name = name || product.name;
     product.sku = sku || product.sku;
     product.description = description !== undefined ? description : product.description;
@@ -114,9 +393,17 @@ const updateProduct = asyncHandler(async (req, res) => {
     product.unitOfMeasure = unitOfMeasure !== undefined ? unitOfMeasure : product.unitOfMeasure;
     product.reorderLevel = reorderLevel !== undefined ? reorderLevel : product.reorderLevel;
     product.status = status || product.status;
+    if (trackingMode !== undefined) {
+      product.trackingMode = trackingMode;
+    } else if (!product.trackingMode) {
+      product.trackingMode = 'QUANTITY';
+    }
+    if (resolvedParent !== undefined) product.parentProduct = resolvedParent;
+    if (sanitizedAttributes !== undefined) product.variantAttributes = sanitizedAttributes;
 
     const updatedProduct = await product.save();
-    res.json(updatedProduct);
+    const populated = await Product.findById(updatedProduct._id).populate('parentProduct', 'name sku trackingMode');
+    res.json(populated || updatedProduct);
   } else {
     res.status(404);
     throw new Error('Product not found');
@@ -137,14 +424,14 @@ const deleteProduct = asyncHandler(async (req, res) => {
     throw new Error('Product not found');
   }
 
-  // Check if product is in use in Stock or Ledger
-  const stockExists = await Stock.findOne({ product: product._id, quantity: { $gt: 0 } });
+  // Check if product is in use in Stock or Ledger within active company
+  const stockExists = await Stock.findOne({ company: req.company._id, product: product._id, quantity: { $gt: 0 } });
   if (stockExists) {
     res.status(400);
     throw new Error('Cannot delete product with existing stock in a warehouse. Archive it instead.');
   }
 
-  const ledgerExists = await StockLedger.findOne({ product: product._id });
+  const ledgerExists = await StockLedger.findOne({ company: req.company._id, product: product._id });
   if (ledgerExists) {
     res.status(400);
     throw new Error('Cannot delete product with operation history. Archive it instead.');
@@ -168,22 +455,31 @@ const createProductsBulk = asyncHandler(async (req, res) => {
   const companyId = req.company ? req.company._id : null;
   const ownerId = req.user ? req.user._id : null;
 
-  // Fetch existing SKUs for duplicate detection
+  // Fetch existing SKUs & barcodes for duplicate detection and ParentSKU resolution
   const skuQuery = {};
   if (companyId) skuQuery.company = companyId;
-  const existingProducts = await Product.find(skuQuery).select('sku');
-  const existingSkuSet = new Set(existingProducts.map(p => p.sku.toLowerCase().trim()));
+  const existingProducts = await Product.find(skuQuery).select('sku barcode');
+  const existingSkuToId = new Map(existingProducts.map(p => [p.sku.toLowerCase().trim(), p._id]));
+  const existingBarcodeSet = new Set(
+    existingProducts
+      .map(p => (p.barcode || '').toLowerCase().trim())
+      .filter(Boolean)
+  );
 
   const created = [];
   const errors = [];
   const seenBatchSkus = new Set();
+  const seenBatchBarcodes = new Set();
 
+  // First validate standalone fields and build candidate queue so parents resolve regardless of row order
+  const pendingRows = [];
   for (let idx = 0; idx < products.length; idx++) {
     const p = products[idx];
     const rowNum = idx + 1;
 
     const name = p.name ? String(p.name).trim() : '';
     const sku = p.sku ? String(p.sku).trim() : '';
+    const barcode = p.barcode !== undefined && p.barcode !== null ? String(p.barcode).trim() : '';
 
     if (!name) {
       errors.push({ row: rowNum, sku, error: 'Product name is required' });
@@ -195,7 +491,7 @@ const createProductsBulk = asyncHandler(async (req, res) => {
     }
 
     const skuLower = sku.toLowerCase();
-    if (existingSkuSet.has(skuLower)) {
+    if (existingSkuToId.has(skuLower)) {
       errors.push({ row: rowNum, sku, error: `SKU "${sku}" already exists in company catalog` });
       continue;
     }
@@ -203,39 +499,149 @@ const createProductsBulk = asyncHandler(async (req, res) => {
       errors.push({ row: rowNum, sku, error: `Duplicate SKU "${sku}" found multiple times in this batch` });
       continue;
     }
-    seenBatchSkus.add(skuLower);
 
-    try {
-      const currency = p.currency || (req.company?.settings?.currency || 'INR');
-      const amount = Number(p.price !== undefined ? p.price : (p.amount !== undefined ? p.amount : (p.prices?.[0]?.amount || 0)));
-      const costPrice = Number(p.costPrice !== undefined ? p.costPrice : (amount * 0.7));
-      const leadTimeDays = Number(p.leadTimeDays || 4);
-      const safetyStockDays = Number(p.safetyStockDays || 3);
-      const minOrderQuantity = Number(p.minOrderQuantity || 1);
-      const reorderLevel = Number(p.reorderLevel || 0);
-
-      const newProduct = await Product.create({
-        name,
-        sku,
-        description: p.description || '',
-        category: p.category || 'General',
-        prices: [{ currency, amount: isNaN(amount) ? 0 : amount }],
-        costPrice: isNaN(costPrice) ? 0 : costPrice,
-        leadTimeDays: isNaN(leadTimeDays) ? 4 : leadTimeDays,
-        safetyStockDays: isNaN(safetyStockDays) ? 3 : safetyStockDays,
-        minOrderQuantity: isNaN(minOrderQuantity) ? 1 : minOrderQuantity,
-        unitOfMeasure: p.unitOfMeasure || 'Units',
-        reorderLevel: isNaN(reorderLevel) ? 0 : reorderLevel,
-        status: p.status === 'ARCHIVED' ? 'ARCHIVED' : 'ACTIVE',
-        company: companyId,
-        owner: ownerId
-      });
-
-      existingSkuSet.add(skuLower);
-      created.push(newProduct);
-    } catch (err) {
-      errors.push({ row: rowNum, sku, error: err.message });
+    const barcodeLower = barcode.toLowerCase();
+    if (barcodeLower) {
+      if (existingBarcodeSet.has(barcodeLower)) {
+        errors.push({ row: rowNum, sku, error: `Barcode "${barcode}" already exists in company catalog` });
+        continue;
+      }
+      if (seenBatchBarcodes.has(barcodeLower)) {
+        errors.push({ row: rowNum, sku, error: `Duplicate barcode "${barcode}" found multiple times in this batch` });
+        continue;
+      }
+      seenBatchBarcodes.add(barcodeLower);
     }
+
+    const bulkTrackingMode = p.trackingMode ? String(p.trackingMode).trim().toUpperCase() : 'QUANTITY';
+    if (!isValidTrackingMode(bulkTrackingMode)) {
+      errors.push({ row: rowNum, sku, error: `Invalid trackingMode "${p.trackingMode}"` });
+      continue;
+    }
+
+    let sanitizedAttrs = [];
+    try {
+      if (Array.isArray(p.variantAttributes)) {
+        sanitizedAttrs = sanitizeVariantAttributes(p.variantAttributes) || [];
+      } else if (typeof p.variantAttributes === 'string' && p.variantAttributes.trim()) {
+        const rawStr = p.variantAttributes.trim();
+        if (rawStr.startsWith('[')) {
+          sanitizedAttrs = sanitizeVariantAttributes(JSON.parse(rawStr)) || [];
+        } else {
+          sanitizedAttrs = rawStr
+            .split(/[;,]/)
+            .map(pair => pair.trim())
+            .filter(Boolean)
+            .map(pair => {
+              const sep = pair.includes(':') ? ':' : '=';
+              const [k, ...rest] = pair.split(sep);
+              return { name: (k || '').trim(), value: rest.join(sep).trim() };
+            })
+            .filter(a => a.name && a.value);
+        }
+      }
+    } catch (attrErr) {
+      errors.push({ row: rowNum, sku, error: attrErr.message });
+      continue;
+    }
+
+    seenBatchSkus.add(skuLower);
+    pendingRows.push({
+      rowNum,
+      name,
+      sku,
+      skuLower,
+      barcode,
+      barcodeLower,
+      bulkTrackingMode,
+      sanitizedAttrs,
+      parentSku: p.parentSku ? String(p.parentSku).trim() : '',
+      rawParentId: p.parentProduct || null,
+      raw: p,
+    });
+  }
+
+  let remaining = pendingRows;
+  let progress = true;
+  while (remaining.length > 0 && progress) {
+    progress = false;
+    const nextRemaining = [];
+
+    for (const entry of remaining) {
+      let resolvedParent = null;
+      if (entry.rawParentId) {
+        try {
+          resolvedParent = await resolveParentProduct(entry.rawParentId, companyId);
+        } catch (err) {
+          errors.push({ row: entry.rowNum, sku: entry.sku, error: err.message });
+          progress = true;
+          continue;
+        }
+      } else if (entry.parentSku) {
+        const parentKey = entry.parentSku.toLowerCase();
+        if (parentKey === entry.skuLower) {
+          errors.push({ row: entry.rowNum, sku: entry.sku, error: 'A product cannot reference itself as parentSku' });
+          progress = true;
+          continue;
+        }
+        const matchedId = existingSkuToId.get(parentKey);
+        if (!matchedId) {
+          nextRemaining.push(entry);
+          continue;
+        }
+        resolvedParent = matchedId;
+      }
+
+      try {
+        const p = entry.raw;
+        const currency = p.currency || (req.company?.settings?.currency || 'INR');
+        const amount = Number(p.price !== undefined ? p.price : (p.amount !== undefined ? p.amount : (p.prices?.[0]?.amount || 0)));
+        const costPrice = Number(p.costPrice !== undefined ? p.costPrice : (amount * 0.7));
+        const leadTimeDays = Number(p.leadTimeDays || 4);
+        const safetyStockDays = Number(p.safetyStockDays || 3);
+        const minOrderQuantity = Number(p.minOrderQuantity || 1);
+        const reorderLevel = Number(p.reorderLevel || 0);
+
+        const newProduct = await Product.create({
+          name: entry.name,
+          sku: entry.sku,
+          barcode: entry.barcode,
+          description: p.description || '',
+          category: p.category || 'General',
+          prices: [{ currency, amount: isNaN(amount) ? 0 : amount }],
+          costPrice: isNaN(costPrice) ? 0 : costPrice,
+          leadTimeDays: isNaN(leadTimeDays) ? 4 : leadTimeDays,
+          safetyStockDays: isNaN(safetyStockDays) ? 3 : safetyStockDays,
+          minOrderQuantity: isNaN(minOrderQuantity) ? 1 : minOrderQuantity,
+          unitOfMeasure: p.unitOfMeasure || 'Units',
+          reorderLevel: isNaN(reorderLevel) ? 0 : reorderLevel,
+          trackingMode: entry.bulkTrackingMode,
+          parentProduct: resolvedParent,
+          variantAttributes: entry.sanitizedAttrs,
+          status: p.status === 'ARCHIVED' ? 'ARCHIVED' : 'ACTIVE',
+          company: companyId,
+          owner: ownerId
+        });
+
+        existingSkuToId.set(entry.skuLower, newProduct._id);
+        if (entry.barcodeLower) existingBarcodeSet.add(entry.barcodeLower);
+        created.push(newProduct);
+        progress = true;
+      } catch (err) {
+        errors.push({ row: entry.rowNum, sku: entry.sku, error: err.message });
+        progress = true;
+      }
+    }
+
+    remaining = nextRemaining;
+  }
+
+  for (const unresolved of remaining) {
+    errors.push({
+      row: unresolved.rowNum,
+      sku: unresolved.sku,
+      error: `Referenced parentSku "${unresolved.parentSku}" was not found in existing catalog or import batch`,
+    });
   }
 
   res.status(201).json({
@@ -250,9 +656,12 @@ const createProductsBulk = asyncHandler(async (req, res) => {
 
 module.exports = {
   getProducts,
+  lookupProductByCode,
+  getProductCategories,
   createProduct,
   createProductsBulk,
   getProductById,
+  getTrackingEligibility,
   updateProduct,
   deleteProduct
 };

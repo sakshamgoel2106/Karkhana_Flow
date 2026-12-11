@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
-import { Eye, EyeOff, Package, BarChart3, Boxes, Warehouse, Key, Lock, ArrowRight } from "lucide-react";
+import { Eye, EyeOff, BarChart3, Boxes, Warehouse, Key, Lock, ArrowRight } from "lucide-react";
 import { motion } from "motion/react";
 import { GoogleLogin } from '@react-oauth/google';
 import toast from 'react-hot-toast';
@@ -93,11 +93,14 @@ export default function Login() {
       <div className="flex flex-1 flex-col justify-center px-6 py-12 lg:px-16 xl:px-24 bg-white shadow-xl z-10">
         <div className="mx-auto w-full max-w-sm">
           {/* Logo */}
-          <div className="flex items-center gap-2.5 mb-8">
-            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-indigo-600 shadow-sm">
-              <Package className="h-5 w-5 text-white" />
-            </div>
-            <span className="text-xl font-bold tracking-tight text-gray-900">StockSense</span>
+          <div className="mb-8">
+            <Link to="/" aria-label="KarkhanaFlow Home" className="inline-flex items-center">
+              <img
+                src="/brand/karkhanaflow-logo.png"
+                alt="KarkhanaFlow"
+                className="h-8 w-auto object-contain"
+              />
+            </Link>
           </div>
 
           {/* Heading */}
@@ -282,14 +285,18 @@ export default function Login() {
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.6 }}
           >
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-white/10 backdrop-blur mb-10">
-              <Package className="h-5 w-5 text-white" />
+            <div className="mb-10">
+              <img
+                src="/brand/karkhanaflow-logo-on-dark.png"
+                alt="KarkhanaFlow"
+                className="h-8 w-auto object-contain"
+              />
             </div>
             <h2 className="text-3xl font-bold text-white leading-snug">
-              Everything you need to<br />run your warehouse.
+              Inventory for shops, warehouses,<br />workshops, and factories.
             </h2>
             <p className="mt-4 text-base text-indigo-200 max-w-md">
-              From receipts to deliveries, stock aging to smart audits — StockSense gives your team total control.
+              From receipts to deliveries, stock aging to smart audits — KarkhanaFlow gives your team total control.
             </p>
           </motion.div>
 
@@ -322,7 +329,7 @@ export default function Login() {
           className="relative z-10 rounded-2xl border border-white/10 bg-white/5 backdrop-blur-sm p-6"
         >
           <p className="text-sm text-indigo-100 leading-relaxed">
-            "Real-time visibility across all our warehouses, finally in one place. StockSense just works."
+            "Real-time visibility across all our locations, finally in one place. KarkhanaFlow just works."
           </p>
           <div className="mt-4 flex items-center gap-3">
             <img

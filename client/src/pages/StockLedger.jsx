@@ -66,6 +66,11 @@ const StockLedger = () => {
       const whName = entry.warehouse?.name?.toLowerCase() || '';
       const whCode = entry.warehouse?.code?.toLowerCase() || '';
       const userName = entry.user?.name?.toLowerCase() || '';
+      const serialsJoined = (entry.serialNumbers || []).join(' ').toLowerCase();
+      const lotsJoined = (entry.lotAllocations || []).map((l) => l.lotNumber).join(' ').toLowerCase();
+      const poNum = entry.purchaseOrder?.poNumber?.toLowerCase() || '';
+      const prdNum = entry.productionRun?.runNumber?.toLowerCase() || '';
+      const srvNum = entry.serviceJob?.jobNumber?.toLowerCase() || '';
 
       const matchesSearch = 
         !search ||
@@ -75,7 +80,12 @@ const StockLedger = () => {
         whCode.includes(search) ||
         opType.toLowerCase().includes(search) ||
         refCode.includes(search) ||
-        userName.includes(search);
+        userName.includes(search) ||
+        serialsJoined.includes(search) ||
+        lotsJoined.includes(search) ||
+        poNum.includes(search) ||
+        prdNum.includes(search) ||
+        srvNum.includes(search);
 
       const matchesOp = 
         opFilter === 'ALL' || 
@@ -235,7 +245,13 @@ const StockLedger = () => {
             { id: 'RECEIPT', label: 'Receipts' },
             { id: 'DELIVERY', label: 'Deliveries' },
             { id: 'TRANSFER', label: 'Transfers' },
-            { id: 'ADJUSTMENT', label: 'Adjustments' }
+            { id: 'RETURN', label: 'Returns' },
+            { id: 'ADJUSTMENT', label: 'Adjustments' },
+            { id: 'PRODUCTION_CONSUME', label: 'Prod. Consume' },
+            { id: 'PRODUCTION_WASTAGE', label: 'Wastage' },
+            { id: 'PRODUCTION_OUTPUT', label: 'Prod. Output' },
+            { id: 'SERVICE_ISSUE', label: 'Service Issue' },
+            { id: 'SERVICE_RETURN', label: 'Service Return' }
           ].map(op => (
             <button
               key={op.id}
@@ -327,6 +343,21 @@ const StockLedger = () => {
                         <span className="font-mono font-bold text-[11px] text-slate-600 bg-slate-100 px-2 py-0.5 rounded-lg border border-slate-200">
                           {refCode}
                         </span>
+                        {entry.purchaseOrder?.poNumber && (
+                          <div className="text-[10px] font-mono font-bold text-indigo-700 mt-1">
+                            {entry.purchaseOrder.poNumber}
+                          </div>
+                        )}
+                        {entry.productionRun?.runNumber && (
+                          <div className="text-[10px] font-mono font-bold text-emerald-700 mt-1">
+                            {entry.productionRun.runNumber}
+                          </div>
+                        )}
+                        {entry.serviceJob?.jobNumber && (
+                          <div className="text-[10px] font-mono font-bold text-amber-700 mt-1">
+                            {entry.serviceJob.jobNumber}
+                          </div>
+                        )}
                       </td>
 
                       {/* Product Name & SKU */}
@@ -344,6 +375,31 @@ const StockLedger = () => {
                             </span>
                           )}
                         </div>
+                        {Array.isArray(entry.serialNumbers) && entry.serialNumbers.length > 0 && (
+                          <div className="flex flex-wrap gap-1 mt-1">
+                            {entry.serialNumbers.map((sn) => (
+                              <span
+                                key={sn}
+                                className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200"
+                              >
+                                {sn}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                        {Array.isArray(entry.lotAllocations) && entry.lotAllocations.length > 0 && (
+                          <div className="flex flex-wrap gap-1 mt-1">
+                            {entry.lotAllocations.map((la, idx) => (
+                              <span
+                                key={idx}
+                                className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-purple-50 text-purple-800 border border-purple-200"
+                              >
+                                {la.lotNumber} × {la.quantity}
+                                {la.expiryDate ? ` (Exp ${new Date(la.expiryDate).toISOString().slice(0, 10)})` : ''}
+                              </span>
+                            ))}
+                          </div>
+                        )}
                       </td>
 
                       {/* Facility Warehouse */}
@@ -362,17 +418,27 @@ const StockLedger = () => {
                       {/* Operation Type */}
                       <td className="px-5 py-3.5 whitespace-nowrap">
                         <span className={`px-2.5 py-1 rounded-lg font-extrabold text-[10px] tracking-wide inline-flex items-center gap-1 border ${
-                          opType === 'RECEIPT' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' :
+                          opType === 'RECEIPT' || opType === 'PRODUCTION_OUTPUT' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' :
                           opType === 'DELIVERY' ? 'bg-blue-50 text-blue-700 border-blue-200' :
                           opType === 'TRANSFER' ? 'bg-purple-50 text-purple-700 border-purple-200' :
+                          opType === 'RETURN' || opType === 'SERVICE_RETURN' ? 'bg-teal-50 text-teal-700 border-teal-200' :
+                          opType === 'PRODUCTION_WASTAGE' ? 'bg-rose-50 text-rose-700 border-rose-200' :
                           'bg-amber-50 text-amber-700 border-amber-200'
                         }`}>
                           {opType === 'RECEIPT' && <ArrowDownToLine size={11} />}
                           {opType === 'DELIVERY' && <ArrowUpFromLine size={11} />}
                           {opType === 'TRANSFER' && <ArrowRightLeft size={11} />}
+                          {opType === 'RETURN' && <RefreshCw size={11} />}
                           {opType === 'ADJUSTMENT' && <Sliders size={11} />}
                           {opType}
                         </span>
+                        {entry.disposition && (
+                          <div className={`text-[10px] font-bold mt-1 ${
+                            entry.disposition === 'INSPECTION' ? 'text-amber-700' : 'text-emerald-700'
+                          }`}>
+                            {entry.disposition === 'INSPECTION' ? 'Held for Inspection' : 'Sellable Restock'}
+                          </div>
+                        )}
                       </td>
 
                       {/* Performed By User */}
@@ -400,9 +466,15 @@ const StockLedger = () => {
                             ? 'bg-emerald-50 text-emerald-700 border-emerald-200' 
                             : isNegative 
                             ? 'bg-rose-50 text-rose-700 border-rose-200' 
+                            : entry.inspectionDelta > 0
+                            ? 'bg-amber-50 text-amber-800 border-amber-200'
                             : 'bg-slate-100 text-slate-600 border-slate-200'
                         }`}>
-                          {isPositive ? `+${entry.quantityChange.toLocaleString()}` : entry.quantityChange?.toLocaleString()}
+                          {entry.inspectionDelta > 0
+                            ? `0 sellable (+${entry.inspectionDelta} inspection)`
+                            : isPositive
+                            ? `+${entry.quantityChange.toLocaleString()}`
+                            : entry.quantityChange?.toLocaleString()}
                         </span>
                       </td>
 

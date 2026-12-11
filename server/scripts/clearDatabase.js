@@ -26,7 +26,7 @@ const clearDatabase = async () => {
     console.log(`Connected to: ${mongoose.connection.host}/${mongoose.connection.name}`);
 
     console.log('\n========================================================');
-    console.log('  StockSense: Completely Wiping All Collections');
+    console.log('  KarkhanaFlow: Completely Wiping All Collections');
     console.log('========================================================\n');
 
     const collections = [

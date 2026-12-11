@@ -27,7 +27,7 @@ const seedDemoData = async () => {
   await connectDB();
 
   console.log('================================================================');
-  console.log('  StockSense India: Clean Database & Seed Comprehensive Indian Data');
+  console.log('  KarkhanaFlow India: Clean Database & Seed Comprehensive Indian Data');
   console.log('================================================================');
 
   // 1. Completely Wipe Existing Collections
@@ -51,7 +51,7 @@ const seedDemoData = async () => {
 
   // 2. Create Users
   console.log('\n[2/7] Creating authenticated user accounts with Indian profiles...');
-  const targetEmail = process.argv[2] || process.env.DEMO_USER_EMAIL || 'demo@stocksense.com';
+  const targetEmail = process.argv[2] || process.env.DEMO_USER_EMAIL || 'demo@karkhanaflow.com';
 
   const demoUser = new User({
     name: 'Aarav Sharma (Operations Director)',
@@ -75,7 +75,7 @@ const seedDemoData = async () => {
 
   const managerUser = new User({
     name: 'Priya Patel (Supply Chain Manager)',
-    email: 'manager@stocksense.com',
+    email: 'manager@karkhanaflow.com',
     password: 'Password123!',
     role: 'MANAGER'
   });
@@ -83,7 +83,7 @@ const seedDemoData = async () => {
 
   const workerUser = new User({
     name: 'Rohan Verma (Bhiwandi Floor Staff)',
-    email: 'worker@stocksense.com',
+    email: 'worker@karkhanaflow.com',
     password: 'Password123!',
     role: 'WORKER'
   });
@@ -97,8 +97,8 @@ const seedDemoData = async () => {
   // 3. Create Company (Indian Enterprise Logistics)
   console.log('\n[3/7] Creating enterprise Indian logistics company...');
   const company = await Company.create({
-    name: 'StockSense India Logistics Pvt Ltd',
-    code: 'SS-INDIA',
+    name: 'KarkhanaFlow India Logistics Pvt Ltd',
+    code: 'KF-INDIA',
     createdBy: demoUser._id,
     gstin: '27AABCS1429B1Z1',
     address: 'Plot 42, Logistics Park, Bhiwandi',
@@ -106,7 +106,7 @@ const seedDemoData = async () => {
     state: 'Maharashtra',
     pincode: '421302',
     phone: '+91 98200 12345',
-    email: 'operations@stocksense.in',
+    email: 'operations@karkhanaflow.in',
     settings: {
       currency: 'INR',
       timezone: 'Asia/Kolkata',
@@ -209,7 +209,7 @@ const seedDemoData = async () => {
   const sampleTokenHash = crypto.createHash('sha256').update(sampleToken).digest('hex');
   await Invitation.create({
     companyId,
-    email: 'lead.logistics@stocksense.in',
+    email: 'lead.logistics@karkhanaflow.in',
     role: 'MANAGER',
     warehouseIds: [whMumbai._id, whDelhi._id],
     tokenHash: sampleTokenHash,
@@ -217,7 +217,7 @@ const seedDemoData = async () => {
     status: 'PENDING',
     expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)
   });
-  console.log(`✔ Created pending invitation for lead.logistics@stocksense.in [Token: ${sampleToken}]`);
+  console.log(`✔ Created pending invitation for lead.logistics@karkhanaflow.in [Token: ${sampleToken}]`);
 
   // 6. Seed Indian Product Catalog & Inventory
   console.log('\n[6/7] Creating Indian product catalog, stock levels, FIFO layers, and 30-day demand history...');
@@ -965,17 +965,17 @@ const seedDemoData = async () => {
   };
 
   console.log('\n================================================================');
-  console.log('  StockSense India Enterprise Logistics Demo Data Seeded!');
+  console.log('  KarkhanaFlow India Enterprise Logistics Demo Data Seeded!');
   console.log('================================================================');
   console.log(`Company        : ${company.name} [Code: ${company.code}]`);
   console.log(`Currency       : INR (₹)`);
-  console.log(`Company Admin  : demo@stocksense.com / Password123! (Full Privileges)`);
+  console.log(`Company Admin  : demo@karkhanaflow.com / Password123! (Full Privileges)`);
   if (devUser) {
     console.log(`Company Admin  : ${devUser.email} / Password123! (Full Privileges)`);
   }
-  console.log(`Manager        : manager@stocksense.com / Password123! (Logistics & Approvals)`);
-  console.log(`Restricted Ops : worker@stocksense.com / Password123! (Scoped to Mumbai BOM-01)`);
-  console.log(`Pending Invite : lead.logistics@stocksense.in [Token: ${sampleToken}]`);
+  console.log(`Manager        : manager@karkhanaflow.com / Password123! (Logistics & Approvals)`);
+  console.log(`Restricted Ops : worker@karkhanaflow.com / Password123! (Scoped to Mumbai BOM-01)`);
+  console.log(`Pending Invite : lead.logistics@karkhanaflow.in [Token: ${sampleToken}]`);
   console.log('\nDatabase Record Summary:');
   console.log(counts);
   console.log('================================================================\n');

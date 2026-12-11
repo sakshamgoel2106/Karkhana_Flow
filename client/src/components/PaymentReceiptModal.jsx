@@ -39,13 +39,15 @@ const PaymentReceiptModal = ({ isOpen, onClose, payment, invoice, company }) => 
   };
 
   const amountInWords = numberToIndianWords(payment.amount);
-  const companyObj = company || invoice?.company || {
-    name: 'StockSense India Logistics Private Limited',
-    gstin: '27AABCS1429B1Z1',
-    address: 'Hub #4, Bhiwandi Logistics Corridor, Thane, Maharashtra - 421302',
-    phone: '+91 22 4988 2900',
-    email: 'billing@stocksense.in'
-  };
+  const companyObj = company || invoice?.company || {};
+  const companyDisplayName = companyObj.name || 'Company';
+  const companyDisplayAddress = [
+    companyObj.address,
+    companyObj.city,
+    companyObj.state,
+    companyObj.pincode
+  ].filter(Boolean).join(', ');
+  const companyInitials = companyDisplayName.slice(0, 2).toUpperCase();
 
   const customerName = payment.customerName || invoice?.customer?.name || 'Customer';
   const customerGstin = payment.customerGstin || invoice?.customer?.gstin || '';
@@ -111,17 +113,19 @@ const PaymentReceiptModal = ({ isOpen, onClose, payment, invoice, company }) => 
               <div>
                 <div className="flex items-center gap-2">
                   <div className="w-7 h-7 rounded bg-slate-900 text-white font-black flex items-center justify-center text-xs">
-                    SS
+                    {companyInitials}
                   </div>
                   <h2 className="text-base font-extrabold uppercase tracking-tight text-slate-900">
-                    {companyObj.name}
+                    {companyDisplayName}
                   </h2>
                 </div>
-                <div className="text-[11px] text-slate-600 mt-1 max-w-sm">
-                  {companyObj.address}
-                </div>
+                {companyDisplayAddress && (
+                  <div className="text-[11px] text-slate-600 mt-1 max-w-sm">
+                    {companyDisplayAddress}
+                  </div>
+                )}
                 <div className="text-[11px] font-mono font-bold text-slate-800 mt-0.5">
-                  GSTIN: {companyObj.gstin || '27AABCS1429B1Z1'}
+                  GSTIN: {companyObj.gstin || 'Not provided'}
                 </div>
               </div>
 

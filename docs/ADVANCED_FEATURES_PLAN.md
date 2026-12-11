@@ -1,4 +1,4 @@
-# StockSense Advanced Features Implementation Plan
+# KarkhanaFlow Advanced Features Implementation Plan
 
 ## Overview
 This document outlines the architecture, schema changes, and logic required to implement the 5 advanced inventory features: Stock Aging, Forecasting, Reservations, Transfer Approvals, and Inventory Valuation. The implementation will extend the existing MVC structure while strictly reusing current authentication, API configurations, and frontend systems.

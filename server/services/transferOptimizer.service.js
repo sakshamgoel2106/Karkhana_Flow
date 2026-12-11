@@ -9,10 +9,20 @@ const { getDailyDemandSeries, generateForecast } = require('./forecasting.servic
  * Calculates transferable surplus for a product in a candidate source warehouse,
  * strictly safeguarding the source warehouse's own reorder point and safety buffer.
  */
-const calculateSourceSurplus = async (productId, sourceWarehouseId) => {
-  const stock = await Stock.findOne({ product: productId, warehouse: sourceWarehouseId });
-  const warehouse = await Warehouse.findById(sourceWarehouseId);
-  const product = await Product.findById(productId);
+const calculateSourceSurplus = async (productId, sourceWarehouseId, options = {}) => {
+  const { companyId = null } = options;
+  const stockQuery = { product: productId, warehouse: sourceWarehouseId };
+  const whQuery = { _id: sourceWarehouseId };
+  const prodQuery = { _id: productId };
+  if (companyId) {
+    stockQuery.company = companyId;
+    whQuery.company = companyId;
+    prodQuery.company = companyId;
+  }
+
+  const stock = await Stock.findOne(stockQuery);
+  const warehouse = await Warehouse.findOne(whQuery);
+  const product = await Product.findOne(prodQuery);
 
   if (!stock || !warehouse || !product) {
     return { surplus: 0, available: 0, isFeasible: false, reason: 'Record not found' };
@@ -23,7 +33,7 @@ const calculateSourceSurplus = async (productId, sourceWarehouseId) => {
   const availableToPromise = Math.max(0, onHand - reserved);
 
   // Source historical demand and safety buffer
-  const dailySeries = await getDailyDemandSeries(productId, sourceWarehouseId, 30);
+  const dailySeries = await getDailyDemandSeries(productId, sourceWarehouseId, 30, companyId);
   const forecast = generateForecast(dailySeries, 7);
   const sourceADU = forecast.forecastDailyDemand;
   const leadTimeDays = product.leadTimeDays || 4;
@@ -55,8 +65,9 @@ const calculateSourceSurplus = async (productId, sourceWarehouseId) => {
 /**
  * Finds and ranks all feasible inter-warehouse transfer options for a destination warehouse shortage.
  */
-const findTransferOpportunities = async (productId, destinationWarehouseId) => {
-  const destReplenishment = await evaluateReplenishment(productId, destinationWarehouseId);
+const findTransferOpportunities = async (productId, destinationWarehouseId, options = {}) => {
+  const { companyId = null, allowedWarehouseIds = null } = options;
+  const destReplenishment = await evaluateReplenishment(productId, destinationWarehouseId, { companyId });
   const product = destReplenishment.product;
   const destWarehouse = destReplenishment.warehouse;
   const destMetrics = destReplenishment.metrics;
@@ -66,16 +77,23 @@ const findTransferOpportunities = async (productId, destinationWarehouseId) => {
     ? destMetrics.suggestedReplenishment
     : Math.max(1, Math.round(destMetrics.leadTimeDemand - destMetrics.availableToPromise));
 
-  // Find all other warehouses
-  const otherWarehouses = await Warehouse.find({
+  // Find all other permitted warehouses within the same company
+  const whQuery = {
     _id: { $ne: destinationWarehouseId },
     isActive: true
-  });
+  };
+  if (companyId) {
+    whQuery.company = companyId;
+  }
+  if (Array.isArray(allowedWarehouseIds) && allowedWarehouseIds.length > 0) {
+    whQuery._id = { $ne: destinationWarehouseId, $in: allowedWarehouseIds };
+  }
+  const otherWarehouses = await Warehouse.find(whQuery);
 
   const transferOptions = [];
 
   for (const wh of otherWarehouses) {
-    const sourceAnalysis = await calculateSourceSurplus(productId, wh._id);
+    const sourceAnalysis = await calculateSourceSurplus(productId, wh._id, { companyId });
     if (!sourceAnalysis.isFeasible || sourceAnalysis.usableSurplus <= 0) {
       continue;
     }
@@ -156,8 +174,8 @@ const findTransferOpportunities = async (productId, destinationWarehouseId) => {
  * Scans all inventory shortages and collects all actionable transfer recommendations.
  * High-performance: reuses precomputed recommendations if provided to execute in ~5ms.
  */
-const getAllTransferOpportunities = async (precomputedRecommendations = null) => {
-  const recs = precomputedRecommendations || await getAllReplenishmentRecommendations();
+const getAllTransferOpportunities = async (precomputedRecommendations = null, filter = {}) => {
+  const recs = precomputedRecommendations || await getAllReplenishmentRecommendations(filter);
 
   // Find items with shortage: CRITICAL, HIGH_RISK, REORDER_SOON
   const shortageRecs = recs.filter(r => ['CRITICAL', 'HIGH_RISK', 'REORDER_SOON'].includes(r.riskCategory));
@@ -275,15 +293,17 @@ const getAllTransferOpportunities = async (precomputedRecommendations = null) =>
  * Creates an authorized Transfer proposal (draft operation) that must proceed
  * through the existing manager approval workflow.
  */
-const createTransferProposal = async ({ productId, sourceWarehouseId, destinationWarehouseId, quantity, userId, reason }) => {
-  // Validate stock availability and surplus at source
-  const sourceAnalysis = await calculateSourceSurplus(productId, sourceWarehouseId);
+const createTransferProposal = async ({ productId, sourceWarehouseId, destinationWarehouseId, quantity, userId, companyId, reason }) => {
+  // Validate stock availability and surplus at source within the active company
+  const sourceAnalysis = await calculateSourceSurplus(productId, sourceWarehouseId, { companyId });
   if (!sourceAnalysis.isFeasible || sourceAnalysis.usableSurplus < quantity) {
     throw new Error(`Insufficient transferable surplus at source warehouse. Max transferable: ${sourceAnalysis.usableSurplus}`);
   }
 
   // Create DRAFT operation with approvalStatus PENDING
   const operation = new Operation({
+    company: companyId || null,
+    owner: userId || null,
     type: 'TRANSFER',
     sourceWarehouse: sourceWarehouseId,
     destinationWarehouse: destinationWarehouseId,

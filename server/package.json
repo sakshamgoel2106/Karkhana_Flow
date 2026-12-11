@@ -1,7 +1,7 @@
 {
-  "name": "stock-sense-backend",
+  "name": "karkhana-flow-backend",
   "version": "1.0.0",
-  "description": "Backend for StockSense Inventory Management System",
+  "description": "Backend for KarkhanaFlow Inventory Management System",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",

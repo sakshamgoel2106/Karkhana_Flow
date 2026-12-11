@@ -51,7 +51,7 @@ const IntelligenceDashboard = () => {
   const [copilotMessages, setCopilotMessages] = useState([
     {
       sender: 'ai',
-      text: "👋 Hello! I am your StockSense AI Inventory Copilot. I analyze real-time multi-warehouse positions, demand forecasting, stock aging, and transfer feasibility. How can I assist you today?"
+      text: "👋 Hello! I am your KarkhanaFlow AI Inventory Copilot. I analyze real-time multi-location positions, demand forecasting, stock aging, and transfer feasibility. How can I assist you today?"
     }
   ]);
   const [copilotInput, setCopilotInput] = useState('');
@@ -266,7 +266,7 @@ const IntelligenceDashboard = () => {
               <div className="p-2 bg-indigo-600 text-white rounded-2xl shadow-md shadow-indigo-600/20">
                 <Brain size={26} />
               </div>
-              StockSense AI Intelligence
+              KarkhanaFlow AI Intelligence
             </h1>
             <span className="bg-indigo-50 border border-indigo-200/80 text-indigo-700 text-xs font-extrabold px-3 py-1 rounded-full uppercase tracking-wider flex items-center gap-1">
               <Sparkles size={12} /> Decision Engine
@@ -292,7 +292,7 @@ const IntelligenceDashboard = () => {
             title="AI Inventory Intelligence Suite"
             subtitle="Explainable replenishment, transfer optimizer & what-if simulator"
             category="AI Supply Chain"
-            whatItIs="StockSense's advanced machine learning intelligence layer. Features 5 integrated modules: Explainable Replenishment, Inter-Warehouse Transfer Optimizer, Monte Carlo What-If Simulation, Forecast Backtesting, and Natural Language Tool-Grounded Copilot."
+            whatItIs="KarkhanaFlow's advanced machine learning intelligence layer. Features 5 integrated modules: Explainable Replenishment, Inter-Warehouse Transfer Optimizer, Monte Carlo What-If Simulation, Forecast Backtesting, and Natural Language Tool-Grounded Copilot."
             whyItMatters="Replaces static minimum/maximum spreadsheets with predictive demand awareness. Explains WHY each replenishment is recommended and how much working capital is saved by transferring from another Indian hub."
             howToUse={[
               "Review the top KPI cards: Critical Risks, Avoidable Purchases, and Capital Saved.",
@@ -1156,7 +1156,7 @@ const IntelligenceDashboard = () => {
               </div>
               <div>
                 <h3 className="font-black text-base flex items-center gap-2">
-                  StockSense Inventory AI Copilot
+                  KarkhanaFlow Inventory AI Copilot
                   <span className="bg-indigo-500/30 text-indigo-200 text-[10px] px-2.5 py-0.5 rounded-full uppercase tracking-wider font-extrabold">
                     Tool Grounded
                   </span>

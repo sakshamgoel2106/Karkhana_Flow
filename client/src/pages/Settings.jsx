@@ -7,22 +7,23 @@ import {
 import { useAuth } from '../context/AuthContext';
 import api from '../lib/api';
 import toast from 'react-hot-toast';
+import { INDUSTRY_PRESET_LIST, getPresetDefinition, getTrackingModeMeta } from '../config/industryPresets';
 
 const Settings = () => {
-  const { user, company, role } = useAuth();
+  const { user, company, role, refreshUser } = useAuth();
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
 
   // Form states
-  const [name, setName] = useState(company?.name || 'StockSense India Logistics Pvt Ltd');
-  const [code, setCode] = useState(company?.code || 'SS-INDIA');
-  const [gstin, setGstin] = useState(company?.gstin || '27AABCS1429B1Z1');
-  const [address, setAddress] = useState(company?.address || 'Plot 42, Logistics Park, Bhiwandi');
-  const [city, setCity] = useState(company?.city || 'Thane / Mumbai');
-  const [state, setState] = useState(company?.state || 'Maharashtra');
-  const [pincode, setPincode] = useState(company?.pincode || '421302');
-  const [phone, setPhone] = useState(company?.phone || '+91 98200 12345');
-  const [email, setEmail] = useState(company?.email || 'operations@stocksense.in');
+  const [name, setName] = useState(company?.name || '');
+  const [code, setCode] = useState(company?.code || '');
+  const [gstin, setGstin] = useState(company?.gstin || '');
+  const [address, setAddress] = useState(company?.address || '');
+  const [city, setCity] = useState(company?.city || '');
+  const [state, setState] = useState(company?.state || '');
+  const [pincode, setPincode] = useState(company?.pincode || '');
+  const [phone, setPhone] = useState(company?.phone || '');
+  const [email, setEmail] = useState(company?.email || '');
 
   // Policy Settings
   const [currency, setCurrency] = useState(company?.settings?.currency || 'INR');
@@ -36,6 +37,11 @@ const Settings = () => {
   const [valuationMethod, setValuationMethod] = useState(
     company?.settings?.valuationMethod || 'FIFO'
   );
+  const [industryPreset, setIndustryPreset] = useState(
+    company?.settings?.industryPreset || 'CUSTOM'
+  );
+
+  const selectedPreset = getPresetDefinition(industryPreset);
 
   const isCompanyAdmin = role === 'COMPANY_ADMIN' || role === 'ADMIN' || user?.role === 'COMPANY_ADMIN' || user?.role === 'ADMIN';
 
@@ -49,7 +55,7 @@ const Settings = () => {
           const c = res.data.company;
           setName(c.name || '');
           setCode(c.code || '');
-          setGstin(c.gstin || '27AABCS1429B1Z1');
+          setGstin(c.gstin || '');
           setAddress(c.address || '');
           setCity(c.city || '');
           setState(c.state || '');
@@ -62,6 +68,7 @@ const Settings = () => {
             setRequireTransferApproval(c.settings.requireTransferApproval ?? true);
             setLowStockThreshold(c.settings.lowStockThreshold ?? 15);
             setValuationMethod(c.settings.valuationMethod || 'FIFO');
+            setIndustryPreset(c.settings.industryPreset || 'CUSTOM');
           }
         }
       } catch (err) {
@@ -96,9 +103,11 @@ const Settings = () => {
           timezone,
           requireTransferApproval,
           lowStockThreshold: Number(lowStockThreshold),
-          valuationMethod
+          valuationMethod,
+          industryPreset,
         }
       });
+      await refreshUser?.();
       toast.success('Company settings & enterprise policies saved!');
     } catch (err) {
       toast.error(err?.response?.data?.message || 'Failed to save settings');
@@ -146,6 +155,77 @@ const Settings = () => {
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
+            <div className="sm:col-span-2 p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <label className="block text-xs font-bold uppercase tracking-wider text-gray-700">
+                    Industry Preset
+                  </label>
+                  <p className="text-[11px] text-gray-500 mt-0.5">
+                    Sets recommended policy defaults while allowing each product to choose its own tracking method.
+                  </p>
+                </div>
+                {isCompanyAdmin && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLowStockThreshold(selectedPreset.defaults.lowStockThreshold);
+                      setRequireTransferApproval(selectedPreset.defaults.requireTransferApproval);
+                      toast.success(`Loaded ${selectedPreset.label} recommended defaults below. Click Save to persist.`);
+                    }}
+                    className="text-xs font-bold bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 px-3 py-1.5 rounded-lg transition-colors"
+                  >
+                    Load Preset Defaults into Form
+                  </button>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
+                <select
+                  value={industryPreset}
+                  onChange={(e) => setIndustryPreset(e.target.value)}
+                  disabled={!isCompanyAdmin}
+                  className="w-full px-4 py-2.5 bg-white border border-gray-200 rounded-xl text-sm font-semibold text-gray-800 disabled:opacity-60"
+                >
+                  {INDUSTRY_PRESET_LIST.map((p) => (
+                    <option key={p.code} value={p.code}>
+                      {p.label} — {p.tagline}
+                    </option>
+                  ))}
+                </select>
+
+                <div className="bg-white rounded-xl border border-slate-200 p-3 text-xs space-y-1.5">
+                  <div className="font-bold text-slate-800">{selectedPreset.label} Recommended Baseline:</div>
+                  <div className="text-[11px] text-slate-600">{selectedPreset.notes}</div>
+                  <div className="flex flex-wrap gap-1.5 pt-1">
+                    <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-semibold text-[10px]">
+                      Threshold: {selectedPreset.defaults.lowStockThreshold}
+                    </span>
+                    <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-semibold text-[10px]">
+                      Transfer Approval: {selectedPreset.defaults.requireTransferApproval ? 'Required' : 'Optional'}
+                    </span>
+                    {selectedPreset.recommendedTrackingModes.map((m) => {
+                      const meta = getTrackingModeMeta(m);
+                      return (
+                        <span
+                          key={m}
+                          className={`px-2 py-0.5 rounded font-semibold text-[10px] ${
+                            meta.readyForDailyUse ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-800'
+                          }`}
+                        >
+                          {meta.shortLabel}: {meta.readyForDailyUse ? 'Ready' : 'Planned'}
+                        </span>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+
+              <div className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+                Changing your industry preset never modifies existing products, balances, FIFO layers, or historical ledger entries.
+              </div>
+            </div>
+
             <div>
               <label className="block text-xs font-bold uppercase tracking-wider text-gray-700 mb-2">
                 Registered Company Name
@@ -182,7 +262,7 @@ const Settings = () => {
                 value={gstin}
                 onChange={(e) => setGstin(e.target.value.toUpperCase())}
                 disabled={!isCompanyAdmin}
-                placeholder="27AABCS1429B1Z1"
+                placeholder="e.g. 27ABCDE1234F1Z5"
                 maxLength={15}
                 className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500 text-gray-900 font-mono font-semibold text-sm disabled:opacity-60"
               />
@@ -198,7 +278,7 @@ const Settings = () => {
                 value={address}
                 onChange={(e) => setAddress(e.target.value)}
                 disabled={!isCompanyAdmin}
-                placeholder="Plot 42, Logistics Park, Bhiwandi"
+                placeholder="Street address, building, or industrial area"
                 className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500 text-gray-900 text-sm disabled:opacity-60"
               />
             </div>
@@ -283,6 +363,77 @@ const Settings = () => {
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
+            <div className="sm:col-span-2 p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <label className="block text-xs font-bold uppercase tracking-wider text-gray-700">
+                    Industry Preset
+                  </label>
+                  <p className="text-[11px] text-gray-500 mt-0.5">
+                    Sets recommended policy defaults while allowing each product to choose its own tracking method.
+                  </p>
+                </div>
+                {isCompanyAdmin && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLowStockThreshold(selectedPreset.defaults.lowStockThreshold);
+                      setRequireTransferApproval(selectedPreset.defaults.requireTransferApproval);
+                      toast.success(`Loaded ${selectedPreset.label} recommended defaults below. Click Save to persist.`);
+                    }}
+                    className="text-xs font-bold bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 px-3 py-1.5 rounded-lg transition-colors"
+                  >
+                    Load Preset Defaults into Form
+                  </button>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
+                <select
+                  value={industryPreset}
+                  onChange={(e) => setIndustryPreset(e.target.value)}
+                  disabled={!isCompanyAdmin}
+                  className="w-full px-4 py-2.5 bg-white border border-gray-200 rounded-xl text-sm font-semibold text-gray-800 disabled:opacity-60"
+                >
+                  {INDUSTRY_PRESET_LIST.map((p) => (
+                    <option key={p.code} value={p.code}>
+                      {p.label} — {p.tagline}
+                    </option>
+                  ))}
+                </select>
+
+                <div className="bg-white rounded-xl border border-slate-200 p-3 text-xs space-y-1.5">
+                  <div className="font-bold text-slate-800">{selectedPreset.label} Recommended Baseline:</div>
+                  <div className="text-[11px] text-slate-600">{selectedPreset.notes}</div>
+                  <div className="flex flex-wrap gap-1.5 pt-1">
+                    <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-semibold text-[10px]">
+                      Threshold: {selectedPreset.defaults.lowStockThreshold}
+                    </span>
+                    <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-semibold text-[10px]">
+                      Transfer Approval: {selectedPreset.defaults.requireTransferApproval ? 'Required' : 'Optional'}
+                    </span>
+                    {selectedPreset.recommendedTrackingModes.map((m) => {
+                      const meta = getTrackingModeMeta(m);
+                      return (
+                        <span
+                          key={m}
+                          className={`px-2 py-0.5 rounded font-semibold text-[10px] ${
+                            meta.readyForDailyUse ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-800'
+                          }`}
+                        >
+                          {meta.shortLabel}: {meta.readyForDailyUse ? 'Ready' : 'Planned'}
+                        </span>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+
+              <div className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+                Changing your industry preset never modifies existing products, balances, FIFO layers, or historical ledger entries.
+              </div>
+            </div>
+
             <div>
               <label className="block text-xs font-bold uppercase tracking-wider text-gray-700 mb-2">
                 Default Currency
@@ -326,10 +477,9 @@ const Settings = () => {
                 className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm font-semibold text-gray-800"
               >
                 <option value="FIFO">FIFO (First-In-First-Out Perpetual Cost Layers)</option>
-                <option value="AVCO">AVCO (Weighted Average Cost Method)</option>
               </select>
               <span className="text-[11px] text-gray-400 mt-1 block">
-                StockSense automatically consumes oldest batches first with full batch layer lineage.
+                KarkhanaFlow consumes oldest batches first with full batch layer lineage.
               </span>
             </div>
 

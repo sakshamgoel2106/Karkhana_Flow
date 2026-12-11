@@ -1,7 +1,7 @@
 @echo off
-title StockSense Launcher
+title KarkhanaFlow Launcher
 echo ===================================================
-echo           Starting StockSense Servers
+echo           Starting KarkhanaFlow Servers
 echo ===================================================
 echo.
 
@@ -9,10 +9,10 @@ echo.
 cd /d "%~dp0"
 
 echo [1/2] Launching Backend Server (Port 5000)...
-start "StockSense - Backend" cmd /k "cd server && npm run dev"
+start "KarkhanaFlow - Backend" cmd /k "cd server && npm run dev"
 
 echo [2/2] Launching Frontend Client (Port 5173)...
-start "StockSense - Frontend" cmd /k "cd client && npm run dev"
+start "KarkhanaFlow - Frontend" cmd /k "cd client && npm run dev"
 
 echo.
 echo ===================================================

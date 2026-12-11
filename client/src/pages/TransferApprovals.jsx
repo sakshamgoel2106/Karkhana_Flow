@@ -74,7 +74,7 @@ const TransferApprovals = () => {
             "Verify that source surplus does not violate the origin hub's safety buffer.",
             "Company Admin or Manager clicks Approve to execute FIFO stock reallocation or Reject to stop the transfer."
           ]}
-          proTip="Upon approval, StockSense automatically validates the operation, updates real-time stock balances across Indian hubs, and logs immutable ledger audit trails."
+          proTip="Upon approval, KarkhanaFlow automatically validates the operation, updates real-time stock balances across locations, and logs immutable ledger audit trails."
         />
       </div>
 

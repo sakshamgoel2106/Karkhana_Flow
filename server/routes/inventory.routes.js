@@ -11,7 +11,13 @@ const {
   getValuation,
   getForecast,
   approveOperation,
-  rejectOperation
+  rejectOperation,
+  getSerials,
+  getSerialByNumber,
+  getLots,
+  getFefoSuggestion,
+  getDeliveryReturnable,
+  createAndValidateReturn
 } = require('../controllers/inventory.controller');
 
 const { protect, requireCompany, authorize } = require('../middleware/auth.middleware');
@@ -40,6 +46,24 @@ router.route('/stock')
 
 router.route('/ledger')
   .get(authorize('COMPANY_ADMIN', 'ADMIN', 'MANAGER'), getLedger);
+
+router.route('/serials')
+  .get(getSerials);
+
+router.route('/serials/:serialNumber')
+  .get(getSerialByNumber);
+
+router.route('/lots')
+  .get(getLots);
+
+router.route('/lots/fefo-suggest')
+  .get(getFefoSuggestion);
+
+router.route('/deliveries/:id/returnable')
+  .get(getDeliveryReturnable);
+
+router.route('/returns')
+  .post(createAndValidateReturn);
 
 router.route('/aging')
   .get(authorize('COMPANY_ADMIN', 'ADMIN', 'MANAGER'), getStockAging);

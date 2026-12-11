@@ -11,7 +11,7 @@ const AICopilotWidget = () => {
   const [messages, setMessages] = useState([
     {
       sender: 'ai',
-      text: "👋 Namaste! I am your StockSense AI Inventory Copilot. I have real-time access to your 4 Indian regional hubs (Mumbai, Delhi-NCR, Bengaluru, Chennai), FIFO valuation, and pending transfer proposals. How can I help you today?"
+      text: "👋 Namaste! I am your KarkhanaFlow AI Inventory Copilot. I have real-time access to your locations, FIFO valuation, and pending transfer proposals. How can I help you today?"
     }
   ]);
   const [input, setInput] = useState('');
@@ -120,7 +120,7 @@ const AICopilotWidget = () => {
               </div>
               <div>
                 <div className="flex items-center gap-2">
-                  <h3 className="font-bold text-sm leading-none">StockSense AI Copilot</h3>
+                  <h3 className="font-bold text-sm leading-none">KarkhanaFlow AI Copilot</h3>
                   <span className="bg-emerald-500/20 text-emerald-300 border border-emerald-400/30 text-[9px] font-extrabold px-1.5 py-0.2 rounded-full uppercase">
                     Live
                   </span>

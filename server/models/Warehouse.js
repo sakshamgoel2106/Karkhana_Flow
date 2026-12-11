@@ -11,6 +11,6 @@ const warehouseSchema = new mongoose.Schema({
   isActive: { type: Boolean, default: true }
 }, { timestamps: true });
 
-warehouseSchema.index({ owner: 1, code: 1 }, { unique: true });
+warehouseSchema.index({ company: 1, code: 1 }, { unique: true });
 
 module.exports = mongoose.model('Warehouse', warehouseSchema);

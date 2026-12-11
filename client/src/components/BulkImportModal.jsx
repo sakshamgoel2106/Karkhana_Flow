@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import * as XLSX from 'xlsx';
 import { 
   Upload, FileSpreadsheet, ClipboardCopy, CheckCircle2, 
@@ -9,8 +9,63 @@ import toast from 'react-hot-toast';
 
 const PRODUCT_SAMPLE = [
   {
+    "Name": "Classic Blue Shirt",
+    "SKU": "SHIRT-BLU",
+    "Barcode": "",
+    "ParentSKU": "",
+    "VariantAttributes": "",
+    "TrackingMode": "QUANTITY",
+    "Category": "Apparel",
+    "Price": 1299,
+    "CostPrice": 650,
+    "LeadTimeDays": 5,
+    "SafetyStockDays": 3,
+    "MinOrderQuantity": 5,
+    "UnitOfMeasure": "Pieces",
+    "ReorderLevel": 10,
+    "Description": "Base cotton shirt product"
+  },
+  {
+    "Name": "Classic Blue Shirt (Size M)",
+    "SKU": "SHIRT-BLU-M",
+    "Barcode": "890123400001",
+    "ParentSKU": "SHIRT-BLU",
+    "VariantAttributes": "Colour=Blue; Size=M",
+    "TrackingMode": "QUANTITY",
+    "Category": "Apparel",
+    "Price": 1299,
+    "CostPrice": 650,
+    "LeadTimeDays": 5,
+    "SafetyStockDays": 3,
+    "MinOrderQuantity": 5,
+    "UnitOfMeasure": "Pieces",
+    "ReorderLevel": 10,
+    "Description": "Blue cotton shirt Medium variant"
+  },
+  {
+    "Name": "Classic Blue Shirt (Size L)",
+    "SKU": "SHIRT-BLU-L",
+    "Barcode": "890123400002",
+    "ParentSKU": "SHIRT-BLU",
+    "VariantAttributes": "Colour=Blue; Size=L",
+    "TrackingMode": "QUANTITY",
+    "Category": "Apparel",
+    "Price": 1299,
+    "CostPrice": 650,
+    "LeadTimeDays": 5,
+    "SafetyStockDays": 3,
+    "MinOrderQuantity": 5,
+    "UnitOfMeasure": "Pieces",
+    "ReorderLevel": 10,
+    "Description": "Blue cotton shirt Large variant"
+  },
+  {
     "Name": "Industrial Servo Motor 750W",
     "SKU": "ENG-SRV-750",
+    "Barcode": "890123499999",
+    "ParentSKU": "",
+    "VariantAttributes": "",
+    "TrackingMode": "SERIAL",
     "Category": "Engineering",
     "Price": 18500,
     "CostPrice": 13200,
@@ -20,32 +75,6 @@ const PRODUCT_SAMPLE = [
     "UnitOfMeasure": "Units",
     "ReorderLevel": 10,
     "Description": "High-torque brushless motor for automation cells"
-  },
-  {
-    "Name": "Lithium Battery Pack 48V 24Ah",
-    "SKU": "ELEC-BAT-4824",
-    "Category": "Electronics",
-    "Price": 32000,
-    "CostPrice": 24500,
-    "LeadTimeDays": 6,
-    "SafetyStockDays": 4,
-    "MinOrderQuantity": 1,
-    "UnitOfMeasure": "Units",
-    "ReorderLevel": 5,
-    "Description": "Heavy-duty smart BMS pack for AGVs and forklifts"
-  },
-  {
-    "Name": "Cotton Poly Twill Fabric (100m)",
-    "SKU": "TEX-TWL-100M",
-    "Category": "Textiles",
-    "Price": 5400,
-    "CostPrice": 3800,
-    "LeadTimeDays": 7,
-    "SafetyStockDays": 4,
-    "MinOrderQuantity": 5,
-    "UnitOfMeasure": "Meters",
-    "ReorderLevel": 20,
-    "Description": "Heavyweight anti-static twill roll"
   }
 ];
 
@@ -77,8 +106,6 @@ const WAREHOUSE_SAMPLE = [
 ];
 
 export default function BulkImportModal({ isOpen, onClose, entityType = 'products', onSuccess }) {
-  if (!isOpen) return null;
-
   const isProduct = entityType === 'products';
   const fileInputRef = useRef(null);
 
@@ -88,6 +115,20 @@ export default function BulkImportModal({ isOpen, onClose, entityType = 'product
   const [fileName, setFileName] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [importSummary, setImportSummary] = useState(null);
+
+  useEffect(() => {
+    if (!isOpen) {
+      setActiveTab('excel');
+      setPasteText('');
+      setParsedRows([]);
+      setFileName('');
+      setSubmitting(false);
+      setImportSummary(null);
+      if (fileInputRef.current) {
+        fileInputRef.current.value = '';
+      }
+    }
+  }, [isOpen]);
 
   // Normalize column names regardless of case/format
   const normalizeKeys = (row) => {
@@ -105,6 +146,9 @@ export default function BulkImportModal({ isOpen, onClose, entityType = 'product
     if (isProduct) {
       const name = n.name || n.productname || n.itemname || n.title || '';
       const sku = (n.sku || n.productcode || n.itemcode || n.code || '').toString().trim().toUpperCase();
+      const barcode = (n.barcode || n.ean || n.upc || n.gtin || '').toString().trim();
+      const parentSku = (n.parentsku || n.parentproductsku || n.basesku || '').toString().trim().toUpperCase();
+      const trackingMode = (n.trackingmode || n.tracking || 'QUANTITY').toString().trim().toUpperCase();
       const price = Number(n.price || n.sellingprice || n.amount || n.unitprice || 0);
       const costPrice = Number(n.costprice || n.cost || n.buyprice || price * 0.7);
       const leadTimeDays = Number(n.leadtimedays || n.leadtime || 4);
@@ -115,13 +159,57 @@ export default function BulkImportModal({ isOpen, onClose, entityType = 'product
       const unitOfMeasure = n.unitofmeasure || n.uom || n.unit || 'Units';
       const description = n.description || n.desc || '';
 
+      // Parse structured variantAttributes column OR separate attribute columns (Size, Colour/Color, Style, Material, Variant)
+      const variantAttributes = [];
+      const rawAttrs = (n.variantattributes || n.attributes || '').toString().trim();
+      if (rawAttrs) {
+        if (rawAttrs.startsWith('[')) {
+          try {
+            const parsed = JSON.parse(rawAttrs);
+            if (Array.isArray(parsed)) {
+              parsed.forEach((a) => {
+                if (a?.name && a?.value) variantAttributes.push({ name: String(a.name).trim(), value: String(a.value).trim() });
+              });
+            }
+          } catch {}
+        } else {
+          rawAttrs.split(/[;,]/).map((s) => s.trim()).filter(Boolean).forEach((pair) => {
+            const sep = pair.includes(':') ? ':' : '=';
+            const [k, ...rest] = pair.split(sep);
+            const attrName = (k || '').trim();
+            const attrVal = rest.join(sep).trim();
+            if (attrName && attrVal) variantAttributes.push({ name: attrName, value: attrVal });
+          });
+        }
+      }
+      const attrColumns = [
+        ['Size', n.size],
+        ['Colour', n.colour ?? n.color],
+        ['Fit', n.fit],
+        ['Style', n.style],
+        ['Grade', n.grade],
+      ];
+      for (const [label, colVal] of attrColumns) {
+        const cleanVal = colVal !== undefined && colVal !== null ? String(colVal).trim() : '';
+        if (cleanVal && !variantAttributes.some((a) => a.name.toLowerCase() === label.toLowerCase())) {
+          variantAttributes.push({ name: label, value: cleanVal });
+        }
+      }
+
       const errors = [];
       if (!name) errors.push('Name is required');
       if (!sku) errors.push('SKU is required');
+      if (!['QUANTITY', 'LOT_BATCH', 'SERIAL'].includes(trackingMode)) {
+        errors.push(`Invalid trackingMode "${trackingMode}"`);
+      }
 
       return {
         name,
         sku,
+        barcode,
+        parentSku,
+        variantAttributes,
+        trackingMode,
         category,
         price,
         costPrice,
@@ -165,6 +253,7 @@ export default function BulkImportModal({ isOpen, onClose, entityType = 'product
     if (!file) return;
 
     setFileName(file.name);
+    e.target.value = '';
     const reader = new FileReader();
 
     reader.onload = (evt) => {
@@ -245,7 +334,7 @@ export default function BulkImportModal({ isOpen, onClose, entityType = 'product
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, isProduct ? "Products" : "Warehouses");
 
-    const templateName = isProduct ? "StockSense_Products_Template.xlsx" : "StockSense_Warehouses_Template.xlsx";
+    const templateName = isProduct ? "KarkhanaFlow_Products_Template.xlsx" : "KarkhanaFlow_Warehouses_Template.xlsx";
     XLSX.writeFile(wb, templateName);
     toast.success(`Downloaded template: ${templateName}`);
   };
@@ -273,6 +362,8 @@ export default function BulkImportModal({ isOpen, onClose, entityType = 'product
       setSubmitting(false);
     }
   };
+
+  if (!isOpen) return null;
 
   const validCount = parsedRows.filter(r => r.isValid).length;
   const invalidCount = parsedRows.length - validCount;
@@ -463,6 +554,9 @@ export default function BulkImportModal({ isOpen, onClose, entityType = 'product
                       setParsedRows([]);
                       setPasteText('');
                       setFileName('');
+                      if (fileInputRef.current) {
+                        fileInputRef.current.value = '';
+                      }
                     }}
                     className="text-xs text-gray-500 hover:text-indigo-600 flex items-center gap-1 font-semibold"
                   >
@@ -480,6 +574,7 @@ export default function BulkImportModal({ isOpen, onClose, entityType = 'product
                         <th className="px-4 py-2.5">Name</th>
                         {isProduct ? (
                           <>
+                            <th className="px-4 py-2.5">Barcode / Variant</th>
                             <th className="px-4 py-2.5">Category</th>
                             <th className="px-4 py-2.5 text-right">Price (₹)</th>
                             <th className="px-4 py-2.5 text-right">Cost (₹)</th>
@@ -517,6 +612,18 @@ export default function BulkImportModal({ isOpen, onClose, entityType = 'product
                           </td>
                           {isProduct ? (
                             <>
+                              <td className="px-4 py-2.5 text-xs">
+                                {row.barcode && <div className="font-mono text-gray-700">{row.barcode}</div>}
+                                {row.parentSku && <div className="text-[10px] text-indigo-700 font-semibold">Parent: {row.parentSku}</div>}
+                                {row.variantAttributes?.length > 0 && (
+                                  <div className="text-[10px] text-gray-500">
+                                    {row.variantAttributes.map((a) => `${a.name}: ${a.value}`).join(', ')}
+                                  </div>
+                                )}
+                                {!row.barcode && !row.parentSku && (!row.variantAttributes || row.variantAttributes.length === 0) && (
+                                  <span className="text-gray-400">Simple item</span>
+                                )}
+                              </td>
                               <td className="px-4 py-2.5 text-gray-500">{row.category}</td>
                               <td className="px-4 py-2.5 text-right font-semibold text-gray-900">₹{row.price?.toLocaleString()}</td>
                               <td className="px-4 py-2.5 text-right text-gray-500">₹{row.costPrice?.toLocaleString()}</td>

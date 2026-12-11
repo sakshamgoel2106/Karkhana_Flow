@@ -4,25 +4,116 @@ const Operation = require('../models/Operation');
 const Stock = require('../models/Stock');
 const StockLedger = require('../models/StockLedger');
 const StockLayer = require('../models/StockLayer');
-const { validateOperation } = require('../services/inventory.service');
+const Product = require('../models/Product');
+const Warehouse = require('../models/Warehouse');
+const SerialUnit = require('../models/SerialUnit');
+const StockLot = require('../models/StockLot');
+const { validateOperation, validateOperationDraftInput, suggestFefoLots, runWithTransaction } = require('../services/inventory.service');
+const {
+  getWarehouseScope,
+  assertWarehouseAccess,
+  applyWarehouseFilter
+} = require('../middleware/auth.middleware');
+
+const assertOperationReadAccess = (req, operation) => {
+  const scope = getWarehouseScope(req);
+  if (!scope.isRestricted) return;
+
+  if (operation.type === 'TRANSFER') {
+    const srcId = (operation.sourceWarehouse?._id || operation.sourceWarehouse)?.toString();
+    const destId = (operation.destinationWarehouse?._id || operation.destinationWarehouse)?.toString();
+    if ((!srcId || !scope.allowedSet.has(srcId)) && (!destId || !scope.allowedSet.has(destId))) {
+      const err = new Error('Access denied: You do not have permission for this transfer operation');
+      err.statusCode = 403;
+      throw err;
+    }
+    return;
+  }
+
+  if (operation.type === 'DELIVERY') {
+    assertWarehouseAccess(scope, operation.sourceWarehouse?._id || operation.sourceWarehouse, 'source warehouse');
+  } else {
+    assertWarehouseAccess(scope, operation.destinationWarehouse?._id || operation.destinationWarehouse, 'destination warehouse');
+  }
+};
+
+const assertOperationWriteAccess = (req, operation) => {
+  const scope = getWarehouseScope(req);
+  if (!scope.isRestricted) return;
+  if (operation.sourceWarehouse) {
+    assertWarehouseAccess(scope, operation.sourceWarehouse?._id || operation.sourceWarehouse, 'source warehouse');
+  }
+  if (operation.destinationWarehouse) {
+    assertWarehouseAccess(scope, operation.destinationWarehouse?._id || operation.destinationWarehouse, 'destination warehouse');
+  }
+};
 
 // @desc    Create new inventory operation
 // @route   POST /api/v1/inventory/operations
 // @access  Private
 const createOperation = asyncHandler(async (req, res) => {
-  const { type, sourceWarehouse, destinationWarehouse, items, customer } = req.body;
-  
+  const { type, sourceWarehouse, destinationWarehouse, items, customer, originalOperation, returnDisposition, purchaseOrder, idempotencyKey } = req.body;
+
   if (!items || items.length === 0) {
     res.status(400);
     throw new Error('Please provide items for the operation');
   }
 
+  const scope = getWarehouseScope(req);
+  if (sourceWarehouse) {
+    assertWarehouseAccess(scope, sourceWarehouse, 'source warehouse');
+    const srcExists = await Warehouse.findOne({ _id: sourceWarehouse, company: req.company._id }).select('_id');
+    if (!srcExists) {
+      res.status(404);
+      throw new Error('Source warehouse not found in active company');
+    }
+  }
+  if (destinationWarehouse) {
+    assertWarehouseAccess(scope, destinationWarehouse, 'destination warehouse');
+    const destExists = await Warehouse.findOne({ _id: destinationWarehouse, company: req.company._id }).select('_id');
+    if (!destExists) {
+      res.status(404);
+      throw new Error('Destination warehouse not found in active company');
+    }
+  }
+
+  const productIds = [...new Set(items.map(i => i.product?.toString()).filter(Boolean))];
+  const validProductsCount = await Product.countDocuments({
+    _id: { $in: productIds },
+    company: req.company._id
+  });
+  if (validProductsCount !== productIds.length) {
+    res.status(404);
+    throw new Error('One or more products were not found in active company');
+  }
+
+  await validateOperationDraftInput({
+    type,
+    items,
+    companyId: req.company._id,
+    sourceWarehouse,
+    destinationWarehouse,
+    originalOperation,
+    purchaseOrder: type === 'RECEIPT' ? purchaseOrder : null,
+  });
+
   const requiresApproval = type === 'TRANSFER' && (req.company?.settings?.requireTransferApproval !== false);
+  const normalizedItems = items.map((item) => ({
+    ...item,
+    serialNumbers: Array.isArray(item.serialNumbers)
+      ? item.serialNumbers.map((s) => String(s || '').trim()).filter(Boolean)
+      : [],
+  }));
+
   const operation = new Operation({
     type,
     sourceWarehouse,
     destinationWarehouse,
-    items,
+    originalOperation: type === 'RETURN' ? originalOperation : null,
+    returnDisposition: type === 'RETURN' ? (returnDisposition || 'SELLABLE') : null,
+    purchaseOrder: type === 'RECEIPT' && purchaseOrder ? purchaseOrder : null,
+    idempotencyKey: idempotencyKey ? String(idempotencyKey).trim() : null,
+    items: normalizedItems,
     customer: customer || {},
     createdBy: req.user ? req.user._id : null,
     approvalStatus: requiresApproval ? 'PENDING' : 'NOT_REQUIRED',
@@ -51,7 +142,9 @@ const getOperations = asyncHandler(async (req, res) => {
   const operations = await Operation.find(query)
     .populate('sourceWarehouse', 'name code')
     .populate('destinationWarehouse', 'name code')
-    .populate('items.product', 'name sku prices')
+    .populate('items.product', 'name sku barcode prices trackingMode variantAttributes')
+    .populate('originalOperation', 'type sourceWarehouse createdAt')
+    .populate('purchaseOrder', 'poNumber status supplier')
     .populate('invoice', 'invoiceNumber status totalAmount')
     .sort({ createdAt: -1 });
   res.json(operations);
@@ -61,17 +154,18 @@ const getOperations = asyncHandler(async (req, res) => {
 // @route   GET /api/v1/inventory/operations/:id
 // @access  Private
 const getOperationById = asyncHandler(async (req, res) => {
-  const operation = await Operation.findById(req.params.id)
+  const operation = await Operation.findOne({ _id: req.params.id, company: req.company._id })
     .populate('sourceWarehouse', 'name')
     .populate('destinationWarehouse', 'name')
     .populate('items.product', 'name sku');
 
-  if (operation) {
-    res.json(operation);
-  } else {
+  if (!operation) {
     res.status(404);
     throw new Error('Operation not found');
   }
+
+  assertOperationReadAccess(req, operation);
+  res.json(operation);
 });
 
 // @desc    Validate an operation (process stock movement)
@@ -80,11 +174,19 @@ const getOperationById = asyncHandler(async (req, res) => {
 const validateOperationController = asyncHandler(async (req, res) => {
   const userId = req.user ? req.user._id : null;
   const userRole = req.membership ? req.membership.role : (req.user ? req.user.role : null);
+
+  const existingOp = await Operation.findOne({ _id: req.params.id, company: req.company._id });
+  if (!existingOp) {
+    res.status(404);
+    throw new Error('Operation not found');
+  }
+  assertOperationWriteAccess(req, existingOp);
+
   try {
     const operation = await validateOperation(req.params.id, userId, userRole);
     res.json({ message: 'Operation validated successfully', operation });
   } catch (error) {
-    res.status(400);
+    res.status(error.statusCode || 400);
     throw new Error(error.message);
   }
 });
@@ -96,24 +198,20 @@ const getStock = asyncHandler(async (req, res) => {
   const { warehouse, product, search } = req.query;
   const filter = {};
   if (req.company) filter.company = req.company._id;
-  if (warehouse) filter.warehouse = warehouse;
   if (product) filter.product = product;
 
-  // Worker warehouse restriction
-  if (req.membership && req.membership.role !== 'COMPANY_ADMIN' && req.membership.warehouseIds?.length > 0) {
-    if (filter.warehouse) {
-      const isAllowed = req.membership.warehouseIds.some(wId => wId.toString() === filter.warehouse.toString());
-      if (!isAllowed) return res.json([]);
-    } else {
-      filter.warehouse = { $in: req.membership.warehouseIds };
-    }
+  const warehouseFilter = applyWarehouseFilter(req, warehouse || null, false);
+  if (warehouseFilter !== undefined) {
+    filter.warehouse = warehouseFilter;
   }
 
   if (search) {
-    const products = await require('../models/Product').find({
+    const products = await Product.find({
+      company: req.company._id,
       $or: [
         { name: { $regex: search, $options: 'i' } },
-        { sku: { $regex: search, $options: 'i' } }
+        { sku: { $regex: search, $options: 'i' } },
+        { barcode: { $regex: search, $options: 'i' } }
       ]
     }).select('_id');
     const productIds = products.map(p => p._id);
@@ -121,7 +219,7 @@ const getStock = asyncHandler(async (req, res) => {
   }
 
   const stock = await Stock.find(filter)
-    .populate('product', 'name sku prices unitOfMeasure reorderLevel status')
+    .populate('product', 'name sku barcode prices unitOfMeasure reorderLevel status trackingMode variantAttributes parentProduct')
     .populate('warehouse', 'name location code');
   res.json(stock);
 });
@@ -133,24 +231,21 @@ const getLedger = asyncHandler(async (req, res) => {
   const { warehouse, product, operation } = req.query;
   const filter = {};
   if (req.company) filter.company = req.company._id;
-  if (warehouse) filter.warehouse = warehouse;
   if (product) filter.product = product;
   if (operation) filter.operation = operation;
 
-  // Worker warehouse restriction
-  if (req.membership && req.membership.role !== 'COMPANY_ADMIN' && req.membership.warehouseIds?.length > 0) {
-    if (filter.warehouse) {
-      const isAllowed = req.membership.warehouseIds.some(wId => wId.toString() === filter.warehouse.toString());
-      if (!isAllowed) return res.json([]);
-    } else {
-      filter.warehouse = { $in: req.membership.warehouseIds };
-    }
+  const warehouseFilter = applyWarehouseFilter(req, warehouse || null, false);
+  if (warehouseFilter !== undefined) {
+    filter.warehouse = warehouseFilter;
   }
 
   const ledger = await StockLedger.find(filter)
-    .populate('product', 'name sku unitOfMeasure category')
+    .populate('product', 'name sku barcode unitOfMeasure category trackingMode variantAttributes')
     .populate('warehouse', 'name code location')
-    .populate('operation', 'type createdAt')
+    .populate('operation', 'type originalOperation returnDisposition purchaseOrder createdAt')
+    .populate('purchaseOrder', 'poNumber status supplier')
+    .populate('productionRun', 'runNumber status finishedProduct')
+    .populate('serviceJob', 'jobNumber status title')
     .populate('user', 'name email role')
     .sort({ createdAt: -1 });
   res.json(ledger);
@@ -162,18 +257,13 @@ const getLedger = asyncHandler(async (req, res) => {
 const getStockAging = asyncHandler(async (req, res) => {
   const { warehouse, product } = req.query;
   const match = { remainingQuantity: { $gt: 0 } };
-  
+
   if (req.company) match.company = new mongoose.Types.ObjectId(req.company._id);
-  if (warehouse) match.warehouse = new mongoose.Types.ObjectId(warehouse);
   if (product) match.product = new mongoose.Types.ObjectId(product);
 
-  if (req.membership && req.membership.role !== 'COMPANY_ADMIN' && req.membership.warehouseIds?.length > 0) {
-    if (warehouse) {
-      const isAllowed = req.membership.warehouseIds.some(wId => wId.toString() === warehouse.toString());
-      if (!isAllowed) return res.json([]);
-    } else {
-      match.warehouse = { $in: req.membership.warehouseIds.map(wId => new mongoose.Types.ObjectId(wId)) };
-    }
+  const warehouseFilter = applyWarehouseFilter(req, warehouse || null, true);
+  if (warehouseFilter !== undefined) {
+    match.warehouse = warehouseFilter;
   }
 
   const now = new Date();
@@ -244,18 +334,13 @@ const getStockAging = asyncHandler(async (req, res) => {
 const getValuation = asyncHandler(async (req, res) => {
   const { warehouse, product } = req.query;
   const match = { remainingQuantity: { $gt: 0 } };
-  
+
   if (req.company) match.company = new mongoose.Types.ObjectId(req.company._id);
-  if (warehouse) match.warehouse = new mongoose.Types.ObjectId(warehouse);
   if (product) match.product = new mongoose.Types.ObjectId(product);
 
-  if (req.membership && req.membership.role !== 'COMPANY_ADMIN' && req.membership.warehouseIds?.length > 0) {
-    if (warehouse) {
-      const isAllowed = req.membership.warehouseIds.some(wId => wId.toString() === warehouse.toString());
-      if (!isAllowed) return res.json([]);
-    } else {
-      match.warehouse = { $in: req.membership.warehouseIds.map(wId => new mongoose.Types.ObjectId(wId)) };
-    }
+  const warehouseFilter = applyWarehouseFilter(req, warehouse || null, true);
+  if (warehouseFilter !== undefined) {
+    match.warehouse = warehouseFilter;
   }
 
   const valuationReport = await StockLayer.aggregate([
@@ -293,18 +378,13 @@ const getValuation = asyncHandler(async (req, res) => {
 const getForecast = asyncHandler(async (req, res) => {
   const { warehouse, product, window = 30 } = req.query;
   const match = { operationType: 'DELIVERY' };
-  
+
   if (req.company) match.company = new mongoose.Types.ObjectId(req.company._id);
-  if (warehouse) match.warehouse = new mongoose.Types.ObjectId(warehouse);
   if (product) match.product = new mongoose.Types.ObjectId(product);
 
-  if (req.membership && req.membership.role !== 'COMPANY_ADMIN' && req.membership.warehouseIds?.length > 0) {
-    if (warehouse) {
-      const isAllowed = req.membership.warehouseIds.some(wId => wId.toString() === warehouse.toString());
-      if (!isAllowed) return res.json([]);
-    } else {
-      match.warehouse = { $in: req.membership.warehouseIds.map(wId => new mongoose.Types.ObjectId(wId)) };
-    }
+  const warehouseFilter = applyWarehouseFilter(req, warehouse || null, true);
+  if (warehouseFilter !== undefined) {
+    match.warehouse = warehouseFilter;
   }
 
   const windowDays = parseInt(window);
@@ -322,10 +402,10 @@ const getForecast = asyncHandler(async (req, res) => {
     }
   ]);
 
-  const stockFilter = {};
-  if (warehouse) stockFilter.warehouse = new mongoose.Types.ObjectId(warehouse);
+  const stockFilter = { company: req.company._id };
+  if (warehouseFilter !== undefined) stockFilter.warehouse = warehouseFilter;
   if (product) stockFilter.product = new mongoose.Types.ObjectId(product);
-  
+
   const currentStocks = await Stock.find(stockFilter).populate('product', 'name sku').populate('warehouse', 'name');
 
   const result = currentStocks.map(stock => {
@@ -372,20 +452,23 @@ const getForecast = asyncHandler(async (req, res) => {
 // @route   PUT /api/v1/inventory/operations/:id/approve
 // @access  Private
 const approveOperation = asyncHandler(async (req, res) => {
-  const operation = await Operation.findById(req.params.id);
-  if (!operation) {
+  const existing = await Operation.findOne({ _id: req.params.id, company: req.company._id });
+  if (!existing) {
     res.status(404);
     throw new Error('Operation not found');
   }
-  if (operation.approvalStatus !== 'PENDING') {
+  assertOperationWriteAccess(req, existing);
+
+  const operation = await Operation.findOneAndUpdate(
+    { _id: req.params.id, company: req.company._id, approvalStatus: 'PENDING', status: 'DRAFT' },
+    { $set: { approvalStatus: 'APPROVED', approvedBy: req.user._id } },
+    { new: true }
+  );
+  if (!operation) {
     res.status(400);
     throw new Error('Operation is not pending approval');
   }
-  
-  operation.approvalStatus = 'APPROVED';
-  operation.approvedBy = req.user._id;
-  await operation.save();
-  
+
   res.json({ message: 'Operation approved', operation });
 });
 
@@ -394,24 +477,346 @@ const approveOperation = asyncHandler(async (req, res) => {
 // @access  Private
 const rejectOperation = asyncHandler(async (req, res) => {
   const { reason } = req.body;
-  const operation = await Operation.findById(req.params.id);
-  
-  if (!operation) {
+  const existing = await Operation.findOne({ _id: req.params.id, company: req.company._id });
+
+  if (!existing) {
     res.status(404);
     throw new Error('Operation not found');
   }
-  if (operation.approvalStatus !== 'PENDING') {
+  assertOperationWriteAccess(req, existing);
+
+  const operation = await Operation.findOneAndUpdate(
+    { _id: req.params.id, company: req.company._id, approvalStatus: 'PENDING', status: 'DRAFT' },
+    { $set: { approvalStatus: 'REJECTED', approvedBy: req.user._id, approvalReason: reason, status: 'CANCELLED' } },
+    { new: true }
+  );
+  if (!operation) {
     res.status(400);
     throw new Error('Operation is not pending approval');
   }
-  
-  operation.approvalStatus = 'REJECTED';
-  operation.approvedBy = req.user._id;
-  operation.approvalReason = reason;
-  operation.status = 'CANCELLED';
-  await operation.save();
-  
+
   res.json({ message: 'Operation rejected', operation });
+});
+
+// @desc    Search serial numbers inside permitted company and warehouses
+// @route   GET /api/v1/inventory/serials
+// @access  Private
+const getSerials = asyncHandler(async (req, res) => {
+  const { search, warehouse, product, status, availableOnly } = req.query;
+  const scope = getWarehouseScope(req);
+  const filter = { company: req.company._id };
+
+  if (product) filter.product = product;
+  if (availableOnly === 'true') {
+    filter.status = 'IN_STOCK';
+  } else if (status && status !== 'ALL') {
+    filter.status = status;
+  }
+
+  if (warehouse) {
+    assertWarehouseAccess(scope, warehouse, 'warehouse');
+    filter.currentWarehouse = warehouse;
+  } else if (scope.isRestricted) {
+    if (availableOnly === 'true' || (status && status !== 'ALL' && status !== 'DELIVERED')) {
+      filter.currentWarehouse = { $in: scope.allowedWarehouseIds };
+    } else {
+      filter.$or = [
+        { currentWarehouse: { $in: scope.allowedWarehouseIds } },
+        {
+          status: 'DELIVERED',
+          history: {
+            $elemMatch: {
+              operationType: 'DELIVERY',
+              fromWarehouse: { $in: scope.allowedWarehouseIds },
+            },
+          },
+        },
+      ];
+    }
+  }
+
+  if (search && search.trim()) {
+    filter.serialNumber = { $regex: search.trim(), $options: 'i' };
+  }
+
+  const serials = await SerialUnit.find(filter)
+    .populate('product', 'name sku trackingMode unitOfMeasure category')
+    .populate('currentWarehouse', 'name code location')
+    .populate('history.fromWarehouse', 'name code')
+    .populate('history.toWarehouse', 'name code')
+    .populate('history.performedBy', 'name email')
+    .sort({ updatedAt: -1 });
+
+  res.json(serials);
+});
+
+// @desc    Get single serial unit & full movement history
+// @route   GET /api/v1/inventory/serials/:serialNumber
+// @access  Private
+const getSerialByNumber = asyncHandler(async (req, res) => {
+  const serialParam = decodeURIComponent(req.params.serialNumber || '').trim();
+  const serial = await SerialUnit.findOne({
+    company: req.company._id,
+    serialNumberNormalized: serialParam.toUpperCase(),
+  })
+    .populate('product', 'name sku trackingMode unitOfMeasure category')
+    .populate('currentWarehouse', 'name code location')
+    .populate('history.fromWarehouse', 'name code')
+    .populate('history.toWarehouse', 'name code')
+    .populate('history.performedBy', 'name email');
+
+  if (!serial) {
+    res.status(404);
+    throw new Error(`Serial number "${serialParam}" not found`);
+  }
+
+  const scope = getWarehouseScope(req);
+  if (scope.isRestricted) {
+    if (serial.status === 'DELIVERED') {
+      const deliveryEvent = [...(serial.history || [])]
+        .reverse()
+        .find((h) => h.operationType === 'DELIVERY' && h.fromWarehouse);
+      const delivWhId = (deliveryEvent?.fromWarehouse?._id || deliveryEvent?.fromWarehouse)?.toString();
+      if (!delivWhId || !scope.allowedSet.has(delivWhId)) {
+        res.status(403);
+        throw new Error('Access denied: You do not have warehouse permission for this serial number');
+      }
+    } else {
+      assertWarehouseAccess(scope, serial.currentWarehouse?._id || serial.currentWarehouse, 'warehouse');
+    }
+  }
+
+  res.json(serial);
+});
+
+// @desc    Get returnable quantities and serials for a validated delivery
+// @route   GET /api/v1/inventory/deliveries/:id/returnable
+// @access  Private
+const getDeliveryReturnable = asyncHandler(async (req, res) => {
+  const delivery = await Operation.findOne({
+    _id: req.params.id,
+    company: req.company._id,
+    type: 'DELIVERY',
+    status: 'VALIDATED',
+  })
+    .populate('sourceWarehouse', 'name code')
+    .populate('items.product', 'name sku barcode trackingMode unitOfMeasure variantAttributes');
+
+  if (!delivery) {
+    res.status(404);
+    throw new Error('Validated delivery operation not found');
+  }
+  assertOperationReadAccess(req, delivery);
+
+  const [previousReturns, eligibleSerialUnits] = await Promise.all([
+    Operation.find({
+      company: req.company._id,
+      type: 'RETURN',
+      status: 'VALIDATED',
+      originalOperation: delivery._id,
+    }).lean(),
+    SerialUnit.find({
+      company: req.company._id,
+      status: 'DELIVERED',
+      lastDeliveryOperation: delivery._id,
+    }).select('product serialNumber').lean(),
+  ]);
+
+  const returnedMap = new Map();
+  const returnedLotMap = new Map();
+  for (const prev of previousReturns) {
+    for (const item of prev.items || []) {
+      const pid = String(item.product);
+      returnedMap.set(pid, (returnedMap.get(pid) || 0) + (Number(item.quantity) || 0));
+      for (const lot of item.lotAllocations || []) {
+        const key = `${pid}::${String(lot.lotNumber).trim().toUpperCase()}`;
+        returnedLotMap.set(key, (returnedLotMap.get(key) || 0) + (Number(lot.quantity) || 0));
+      }
+    }
+  }
+
+  const eligibleSerialsByProduct = new Map();
+  for (const unit of eligibleSerialUnits) {
+    const pid = String(unit.product);
+    if (!eligibleSerialsByProduct.has(pid)) eligibleSerialsByProduct.set(pid, []);
+    eligibleSerialsByProduct.get(pid).push(unit.serialNumber);
+  }
+
+  const returnableItems = delivery.items.map((item) => {
+    const pid = String(item.product?._id || item.product);
+    const deliveredQuantity = Number(item.quantity) || 0;
+    const returnedQuantity = returnedMap.get(pid) || 0;
+    const remainingQuantity = Math.max(0, deliveredQuantity - returnedQuantity);
+    const returnableLots = (item.lotAllocations || []).map((lot) => {
+      const key = `${pid}::${String(lot.lotNumber).trim().toUpperCase()}`;
+      const lotDeliv = Number(lot.quantity) || 0;
+      const lotRet = returnedLotMap.get(key) || 0;
+      return {
+        lotNumber: lot.lotNumber,
+        expiryDate: lot.expiryDate || null,
+        deliveredQuantity: lotDeliv,
+        returnedQuantity: lotRet,
+        remainingQuantity: Math.max(0, lotDeliv - lotRet),
+      };
+    });
+    return {
+      product: item.product,
+      deliveredQuantity,
+      returnedQuantity,
+      remainingQuantity,
+      unitCost: item.unitCost || 0,
+      trackingMode: item.product?.trackingMode || 'QUANTITY',
+      returnableSerials: eligibleSerialsByProduct.get(pid) || [],
+      returnableLots,
+    };
+  });
+
+  res.json({
+    delivery: {
+      _id: delivery._id,
+      sourceWarehouse: delivery.sourceWarehouse,
+      customer: delivery.customer,
+      validatedAt: delivery.validatedAt,
+    },
+    items: returnableItems,
+  });
+});
+
+// @desc    Create and atomically validate a customer return linked to an original delivery
+// @route   POST /api/v1/inventory/returns
+// @access  Private
+const createAndValidateReturn = asyncHandler(async (req, res) => {
+  const { originalOperation, destinationWarehouse, returnDisposition = 'SELLABLE', items, customer } = req.body;
+
+  if (!items || items.length === 0) {
+    res.status(400);
+    throw new Error('Please provide items to return');
+  }
+  if (!destinationWarehouse) {
+    res.status(400);
+    throw new Error('Destination return warehouse is required');
+  }
+
+  const scope = getWarehouseScope(req);
+  assertWarehouseAccess(scope, destinationWarehouse, 'destination warehouse');
+  const whExists = await Warehouse.findOne({ _id: destinationWarehouse, company: req.company._id }).select('_id');
+  if (!whExists) {
+    res.status(404);
+    throw new Error('Destination warehouse not found in active company');
+  }
+
+  const userId = req.user ? req.user._id : null;
+  const userRole = req.membership ? req.membership.role : (req.user ? req.user.role : null);
+
+  await validateOperationDraftInput({
+    type: 'RETURN',
+    items,
+    companyId: req.company._id,
+    destinationWarehouse,
+    originalOperation,
+  });
+
+  const normalizedItems = items.map((item) => ({
+    ...item,
+    disposition: item.disposition || returnDisposition,
+    serialNumbers: Array.isArray(item.serialNumbers)
+      ? item.serialNumbers.map((s) => String(s || '').trim()).filter(Boolean)
+      : [],
+  }));
+
+  try {
+    const validatedReturn = await runWithTransaction(async (session) => {
+      const returnOp = new Operation({
+        type: 'RETURN',
+        originalOperation,
+        destinationWarehouse,
+        returnDisposition,
+        items: normalizedItems,
+        customer: customer || {},
+        status: 'DRAFT',
+        approvalStatus: 'NOT_REQUIRED',
+        createdBy: userId,
+        company: req.company._id,
+        owner: req.user._id,
+      });
+      await returnOp.save({ session });
+      return await validateOperation(returnOp._id, userId, userRole, { session });
+    });
+
+    res.status(201).json({
+      message: returnDisposition === 'INSPECTION'
+        ? 'Customer return recorded and held for inspection'
+        : 'Customer return validated into sellable stock',
+      operation: validatedReturn,
+    });
+  } catch (err) {
+    res.status(err.statusCode || 400);
+    throw new Error(err.message);
+  }
+});
+
+// @desc    Search stock lots inside permitted company and warehouses (FEFO ordered)
+// @route   GET /api/v1/inventory/lots
+// @access  Private
+const getLots = asyncHandler(async (req, res) => {
+  const { search, warehouse, product, includeZero, eligibleOnly } = req.query;
+  const scope = getWarehouseScope(req);
+  const filter = { company: req.company._id };
+
+  if (product) filter.product = product;
+  if (includeZero !== 'true') {
+    filter.$or = [{ quantity: { $gt: 0 } }, { inspectionQuantity: { $gt: 0 } }];
+  }
+  if (eligibleOnly === 'true') {
+    const now = new Date();
+    const startOfTodayUtc = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+    filter.quantity = { $gt: 0 };
+    filter.$or = [{ expiryDate: null }, { expiryDate: { $gte: startOfTodayUtc } }];
+  }
+
+  const warehouseFilter = applyWarehouseFilter(req, warehouse || null, false);
+  if (warehouseFilter !== undefined) {
+    filter.warehouse = warehouseFilter;
+  } else if (scope.isRestricted) {
+    filter.warehouse = { $in: scope.allowedWarehouseIds };
+  }
+
+  if (search && search.trim()) {
+    filter.lotNumber = { $regex: search.trim(), $options: 'i' };
+  }
+
+  const lots = await StockLot.find(filter)
+    .populate('product', 'name sku trackingMode unitOfMeasure category')
+    .populate('warehouse', 'name code location')
+    .populate('history.fromWarehouse', 'name code')
+    .populate('history.toWarehouse', 'name code')
+    .populate('history.performedBy', 'name email')
+    .sort({ expiryDate: 1, receivedAt: 1 });
+
+  res.json(lots);
+});
+
+// @desc    Suggest FEFO lot allocations (earliest eligible expiry first) separate from FIFO accounting
+// @route   GET /api/v1/inventory/lots/fefo-suggest
+// @access  Private
+const getFefoSuggestion = asyncHandler(async (req, res) => {
+  const { product, warehouse, quantity = 1 } = req.query;
+  if (!product || !warehouse) {
+    res.status(400);
+    throw new Error('product and warehouse query parameters are required for FEFO suggestion');
+  }
+
+  const scope = getWarehouseScope(req);
+  assertWarehouseAccess(scope, warehouse, 'warehouse');
+
+  const suggestion = await suggestFefoLots({
+    companyId: req.company._id,
+    productId: product,
+    warehouseId: warehouse,
+    requestedQuantity: Number(quantity),
+  });
+
+  res.json(suggestion);
 });
 
 module.exports = {
@@ -425,5 +830,11 @@ module.exports = {
   getValuation,
   getForecast,
   approveOperation,
-  rejectOperation
+  rejectOperation,
+  getSerials,
+  getSerialByNumber,
+  getLots,
+  getFefoSuggestion,
+  getDeliveryReturnable,
+  createAndValidateReturn
 };

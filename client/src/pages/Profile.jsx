@@ -99,7 +99,7 @@ const Profile = () => {
             </p>
             <div className="pt-2 flex flex-wrap gap-4 text-xs text-indigo-200/80">
               <span className="flex items-center gap-1.5">
-                <Building2 size={14} /> {company?.name || 'StockSense Organization'}
+                <Building2 size={14} /> {company?.name || 'Active Organization'}
               </span>
               <span className="flex items-center gap-1.5">
                 <Globe size={14} /> India Region (INR ₹)
@@ -274,17 +274,17 @@ const Profile = () => {
               <div className="p-3.5 rounded-xl bg-gray-50 border border-gray-100 space-y-2">
                 <div className="flex justify-between items-center">
                   <span className="text-gray-500">Legal Name</span>
-                  <span className="font-bold text-gray-900">{company?.name || 'StockSense India'}</span>
+                  <span className="font-bold text-gray-900">{company?.name || 'Not configured'}</span>
                 </div>
                 <div className="flex justify-between items-center">
                   <span className="text-gray-500">Company Code</span>
                   <span className="font-mono font-bold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded">
-                    {company?.code || 'SS-INDIA'}
+                    {company?.code || 'N/A'}
                   </span>
                 </div>
                 <div className="flex justify-between items-center">
                   <span className="text-gray-500">GSTIN</span>
-                  <span className="font-mono text-gray-700">{company?.gstin || '27AABCS1429B1Z1'}</span>
+                  <span className="font-mono text-gray-700">{company?.gstin || 'Not provided'}</span>
                 </div>
                 <div className="flex justify-between items-center">
                   <span className="text-gray-500">Currency</span>
@@ -332,7 +332,7 @@ const Profile = () => {
               </div>
               <div>
                 <h3 className="font-bold text-gray-900 text-sm">Role Privileges</h3>
-                <p className="text-xs text-gray-500">Enforced by StockSense RBAC</p>
+                <p className="text-xs text-gray-500">Enforced by KarkhanaFlow RBAC</p>
               </div>
             </div>
 

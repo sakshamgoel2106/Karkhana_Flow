@@ -3,10 +3,10 @@ import { Outlet, Link, useNavigate, useLocation } from 'react-router-dom';
 import { 
   Package, MapPin, BarChart3, LayoutDashboard, 
   ArrowDownToLine, ArrowUpFromLine, ArrowRightLeft, Sliders, 
-  LogOut, UserCircle, BookOpen, Menu, X,
+  LogOut, UserCircle, BookOpen, Menu, X, Hash, Layers, ClipboardList,
   Clock, TrendingUp, DollarSign, Bookmark, CheckSquare, ClipboardCheck,
   Search, Bell, Settings, Brain, Sparkles, Users, Building2, Receipt,
-  ChevronRight, Command, Plus, ShieldCheck, Zap, ExternalLink
+  ChevronRight, ChevronLeft, Command, Plus, ShieldCheck, Zap, ExternalLink, Factory, Wrench
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import toast from 'react-hot-toast';
@@ -17,6 +17,7 @@ const Layout = () => {
   const navigate = useNavigate();
   const location = useLocation();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   
   // Header state
   const [searchQuery, setSearchQuery] = useState('');
@@ -119,10 +120,15 @@ const Layout = () => {
     { to: "/products", icon: <Package size={18} />, label: "Products Master" },
     { to: "/warehouses", icon: <MapPin size={18} />, label: "Warehouses" },
     { to: "/stock-overview", icon: <BarChart3 size={18} />, label: "Stock Matrix" },
+    { to: "/serials", icon: <Hash size={18} />, label: "Serial Lookup" },
+    { to: "/lots", icon: <Layers size={18} />, label: "Lots & Expiry" },
     ...(isManager ? [{ to: "/ledger", icon: <BookOpen size={18} />, label: "Stock Ledger" }] : []),
   ];
 
   const operationLinks = [
+    { to: "/purchase-orders", icon: <ClipboardList size={18} />, label: "Purchase Orders" },
+    { to: "/production", icon: <Factory size={18} />, label: "Production & BOM" },
+    { to: "/service-jobs", icon: <Wrench size={18} />, label: "Service Jobs" },
     { to: "/receipts", icon: <ArrowDownToLine size={18} />, label: "Receipts" },
     { to: "/deliveries", icon: <ArrowUpFromLine size={18} />, label: "Deliveries" },
     { to: "/invoices", icon: <Receipt size={18} className="text-emerald-600" />, label: "Billing & Invoices", badge: "GST" },
@@ -150,7 +156,13 @@ const Layout = () => {
     if (path.startsWith('/products')) return 'Product Master Catalog';
     if (path.startsWith('/warehouses')) return 'Warehouses & Facilities';
     if (path.startsWith('/stock-overview')) return 'Multi-Hub Inventory Matrix';
+    if (path.startsWith('/serials')) return 'Serial Number Traceability';
+    if (path.startsWith('/lots')) return 'Lots & Expiry Traceability';
     if (path.startsWith('/ledger')) return 'Stock Ledger & Audit Trail';
+    if (path.startsWith('/purchase-orders')) return 'Suppliers & Purchase Orders';
+    if (path.startsWith('/suppliers')) return 'Suppliers & Purchase Orders';
+    if (path.startsWith('/production')) return 'Production & Bills of Materials';
+    if (path.startsWith('/service-jobs')) return 'Service & Repair Jobs';
     if (path.startsWith('/receipts')) return 'Inbound Goods Receipts';
     if (path.startsWith('/deliveries')) return 'Outbound Deliveries';
     if (path.startsWith('/invoices')) return 'GST Billing & Invoices';
@@ -164,7 +176,7 @@ const Layout = () => {
     if (path.startsWith('/audits')) return 'Smart Stock Audits';
     if (path.startsWith('/profile')) return 'My Profile';
     if (path.startsWith('/settings')) return 'Enterprise Settings';
-    return 'StockSense Command Center';
+    return 'KarkhanaFlow Command Center';
   };
 
   const NavItem = ({ to, icon, label, badge }) => {
@@ -172,21 +184,22 @@ const Layout = () => {
     return (
       <Link 
         to={to} 
+        title={sidebarCollapsed ? label : undefined}
         onClick={() => setMobileMenuOpen(false)}
-        className={`group relative flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold transition-all duration-200 ${
+        className={`group relative flex items-center ${sidebarCollapsed ? 'md:justify-center md:px-2.5' : 'justify-between'} justify-between px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold transition-all duration-200 ${
           isActive 
             ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/25 font-bold' 
             : 'text-slate-600 hover:bg-slate-100/90 hover:text-slate-900'
         }`}
       >
-        <div className="flex items-center gap-3">
-          <span className={`transition-transform duration-200 ${isActive ? 'text-white' : 'text-slate-400 group-hover:text-indigo-600 group-hover:scale-110'}`}>
+        <div className="flex items-center gap-3 min-w-0">
+          <span className={`shrink-0 transition-transform duration-200 ${isActive ? 'text-white' : 'text-slate-400 group-hover:text-indigo-600 group-hover:scale-110'}`}>
             {icon}
           </span>
-          <span className="truncate">{label}</span>
+          <span className={`truncate ${sidebarCollapsed ? 'md:hidden' : ''}`}>{label}</span>
         </div>
         {badge && (
-          <span className={`text-[10px] font-extrabold px-1.5 py-0.5 rounded-md uppercase tracking-wider ${
+          <span className={`${sidebarCollapsed ? 'md:hidden' : ''} text-[10px] font-extrabold px-1.5 py-0.5 rounded-md uppercase tracking-wider ${
             isActive 
               ? 'bg-white/20 text-white' 
               : badge === 'AI' 
@@ -215,50 +228,61 @@ const Layout = () => {
       {/* Sidebar */}
       <aside className={`fixed inset-y-0 left-0 transform ${
         mobileMenuOpen ? 'translate-x-0' : '-translate-x-full'
-      } md:relative md:translate-x-0 w-64 lg:w-70 bg-white border-r border-slate-200/80 flex flex-col z-40 transition-transform duration-300 ease-in-out shadow-2xl md:shadow-none`}>
+      } md:relative md:translate-x-0 ${sidebarCollapsed ? 'w-64 md:w-20' : 'w-64 lg:w-70'} bg-white border-r border-slate-200/80 flex flex-col z-40 transition-all duration-300 ease-in-out shadow-2xl md:shadow-none`}>
         
         {/* Brand Header */}
-        <div className="h-16 flex items-center justify-between px-5 border-b border-slate-100 bg-white">
-          <Link to="/" className="flex items-center gap-2.5 group">
-            <div className="h-9 w-9 rounded-xl bg-gradient-to-tr from-indigo-600 to-indigo-700 flex items-center justify-center text-white shadow-md shadow-indigo-600/30 group-hover:scale-105 transition-transform duration-200">
-              <Package size={20} className="stroke-[2.2]" />
-            </div>
-            <div>
-              <div className="flex items-center gap-1.5">
-                <span className="font-extrabold text-base tracking-tight text-slate-900 group-hover:text-indigo-600 transition-colors">StockSense</span>
-                <span className="text-[9px] font-extrabold uppercase px-1.5 py-0.2 rounded-md bg-indigo-50 text-indigo-700 border border-indigo-200/60">
-                  v2.5
-                </span>
-              </div>
-              <p className="text-[10px] text-slate-400 font-medium">Enterprise Supply Chain</p>
-            </div>
+        <div className={`h-16 flex items-center ${sidebarCollapsed ? 'justify-between md:justify-center md:px-2' : 'justify-between px-4'} px-4 border-b border-slate-100 bg-white gap-2`}>
+          <Link to="/" aria-label="KarkhanaFlow Home" onClick={() => setMobileMenuOpen(false)} className="flex items-center min-w-0">
+            <img
+              src="/brand/karkhanaflow-logo.png"
+              alt="KarkhanaFlow"
+              className={`h-8 w-auto max-w-[175px] object-contain ${sidebarCollapsed ? 'md:hidden' : ''}`}
+            />
+            {sidebarCollapsed && (
+              <img
+                src="/brand/karkhanaflow-mark.png"
+                alt="KarkhanaFlow"
+                className="hidden md:block h-8 w-8 object-contain"
+              />
+            )}
           </Link>
-          <button 
-            className="md:hidden text-slate-400 hover:text-slate-700 p-1.5 rounded-lg hover:bg-slate-100 transition-colors" 
-            onClick={() => setMobileMenuOpen(false)}
-          >
-            <X size={18} />
-          </button>
+          <div className="flex items-center gap-1 shrink-0">
+            <button
+              type="button"
+              aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+              onClick={() => setSidebarCollapsed((c) => !c)}
+              className="hidden md:inline-flex text-slate-400 hover:text-slate-700 p-1.5 rounded-lg hover:bg-slate-100 transition-colors"
+            >
+              {sidebarCollapsed ? <ChevronRight size={16} /> : <ChevronLeft size={16} />}
+            </button>
+            <button 
+              className="md:hidden text-slate-400 hover:text-slate-700 p-1.5 rounded-lg hover:bg-slate-100 transition-colors" 
+              onClick={() => setMobileMenuOpen(false)}
+              aria-label="Close menu"
+            >
+              <X size={18} />
+            </button>
+          </div>
         </div>
         
         {/* Navigation Section */}
         <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto custom-scrollbar">
-          <div className="px-3 pb-1 pt-1">
+          <div className={`px-3 pb-1 pt-1 ${sidebarCollapsed ? 'md:hidden' : ''}`}>
             <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Core Network</span>
           </div>
           {navLinks.map(link => (
             <NavItem key={link.to} {...link} />
           ))}
 
-          <div className="pt-5 pb-1 px-3">
-            <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Operations & Logistics</span>
+          <div className={`pt-5 pb-1 px-3 ${sidebarCollapsed ? 'md:hidden' : ''}`}>
+            <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Operations &amp; Logistics</span>
           </div>
           {operationLinks.map(link => (
             <NavItem key={link.to} {...link} />
           ))}
 
-          <div className="pt-5 pb-1 px-3">
-            <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Analytics & Governance</span>
+          <div className={`pt-5 pb-1 px-3 ${sidebarCollapsed ? 'md:hidden' : ''}`}>
+            <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Analytics &amp; Governance</span>
           </div>
           {advancedLinks.map(link => (
             <NavItem key={link.to} {...link} />
@@ -266,7 +290,13 @@ const Layout = () => {
         </nav>
 
         {/* User Mini Bar in Sidebar */}
-        <div className="p-3.5 border-t border-slate-100 bg-slate-50/75">
+        <div className="p-3.5 border-t border-slate-100 bg-slate-50/75 space-y-2">
+          {company && (
+            <div className="md:hidden flex items-center justify-between gap-2 bg-white border border-slate-200/80 px-2.5 py-1.5 rounded-lg text-[11px] font-bold text-slate-700">
+              <span className="truncate">{company.name}</span>
+              <span className="font-mono text-[10px] text-indigo-700 bg-indigo-50 px-1.5 rounded">{company.code}</span>
+            </div>
+          )}
           <div className="flex items-center gap-3">
             <div className="relative">
               <div className="h-9 w-9 rounded-xl bg-gradient-to-tr from-indigo-500 to-indigo-700 text-white font-bold text-sm flex items-center justify-center shadow-sm overflow-hidden">
@@ -294,18 +324,27 @@ const Layout = () => {
       <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
         {/* Top Header Bar */}
         <header className="sticky top-0 z-20 flex h-16 shrink-0 items-center justify-between border-b border-slate-200/80 bg-white/90 backdrop-blur-md px-4 sm:px-6">
-          <div className="flex items-center gap-3 min-w-0">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
             <button 
               onClick={() => setMobileMenuOpen(true)} 
-              className="md:hidden text-slate-600 p-2 hover:bg-slate-100 rounded-xl transition-colors"
+              aria-label="Open menu"
+              className="md:hidden text-slate-600 p-2 hover:bg-slate-100 rounded-xl transition-colors shrink-0"
             >
               <Menu size={20} />
             </button>
 
+            <Link to="/" aria-label="KarkhanaFlow Home" className="md:hidden flex items-center shrink-0">
+              <img
+                src="/brand/karkhanaflow-mark.png"
+                alt="KarkhanaFlow"
+                className="h-8 w-8 object-contain"
+              />
+            </Link>
+
             {/* Breadcrumb / Screen Title */}
             <div className="flex items-center gap-2 min-w-0">
               <div className="hidden sm:flex items-center gap-1.5 text-xs text-slate-400 font-medium">
-                <span>StockSense</span>
+                <span>KarkhanaFlow</span>
                 <ChevronRight size={14} className="text-slate-300" />
               </div>
               <h2 className="text-sm sm:text-base font-extrabold text-slate-900 truncate tracking-tight">
@@ -386,7 +425,7 @@ const Layout = () => {
                   <input
                     ref={searchInputRef}
                     type="text"
-                    placeholder="Search SKU, warehouse, orders..."
+                    placeholder="Search products by name or SKU..."
                     className="w-full pl-3.5 pr-8 py-1.5 text-xs bg-slate-100 border border-transparent rounded-xl focus:bg-white focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 outline-none transition-all placeholder:text-slate-400 font-medium"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}

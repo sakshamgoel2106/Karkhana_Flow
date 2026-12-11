@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
-import { Eye, EyeOff, Package, BarChart3, Boxes, Warehouse } from "lucide-react";
+import { Eye, EyeOff, BarChart3, Boxes, Warehouse } from "lucide-react";
 import { motion } from "motion/react";
 import { GoogleLogin } from '@react-oauth/google';
 
@@ -62,11 +62,14 @@ export default function Register() {
       <div className="flex flex-1 flex-col px-6 py-8 lg:px-16 xl:px-24 bg-white shadow-xl z-10 overflow-y-auto">
         <div className="mx-auto w-full max-w-sm my-auto py-6">
           {/* Logo */}
-          <div className="flex items-center gap-2.5 mb-6">
-            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-indigo-600 shadow-sm">
-              <Package className="h-5 w-5 text-white" />
-            </div>
-            <span className="text-xl font-bold tracking-tight text-gray-900">StockSense</span>
+          <div className="mb-6">
+            <Link to="/" aria-label="KarkhanaFlow Home" className="inline-flex items-center">
+              <img
+                src="/brand/karkhanaflow-logo.png"
+                alt="KarkhanaFlow"
+                className="h-8 w-auto object-contain"
+              />
+            </Link>
           </div>
 
           {/* Heading */}
@@ -204,14 +207,18 @@ export default function Register() {
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.6 }}
           >
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-white/10 backdrop-blur mb-10">
-              <Package className="h-5 w-5 text-white" />
+            <div className="mb-10">
+              <img
+                src="/brand/karkhanaflow-logo-on-dark.png"
+                alt="KarkhanaFlow"
+                className="h-8 w-auto object-contain"
+              />
             </div>
             <h2 className="text-3xl font-bold text-white leading-snug">
-              Built for teams that<br />move fast.
+              Inventory for shops, warehouses,<br />workshops, and factories.
             </h2>
             <p className="mt-4 text-base text-indigo-200 max-w-md">
-              StockSense gives your whole warehouse team — from staff to managers — the tools they need to operate with confidence.
+              KarkhanaFlow gives your whole operations team — from floor staff to managers — the tools they need to operate with confidence.
             </p>
           </motion.div>
 

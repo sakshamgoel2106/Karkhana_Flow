@@ -2,13 +2,14 @@ import React, { useState, useEffect } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { 
   Plus, Search, Edit, Trash2, Box, FileSpreadsheet, 
-  Tag, Clock, ShieldCheck, Filter, X, ChevronRight 
+  Tag, Clock, ShieldCheck, Filter, X, ChevronRight, GitBranch 
 } from 'lucide-react';
 import api from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import FeatureGuide from '../components/FeatureGuide';
 import BulkImportModal from '../components/BulkImportModal';
 import toast from 'react-hot-toast';
+import { getTrackingModeMeta } from '../config/industryPresets';
 
 const Products = () => {
   const { user, role } = useAuth();
@@ -16,6 +17,7 @@ const Products = () => {
   const isManager = role === 'MANAGER' || user?.role === 'MANAGER' || isCompanyAdmin;
 
   const [products, setProducts] = useState([]);
+  const [categoriesList, setCategoriesList] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [showBulkModal, setShowBulkModal] = useState(false);
@@ -41,6 +43,19 @@ const Products = () => {
       setLoading(false);
     }
   };
+
+  const fetchCategories = async () => {
+    try {
+      const res = await api.get('/products/categories');
+      setCategoriesList(Array.isArray(res.data) ? res.data : []);
+    } catch {
+      // Keep existing categories empty or stale on transient error rather than hardcoding industry names
+    }
+  };
+
+  useEffect(() => {
+    fetchCategories();
+  }, []);
 
   useEffect(() => {
     const delayDebounceFn = setTimeout(() => {
@@ -68,14 +83,12 @@ const Products = () => {
         await api.delete(`/products/${id}`);
         toast.success('Product deleted successfully');
         fetchProducts();
+        fetchCategories();
       } catch (err) {
         toast.error(err.response?.data?.message || 'Failed to delete product');
       }
     }
   };
-
-  // Derive unique categories from current items
-  const categoriesList = ['Electronics', 'Automotive', 'Renewable Energy', 'Industrial', 'Raw Materials'];
 
   return (
     <div className="space-y-6">
@@ -103,8 +116,8 @@ const Products = () => {
             whatItIs="The central registry for all inventory items. Defines SKU identifiers, category classifications, unit acquisition costs (INR ₹), supplier lead times (days), and minimum safety stock buffers."
             whyItMatters="Accurate product lead times and safety days drive automated reorder formulas, transfer ranking algorithms, and economic batch sizing across your supply chain."
             howToUse={[
-              "Search by SKU or name using the instant debounce search bar.",
-              "Filter by category (Electronics, Pharma, Textiles, Engineering) or status.",
+              "Search by product name or SKU using the instant debounce search bar.",
+              "Filter by categories loaded from your company's product catalog or by status.",
               "Managers and Admins can create new SKUs or modify lead time parameters."
             ]}
             proTip="Workers have read-only access to verify product specifications during physical counts and dispatches."
@@ -139,7 +152,7 @@ const Products = () => {
             <input
               type="text"
               className="w-full pl-10 pr-8 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-200/80 rounded-2xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-100 focus:border-indigo-500 transition-all font-medium"
-              placeholder="Search by SKU, product name, or barcode..."
+              placeholder="Search by product name, SKU, or barcode..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
@@ -221,7 +234,8 @@ const Products = () => {
             <table className="min-w-full divide-y divide-slate-100 text-xs">
               <thead className="bg-slate-50/75">
                 <tr className="text-slate-400 uppercase tracking-wider font-extrabold text-left">
-                  <th className="px-5 py-3.5">Product & SKU</th>
+                  <th className="px-5 py-3.5">Product, SKU & Variants</th>
+                  <th className="px-5 py-3.5">Tracking</th>
                   <th className="px-5 py-3.5">Category</th>
                   <th className="px-5 py-3.5">Unit of Measure</th>
                   <th className="px-5 py-3.5">Standard Cost / Price</th>
@@ -240,9 +254,47 @@ const Products = () => {
                         </div>
                         <div>
                           <div className="font-extrabold text-slate-900">{product.name}</div>
-                          <div className="text-[11px] font-mono text-slate-400 mt-0.5">{product.sku}</div>
+                          <div className="text-[11px] font-mono text-slate-400 mt-0.5">
+                            {product.sku}
+                            {product.barcode && <span className="ml-2 text-slate-500">Barcode: {product.barcode}</span>}
+                          </div>
+                          {product.parentProduct && (
+                            <div className="text-[10px] text-indigo-600 font-semibold mt-0.5 flex items-center gap-1">
+                              <GitBranch size={11} /> Variant of {product.parentProduct.name || 'Base Product'} ({product.parentProduct.sku})
+                            </div>
+                          )}
+                          {Array.isArray(product.variantAttributes) && product.variantAttributes.length > 0 && (
+                            <div className="flex flex-wrap gap-1 mt-1">
+                              {product.variantAttributes.map((attr, idx) => (
+                                <span
+                                  key={idx}
+                                  className="text-[10px] bg-indigo-50 text-indigo-700 border border-indigo-200/70 px-1.5 py-0.5 rounded font-semibold"
+                                >
+                                  {attr.name}: {attr.value}
+                                </span>
+                              ))}
+                            </div>
+                          )}
                         </div>
                       </div>
+                    </td>
+
+                    <td className="px-5 py-3.5 whitespace-nowrap">
+                      {(() => {
+                        const tMeta = getTrackingModeMeta(product.trackingMode || 'QUANTITY');
+                        return (
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                              tMeta.readyForDailyUse
+                                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                : 'bg-amber-50 text-amber-800 border-amber-200'
+                            }`}
+                            title={tMeta.statusLabel}
+                          >
+                            {tMeta.shortLabel}{!tMeta.readyForDailyUse ? ' (Planned)' : ''}
+                          </span>
+                        );
+                      })()}
                     </td>
 
                     <td className="px-5 py-3.5 whitespace-nowrap">
@@ -284,7 +336,16 @@ const Products = () => {
                       </span>
                     </td>
 
-                    <td className="px-5 py-3.5 whitespace-nowrap text-right space-x-2">
+                    <td className="px-5 py-3.5 whitespace-nowrap text-right space-x-1">
+                      {isManager && !product.parentProduct && (
+                        <Link
+                          to={`/products/new?parentProductId=${product._id}`}
+                          className="p-1.5 hover:bg-indigo-50 text-indigo-600 rounded-lg inline-flex items-center transition-colors"
+                          title="Add Variant SKU"
+                        >
+                          <GitBranch size={15} />
+                        </Link>
+                      )}
                       {isManager && (
                         <Link 
                           to={`/products/${product._id}/edit`} 
@@ -318,7 +379,10 @@ const Products = () => {
         isOpen={showBulkModal}
         onClose={() => setShowBulkModal(false)}
         entityType="products"
-        onSuccess={fetchProducts}
+        onSuccess={() => {
+          fetchProducts();
+          fetchCategories();
+        }}
       />
     </div>
   );

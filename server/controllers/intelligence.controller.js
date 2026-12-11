@@ -1,23 +1,35 @@
 const asyncHandler = require('express-async-handler');
-const { getAllReplenishmentRecommendations, evaluateReplenishment } = require('../services/replenishment.service');
-const { getAllTransferOpportunities, findTransferOpportunities, createTransferProposal } = require('../services/transferOptimizer.service');
+const { getAllReplenishmentRecommendations } = require('../services/replenishment.service');
+const { getAllTransferOpportunities, createTransferProposal } = require('../services/transferOptimizer.service');
 const { getDailyDemandSeries, generateForecast } = require('./../services/forecasting.service');
 const { runInventorySimulation } = require('../services/simulation.service');
 const { handleCopilotChat } = require('../services/copilot.service');
 const intelligenceCache = require('../services/intelligenceCache.service');
 const Warehouse = require('../models/Warehouse');
+const Product = require('../models/Product');
+const { getWarehouseScope, assertWarehouseAccess } = require('../middleware/auth.middleware');
 
 // @desc    Get high-level intelligence KPIs and risk summary
 // @route   GET /api/v1/intelligence/overview
 // @access  Private
 const getOverview = asyncHandler(async (req, res) => {
   const forceRefresh = req.query.refresh === 'true' || req.headers['x-refresh'] === 'true';
+  const companyId = req.company._id;
+  const scope = getWarehouseScope(req);
+  const scopePrefix = intelligenceCache.buildScopePrefix(companyId, scope.allowedWarehouseIds);
+  const cacheKey = `${scopePrefix}:overview`;
 
   const { data, fromCache, cachedAt } = await intelligenceCache.fetchOrCompute(
-    'intelligence_overview',
+    cacheKey,
     async () => {
-      const recommendations = await getAllReplenishmentRecommendations();
-      const transferOpportunities = await getAllTransferOpportunities(recommendations);
+      const recommendations = await getAllReplenishmentRecommendations({
+        companyId,
+        allowedWarehouseIds: scope.allowedWarehouseIds
+      });
+      const transferOpportunities = await getAllTransferOpportunities(recommendations, {
+        companyId,
+        allowedWarehouseIds: scope.allowedWarehouseIds
+      });
 
       const critical = recommendations.filter(r => r.riskCategory === 'CRITICAL');
       const highRisk = recommendations.filter(r => r.riskCategory === 'HIGH_RISK');
@@ -25,7 +37,7 @@ const getOverview = asyncHandler(async (req, res) => {
       const excess = recommendations.filter(r => r.riskCategory === 'EXCESS');
 
       const totalValueAtRisk = critical.reduce((sum, r) => sum + (r.metrics.estimatedFinancialImpact || 0), 0);
-      
+
       const excessValue = excess.reduce((sum, r) => {
         return sum + (r.metrics.availableToPromise * (r.product.unitCost || 0));
       }, 0);
@@ -54,8 +66,9 @@ const getOverview = asyncHandler(async (req, res) => {
         topTransferOpportunities: transferOpportunities.slice(0, 5)
       };
     },
-    120, // 2 minutes TTL
-    forceRefresh
+    120,
+    forceRefresh,
+    companyId
   );
 
   res.json({
@@ -70,12 +83,23 @@ const getOverview = asyncHandler(async (req, res) => {
 const getRecommendations = asyncHandler(async (req, res) => {
   const { warehouse, product, riskCategory, refresh } = req.query;
   const forceRefresh = refresh === 'true' || req.headers['x-refresh'] === 'true';
-  const filterKey = `recs_${warehouse || 'all'}_${product || 'all'}_${riskCategory || 'all'}`;
+  const companyId = req.company._id;
+  const scope = getWarehouseScope(req);
+
+  if (warehouse) {
+    assertWarehouseAccess(scope, warehouse);
+  }
+
+  const scopePrefix = intelligenceCache.buildScopePrefix(companyId, scope.allowedWarehouseIds);
+  const filterKey = `${scopePrefix}:recs:${warehouse || 'all'}:${product || 'all'}:${riskCategory || 'all'}`;
 
   const { data } = await intelligenceCache.fetchOrCompute(
     filterKey,
     async () => {
-      const filter = {};
+      const filter = {
+        companyId,
+        allowedWarehouseIds: scope.allowedWarehouseIds
+      };
       if (warehouse) filter.warehouse = warehouse;
       if (product) filter.product = product;
 
@@ -88,7 +112,8 @@ const getRecommendations = asyncHandler(async (req, res) => {
       return recommendations;
     },
     120,
-    forceRefresh
+    forceRefresh,
+    companyId
   );
 
   res.json(data);
@@ -101,18 +126,42 @@ const getProductForecast = asyncHandler(async (req, res) => {
   const { productId } = req.params;
   const { warehouseId, window = 30, refresh } = req.query;
   const forceRefresh = refresh === 'true' || req.headers['x-refresh'] === 'true';
+  const companyId = req.company._id;
+  const scope = getWarehouseScope(req);
 
-  const targetWarehouse = warehouseId || (await Warehouse.findOne({ isActive: true }))?._id;
-  if (!targetWarehouse) {
-    res.status(400);
-    throw new Error('No active warehouse found');
+  const prodExists = await Product.findOne({ _id: productId, company: companyId }).select('_id');
+  if (!prodExists) {
+    res.status(404);
+    throw new Error('Product not found in active company');
   }
 
-  const cacheKey = `forecast_${productId}_${targetWarehouse}_${window}`;
+  let targetWarehouse = warehouseId;
+  if (targetWarehouse) {
+    assertWarehouseAccess(scope, targetWarehouse);
+    const wh = await Warehouse.findOne({ _id: targetWarehouse, company: companyId }).select('_id');
+    if (!wh) {
+      res.status(404);
+      throw new Error('Warehouse not found in active company');
+    }
+  } else {
+    const whQuery = { company: companyId, isActive: true };
+    if (scope.isRestricted) {
+      whQuery._id = { $in: scope.allowedWarehouseIds };
+    }
+    targetWarehouse = (await Warehouse.findOne(whQuery))?._id;
+  }
+
+  if (!targetWarehouse) {
+    res.status(400);
+    throw new Error('No permitted active warehouse found');
+  }
+
+  const scopePrefix = intelligenceCache.buildScopePrefix(companyId, scope.allowedWarehouseIds);
+  const cacheKey = `${scopePrefix}:forecast:${productId}:${targetWarehouse}:${window}`;
   const { data } = await intelligenceCache.fetchOrCompute(
     cacheKey,
     async () => {
-      const series = await getDailyDemandSeries(productId, targetWarehouse, parseInt(window));
+      const series = await getDailyDemandSeries(productId, targetWarehouse, parseInt(window), companyId);
       const forecast = generateForecast(series, 14);
 
       return {
@@ -122,7 +171,8 @@ const getProductForecast = asyncHandler(async (req, res) => {
       };
     },
     120,
-    forceRefresh
+    forceRefresh,
+    companyId
   );
 
   res.json(data);
@@ -133,27 +183,35 @@ const getProductForecast = asyncHandler(async (req, res) => {
 // @access  Private
 const getTransfers = asyncHandler(async (req, res) => {
   const forceRefresh = req.query.refresh === 'true' || req.headers['x-refresh'] === 'true';
+  const companyId = req.company._id;
+  const scope = getWarehouseScope(req);
+  const scopePrefix = intelligenceCache.buildScopePrefix(companyId, scope.allowedWarehouseIds);
+  const cacheKey = `${scopePrefix}:transfers`;
 
   const { data } = await intelligenceCache.fetchOrCompute(
-    'intelligence_transfers',
+    cacheKey,
     async () => {
-      return await getAllTransferOpportunities();
+      return await getAllTransferOpportunities(null, {
+        companyId,
+        allowedWarehouseIds: scope.allowedWarehouseIds
+      });
     },
     120,
-    forceRefresh
+    forceRefresh,
+    companyId
   );
 
   res.json(data);
 });
 
-// @desc    Purge intelligence in-memory cache for instant reload
+// @desc    Purge intelligence in-memory cache for the active company
 // @route   POST /api/v1/intelligence/refresh
 // @access  Private
 const refreshIntelligence = asyncHandler(async (req, res) => {
-  intelligenceCache.invalidate();
+  intelligenceCache.invalidateCompany(req.company._id);
   res.json({
     success: true,
-    message: 'AI Intelligence cache cleared. Next reload will compute fresh telemetry.'
+    message: 'AI Intelligence cache cleared for active company. Next reload will compute fresh telemetry.'
   });
 });
 
@@ -163,10 +221,26 @@ const refreshIntelligence = asyncHandler(async (req, res) => {
 const proposeTransfer = asyncHandler(async (req, res) => {
   const { productId, sourceWarehouseId, destinationWarehouseId, quantity, reason } = req.body;
   const userId = req.user ? req.user._id : null;
+  const companyId = req.company._id;
+  const scope = getWarehouseScope(req);
 
   if (!productId || !sourceWarehouseId || !destinationWarehouseId || !quantity) {
     res.status(400);
     throw new Error('Missing required transfer proposal fields');
+  }
+
+  assertWarehouseAccess(scope, sourceWarehouseId, 'source warehouse');
+  assertWarehouseAccess(scope, destinationWarehouseId, 'destination warehouse');
+
+  const [prod, srcWh, destWh] = await Promise.all([
+    Product.findOne({ _id: productId, company: companyId }).select('_id'),
+    Warehouse.findOne({ _id: sourceWarehouseId, company: companyId }).select('_id'),
+    Warehouse.findOne({ _id: destinationWarehouseId, company: companyId }).select('_id')
+  ]);
+
+  if (!prod || !srcWh || !destWh) {
+    res.status(404);
+    throw new Error('Product or warehouse not found in active company');
   }
 
   const proposal = await createTransferProposal({
@@ -175,11 +249,12 @@ const proposeTransfer = asyncHandler(async (req, res) => {
     destinationWarehouseId,
     quantity: parseInt(quantity),
     userId,
+    companyId,
     reason
   });
 
-  // Invalidate intelligence cache since a transfer was proposed
-  intelligenceCache.invalidate();
+  // Invalidate intelligence cache only for the active company
+  intelligenceCache.invalidateCompany(companyId);
 
   res.status(201).json({
     message: 'Transfer proposal created and submitted for Admin / Manager approval',
@@ -192,10 +267,26 @@ const proposeTransfer = asyncHandler(async (req, res) => {
 // @access  Private
 const simulateScenario = asyncHandler(async (req, res) => {
   const { productId, warehouseId, horizonDays, customQuantity, sourceWarehouseId } = req.body;
+  const companyId = req.company._id;
+  const scope = getWarehouseScope(req);
 
   if (!productId || !warehouseId) {
     res.status(400);
     throw new Error('Product ID and Warehouse ID are required for simulation');
+  }
+
+  assertWarehouseAccess(scope, warehouseId, 'warehouse');
+  if (sourceWarehouseId) {
+    assertWarehouseAccess(scope, sourceWarehouseId, 'source warehouse');
+  }
+
+  const [prod, wh] = await Promise.all([
+    Product.findOne({ _id: productId, company: companyId }).select('_id'),
+    Warehouse.findOne({ _id: warehouseId, company: companyId }).select('_id')
+  ]);
+  if (!prod || !wh) {
+    res.status(404);
+    throw new Error('Product or Warehouse not found in active company');
   }
 
   const simulation = await runInventorySimulation({
@@ -203,7 +294,8 @@ const simulateScenario = asyncHandler(async (req, res) => {
     warehouseId,
     horizonDays: horizonDays ? parseInt(horizonDays) : 14,
     customQuantity: customQuantity ? parseInt(customQuantity) : null,
-    sourceWarehouseId
+    sourceWarehouseId,
+    companyId
   });
 
   res.json(simulation);
@@ -219,7 +311,11 @@ const copilotChat = asyncHandler(async (req, res) => {
     throw new Error('Message is required');
   }
 
-  const result = await handleCopilotChat(message);
+  const scope = getWarehouseScope(req);
+  const result = await handleCopilotChat(message, {
+    companyId: req.company._id,
+    allowedWarehouseIds: scope.allowedWarehouseIds
+  });
   res.json(result);
 });
 

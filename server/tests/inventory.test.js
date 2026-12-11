@@ -1,5 +1,4 @@
 const mongoose = require('mongoose');
-const { MongoMemoryServer } = require('mongodb-memory-server');
 const request = require('supertest');
 const jwt = require('jsonwebtoken');
 const app = require('../app');
@@ -11,32 +10,25 @@ const StockLedger = require('../models/StockLedger');
 const User = require('../models/User');
 const Company = require('../models/Company');
 const Membership = require('../models/Membership');
-
-let mongoServer;
+const { getJwtSecret } = require('../config/env');
+const { connectTestDB, clearTestDB, disconnectTestDB } = require('./testDb');
 
 jest.setTimeout(120000);
 
 beforeAll(async () => {
-  mongoServer = await MongoMemoryServer.create();
-  const uri = mongoServer.getUri();
-  await mongoose.connect(uri);
+  await connectTestDB();
 });
 
 afterAll(async () => {
-  await mongoose.disconnect();
-  await mongoServer.stop();
+  await disconnectTestDB();
 });
 
 afterEach(async () => {
-  const collections = mongoose.connection.collections;
-  for (const key in collections) {
-    const collection = collections[key];
-    await collection.deleteMany();
-  }
+  await clearTestDB();
 });
 
 const generateToken = (id) => {
-  return jwt.sign({ id }, process.env.JWT_SECRET || 'secret', {
+  return jwt.sign({ id }, getJwtSecret(), {
     expiresIn: '30d',
   });
 };
@@ -93,7 +85,7 @@ describe('Inventory Operations API', () => {
   });
 
   it('2. Delivery decreases stock correctly', async () => {
-    await Stock.create({ owner: admin._id, product: product._id, warehouse: warehouseA._id, quantity: 100 });
+    await Stock.create({ company: company._id, owner: admin._id, product: product._id, warehouse: warehouseA._id, quantity: 100 });
 
     const opRes = await request(app)
       .post('/api/v1/inventory/operations')
@@ -114,7 +106,7 @@ describe('Inventory Operations API', () => {
   });
 
   it('3. Delivery fails when stock is insufficient', async () => {
-    await Stock.create({ owner: admin._id, product: product._id, warehouse: warehouseA._id, quantity: 10 });
+    await Stock.create({ company: company._id, owner: admin._id, product: product._id, warehouse: warehouseA._id, quantity: 10 });
 
     const opRes = await request(app)
       .post('/api/v1/inventory/operations')
@@ -136,8 +128,8 @@ describe('Inventory Operations API', () => {
   });
 
   it('4. Transfer decreases source and increases destination by the same amount', async () => {
-    await Stock.create({ owner: admin._id, product: product._id, warehouse: warehouseA._id, quantity: 100 });
-    await Stock.create({ owner: admin._id, product: product._id, warehouse: warehouseB._id, quantity: 50 });
+    await Stock.create({ company: company._id, owner: admin._id, product: product._id, warehouse: warehouseA._id, quantity: 100 });
+    await Stock.create({ company: company._id, owner: admin._id, product: product._id, warehouse: warehouseB._id, quantity: 50 });
 
     const opRes = await request(app)
       .post('/api/v1/inventory/operations')
@@ -167,7 +159,7 @@ describe('Inventory Operations API', () => {
   });
 
   it('5. Adjustment correctly applies the delta', async () => {
-    await Stock.create({ owner: admin._id, product: product._id, warehouse: warehouseA._id, quantity: 50 });
+    await Stock.create({ company: company._id, owner: admin._id, product: product._id, warehouse: warehouseA._id, quantity: 50 });
 
     const opRes = await request(app)
       .post('/api/v1/inventory/operations')

@@ -23,6 +23,11 @@ import Adjustments from './pages/Adjustments';
 import AdjustmentForm from './pages/AdjustmentForm';
 import Dashboard from './pages/Dashboard';
 import StockLedger from './pages/StockLedger';
+import SerialLookup from './pages/SerialLookup';
+import LotLookup from './pages/LotLookup';
+import PurchaseOrders from './pages/PurchaseOrders';
+import ProductionRuns from './pages/ProductionRuns';
+import ServiceJobs from './pages/ServiceJobs';
 import StockAging from './pages/StockAging';
 import StockForecasting from './pages/StockForecasting';
 import InventoryValuation from './pages/InventoryValuation';
@@ -75,10 +80,16 @@ function App() {
               <Route path="warehouses/:id/edit" element={<WarehouseForm />} />
               
               <Route path="stock-overview" element={<StockOverview />} />
+              <Route path="serials" element={<SerialLookup />} />
+              <Route path="lots" element={<LotLookup />} />
               <Route path="ledger" element={<StockLedger />} />
               
               <Route path="receipts" element={<Receipts />} />
               <Route path="receipts/new" element={<ReceiptForm />} />
+              <Route path="purchase-orders" element={<PurchaseOrders />} />
+              <Route path="suppliers" element={<PurchaseOrders defaultTab="suppliers" />} />
+              <Route path="production" element={<ProductionRuns />} />
+              <Route path="service-jobs" element={<ServiceJobs />} />
               <Route path="deliveries" element={<Deliveries />} />
               <Route path="deliveries/new" element={<DeliveryForm />} />
               <Route path="invoices" element={<Invoices />} />

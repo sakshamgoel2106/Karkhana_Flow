@@ -1,6 +1,9 @@
 require('dotenv').config();
+const { validateConfig } = require('./config/env');
 const app = require('./app');
 const connectDB = require('./config/db');
+
+validateConfig();
 
 const PORT = process.env.PORT || 5000;
 

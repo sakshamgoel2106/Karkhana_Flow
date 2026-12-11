@@ -1,4 +1,15 @@
+const mongoose = require('mongoose');
 const tenantStorage = require('./tenantStorage');
+
+const toMatchId = (tenantId) => {
+  if (tenantId instanceof mongoose.Types.ObjectId) {
+    return tenantId;
+  }
+  if (typeof tenantId === 'string' && mongoose.Types.ObjectId.isValid(tenantId)) {
+    return new mongoose.Types.ObjectId(tenantId);
+  }
+  return tenantId;
+};
 
 module.exports = function tenantPlugin(schema) {
   const hasCompany = Boolean(schema.path('company'));
@@ -9,69 +20,47 @@ module.exports = function tenantPlugin(schema) {
     return;
   }
 
-  schema.pre(/^find/, function (next) {
-    if (process.env.NODE_ENV === 'test') return next();
+  const applyQueryScope = function () {
     const tenantId = tenantStorage.getStore();
-    if (tenantId) {
-      if (hasCompany) {
-        if (!this.getQuery().company) {
-          this.where({ company: tenantId });
-        }
-      } else if (!this.getQuery().owner) {
-        this.where({ owner: tenantId });
-      }
+    if (!tenantId) return;
+
+    if (hasCompany) {
+      this.where({ company: tenantId });
+    } else {
+      this.where({ owner: tenantId });
     }
+  };
+
+  schema.pre(/^find/, function (next) {
+    applyQueryScope.call(this);
     next();
   });
 
   schema.pre(/^count/, function (next) {
-    if (process.env.NODE_ENV === 'test') return next();
-    const tenantId = tenantStorage.getStore();
-    if (tenantId) {
-      if (hasCompany) {
-        if (!this.getQuery().company) {
-          this.where({ company: tenantId });
-        }
-      } else if (!this.getQuery().owner) {
-        this.where({ owner: tenantId });
-      }
-    }
+    applyQueryScope.call(this);
     next();
   });
 
   schema.pre(/^(update|findOneAnd|delete)/, function (next) {
-    if (process.env.NODE_ENV === 'test') return next();
-    const tenantId = tenantStorage.getStore();
-    if (tenantId) {
-      if (hasCompany) {
-        if (!this.getQuery().company) {
-          this.where({ company: tenantId });
-        }
-      } else if (!this.getQuery().owner) {
-        this.where({ owner: tenantId });
-      }
-    }
+    applyQueryScope.call(this);
     next();
   });
 
   schema.pre('aggregate', function (next) {
-    if (process.env.NODE_ENV === 'test') return next();
     const tenantId = tenantStorage.getStore();
     if (tenantId) {
+      const matchId = toMatchId(tenantId);
       if (hasCompany) {
-        this.pipeline().unshift({ $match: { company: tenantId } });
+        this.pipeline().unshift({ $match: { company: matchId } });
       } else {
-        this.pipeline().unshift({ $match: { owner: tenantId } });
+        this.pipeline().unshift({ $match: { owner: matchId } });
       }
     }
     next();
   });
 
   schema.pre('validate', function (next) {
-    let tenantId = tenantStorage.getStore();
-    if (process.env.NODE_ENV === 'test' && !tenantId) {
-      tenantId = '000000000000000000000000'; // dummy ID for tests
-    }
+    const tenantId = tenantStorage.getStore();
     if (tenantId) {
       if (hasCompany && !this.company) {
         this.company = tenantId;
@@ -84,10 +73,7 @@ module.exports = function tenantPlugin(schema) {
   });
 
   schema.pre('save', function (next) {
-    let tenantId = tenantStorage.getStore();
-    if (process.env.NODE_ENV === 'test' && !tenantId) {
-      tenantId = '000000000000000000000000'; // dummy ID for tests
-    }
+    const tenantId = tenantStorage.getStore();
     if (tenantId) {
       if (hasCompany && !this.company) {
         this.company = tenantId;

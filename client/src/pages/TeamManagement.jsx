@@ -268,7 +268,7 @@ const TeamManagement = () => {
               Team & Organization Management
             </h1>
             <span className="bg-indigo-50 text-indigo-700 border border-indigo-200 text-xs font-bold px-3 py-1 rounded-full uppercase tracking-wider">
-              {company?.code || 'SS-INDIA'}
+              {company?.code || 'KF-INDIA'}
             </span>
           </div>
           <p className="text-gray-500 text-sm mt-1">
@@ -302,7 +302,7 @@ const TeamManagement = () => {
             </div>
             <div>
               <h2 className="text-sm font-bold text-indigo-950 flex items-center gap-2">
-                How to Use Team Management in StockSense
+                How to Use Team Management in KarkhanaFlow
                 <span className="text-[10px] bg-indigo-100 text-indigo-700 px-2 py-0.5 rounded font-extrabold uppercase">
                   Governance Guide
                 </span>
@@ -739,7 +739,7 @@ const TeamManagement = () => {
                   <input
                     type="email"
                     required
-                    placeholder="ramesh@stocksense.in"
+                    placeholder="ramesh@company.com"
                     value={directEmail}
                     onChange={(e) => setDirectEmail(e.target.value)}
                     className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3.5 py-2 text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"

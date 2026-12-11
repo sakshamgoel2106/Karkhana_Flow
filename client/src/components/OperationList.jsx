@@ -4,7 +4,7 @@ import {
   Plus, CheckCircle, Clock, Receipt, FileText, Search, 
   Filter, CheckCircle2, AlertCircle, ArrowRightLeft, 
   ArrowDownToLine, ArrowUpFromLine, Sliders, ChevronRight,
-  Building2, X, MapPin, Truck, Check
+  Building2, X, MapPin, Truck, Check, RotateCcw, ShieldAlert
 } from 'lucide-react';
 import api from '../lib/api';
 import { useAuth } from '../context/AuthContext';
@@ -18,12 +18,24 @@ const OperationList = ({ title, type, newLink }) => {
   const isManager = role === 'MANAGER' || user?.role === 'MANAGER' || isCompanyAdmin;
 
   const [operations, setOperations] = useState([]);
+  const [returnOperations, setReturnOperations] = useState([]);
+  const [warehouses, setWarehouses] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [validating, setValidating] = useState(null);
   const [selectedInvoice, setSelectedInvoice] = useState(null);
   const [showInvoiceModal, setShowInvoiceModal] = useState(false);
   const [billingId, setBillingId] = useState(null);
+
+  // Customer Return Modal state (for validated deliveries)
+  const [returnModalOpen, setReturnModalOpen] = useState(false);
+  const [returnLoading, setReturnLoading] = useState(false);
+  const [returnSubmitting, setReturnSubmitting] = useState(false);
+  const [returnTargetDelivery, setReturnTargetDelivery] = useState(null);
+  const [returnDestinationWarehouse, setReturnDestinationWarehouse] = useState('');
+  const [returnDisposition, setReturnDisposition] = useState('INSPECTION');
+  const [returnBarcodeSearch, setReturnBarcodeSearch] = useState('');
+  const [returnItems, setReturnItems] = useState([]);
 
   // Modal to assign bill to a specific company with full company details
   const [billModalOpen, setBillModalOpen] = useState(false);
@@ -136,8 +148,11 @@ const OperationList = ({ title, type, newLink }) => {
     try {
       setLoading(true);
       const res = await api.get('/inventory/operations');
-      const filtered = res.data.filter(op => op.type === type);
-      setOperations(filtered);
+      const allOps = res.data || [];
+      setOperations(allOps.filter(op => op.type === type));
+      if (type === 'DELIVERY') {
+        setReturnOperations(allOps.filter(op => op.type === 'RETURN'));
+      }
       setError(null);
     } catch (err) {
       setError(err?.response?.data?.message || 'Failed to fetch operations');
@@ -148,7 +163,87 @@ const OperationList = ({ title, type, newLink }) => {
 
   useEffect(() => {
     fetchOperations();
+    if (type === 'DELIVERY') {
+      api.get('/warehouses').then(res => setWarehouses(res.data || [])).catch(() => {});
+    }
   }, [type]);
+
+  const openReturnModal = async (deliveryOp) => {
+    try {
+      setReturnLoading(true);
+      setReturnTargetDelivery(deliveryOp);
+      setReturnModalOpen(true);
+      const res = await api.get(`/inventory/deliveries/${deliveryOp._id}/returnable`);
+      const data = res.data;
+      setReturnDestinationWarehouse(data.delivery?.sourceWarehouse?._id || deliveryOp.sourceWarehouse?._id || '');
+      setReturnDisposition('INSPECTION');
+      setReturnBarcodeSearch('');
+      setReturnItems(
+        (data.items || []).map((item) => ({
+          productId: item.product?._id,
+          name: item.product?.name || 'Product',
+          sku: item.product?.sku || '',
+          barcode: item.product?.barcode || '',
+          variantAttributes: item.product?.variantAttributes || [],
+          trackingMode: item.trackingMode || 'QUANTITY',
+          remainingQuantity: item.remainingQuantity || 0,
+          returnableSerials: item.returnableSerials || [],
+          returnableLots: item.returnableLots || [],
+          lotAllocations: [],
+          quantity: 0,
+          serialNumbers: [],
+          unitCost: item.unitCost || 0,
+        }))
+      );
+    } catch (err) {
+      toast.error(err?.response?.data?.message || 'Failed to inspect returnable delivery items');
+      setReturnModalOpen(false);
+    } finally {
+      setReturnLoading(false);
+    }
+  };
+
+  const handleSubmitReturn = async (e) => {
+    e.preventDefault();
+    if (!returnTargetDelivery) return;
+    if (!returnDestinationWarehouse) {
+      toast.error('Please select the return warehouse');
+      return;
+    }
+
+    const selectedLines = returnItems
+      .filter((item) => Number(item.quantity) > 0)
+      .map((item) => ({
+        product: item.productId,
+        quantity: Number(item.quantity),
+        unitCost: item.unitCost,
+        disposition: returnDisposition,
+        ...(item.trackingMode === 'SERIAL' ? { serialNumbers: item.serialNumbers } : {}),
+        ...(item.trackingMode === 'LOT_BATCH' ? { lotAllocations: item.lotAllocations.filter((l) => l.quantity > 0) } : {}),
+      }));
+
+    if (selectedLines.length === 0) {
+      toast.error('Select at least one unit or serial number to return');
+      return;
+    }
+
+    try {
+      setReturnSubmitting(true);
+      const res = await api.post('/inventory/returns', {
+        originalOperation: returnTargetDelivery._id,
+        destinationWarehouse: returnDestinationWarehouse,
+        returnDisposition,
+        items: selectedLines,
+      });
+      toast.success(res.data?.message || 'Customer return recorded');
+      setReturnModalOpen(false);
+      fetchOperations();
+    } catch (err) {
+      toast.error(err?.response?.data?.message || 'Failed to record customer return');
+    } finally {
+      setReturnSubmitting(false);
+    }
+  };
 
   const handleValidate = async (id, isPendingTransfer = false) => {
     const confirmMsg = isPendingTransfer
@@ -439,17 +534,17 @@ const OperationList = ({ title, type, newLink }) => {
               </button>
             </>
           ) : (
-            ['ALL', 'VALIDATED', 'PENDING'].map(tab => (
+            ['ALL', 'VALIDATED', 'PENDING', ...(type === 'DELIVERY' ? ['RETURNS'] : [])].map(tab => (
               <button
                 key={tab}
                 onClick={() => setStatusFilter(tab)}
-                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap ${
                   statusFilter === tab
                     ? 'bg-indigo-600 text-white shadow-2xs'
                     : 'bg-slate-100 hover:bg-slate-200/70 text-slate-600'
                 }`}
               >
-                {tab === 'ALL' ? 'All Operations' : tab === 'VALIDATED' ? 'Validated' : 'Draft / Pending'}
+                {tab === 'ALL' ? 'All Operations' : tab === 'VALIDATED' ? 'Validated' : tab === 'RETURNS' ? `Customer Returns (${returnOperations.length})` : 'Draft / Pending'}
               </button>
             ))
           )}
@@ -466,6 +561,53 @@ const OperationList = ({ title, type, newLink }) => {
       {loading ? (
         <div className="bg-white rounded-3xl p-12 text-center text-slate-400 border border-slate-200/80 animate-pulse text-xs">
           Loading {title.toLowerCase()} telemetry...
+        </div>
+      ) : statusFilter === 'RETURNS' && type === 'DELIVERY' ? (
+        <div className="bg-white rounded-3xl shadow-sm border border-slate-200/80 overflow-hidden">
+          <div className="px-5 py-3.5 border-b border-slate-100 bg-slate-50/75 text-xs font-bold text-slate-600">
+            Customer Returns Linked to Deliveries ({returnOperations.length})
+          </div>
+          {returnOperations.length === 0 ? (
+            <div className="p-10 text-center text-xs text-slate-400">
+              No customer returns recorded yet. Click "Record Return" on any validated delivery to process a return.
+            </div>
+          ) : (
+            <div className="divide-y divide-slate-100">
+              {returnOperations.map((ret) => (
+                <div key={ret._id} className="p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
+                  <div>
+                    <div className="font-mono font-extrabold text-slate-900">
+                      Return #{ret._id.slice(-6).toUpperCase()}
+                      {ret.originalOperation && (
+                        <span className="ml-2 text-indigo-600 font-semibold">
+                          (from Delivery #{String(ret.originalOperation._id || ret.originalOperation).slice(-6).toUpperCase()})
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-[11px] text-slate-500 mt-0.5">
+                      Received at: <b>{ret.destinationWarehouse?.name || '-'}</b> • {new Date(ret.createdAt).toLocaleString()}
+                    </div>
+                    <div className="mt-1.5 flex flex-wrap gap-1.5">
+                      {(ret.items || []).map((it, idx) => (
+                        <span key={idx} className="bg-slate-100 px-2 py-0.5 rounded font-semibold text-slate-800">
+                          {it.product?.name || 'Item'} × {it.quantity}
+                          {it.serialNumbers?.length > 0 ? ` [${it.serialNumbers.join(', ')}]` : ''}
+                          {it.lotAllocations?.length > 0 ? ` [${it.lotAllocations.map((l) => `${l.lotNumber}:${l.quantity}`).join(', ')}]` : ''}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                  <span className={`px-3 py-1 rounded-full font-extrabold text-[11px] border ${
+                    ret.returnDisposition === 'INSPECTION'
+                      ? 'bg-amber-50 text-amber-800 border-amber-200'
+                      : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                  }`}>
+                    {ret.returnDisposition === 'INSPECTION' ? 'Held for Inspection' : 'Sellable Restock'}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       ) : filteredOps.length === 0 ? (
         <div className="bg-white rounded-3xl border border-slate-200/80 p-12 text-center flex flex-col items-center justify-center">
@@ -499,6 +641,11 @@ const OperationList = ({ title, type, newLink }) => {
                       <div className="font-extrabold text-slate-900 font-mono">
                         #{op._id.slice(-6).toUpperCase()}
                       </div>
+                      {op.purchaseOrder?.poNumber && (
+                        <div className="text-[10px] font-mono font-bold text-indigo-700 mt-0.5">
+                          PO: {op.purchaseOrder.poNumber}
+                        </div>
+                      )}
                       <div className="text-[11px] text-slate-400 mt-0.5">
                         {new Date(op.createdAt).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' })}
                       </div>
@@ -537,11 +684,32 @@ const OperationList = ({ title, type, newLink }) => {
                     <td className="px-5 py-3.5 text-slate-700">
                       <div className="space-y-1">
                         {op.items.map((item, idx) => (
-                          <div key={idx} className="flex items-center gap-1.5">
-                            <span className="font-bold text-slate-900">{item.product?.name || 'Item'}</span>
-                            <span className="text-[11px] bg-slate-100 text-slate-600 px-1.5 py-0.2 rounded font-mono">
-                              {type === 'ADJUSTMENT' ? 'Counted: ' : 'Qty: '}{item.quantity}
-                            </span>
+                          <div key={idx} className="space-y-0.5">
+                            <div className="flex items-center gap-1.5">
+                              <span className="font-bold text-slate-900">{item.product?.name || 'Item'}</span>
+                              <span className="text-[11px] bg-slate-100 text-slate-600 px-1.5 py-0.2 rounded font-mono">
+                                {type === 'ADJUSTMENT' ? 'Counted: ' : 'Qty: '}{item.quantity}
+                              </span>
+                            </div>
+                            {Array.isArray(item.serialNumbers) && item.serialNumbers.length > 0 && (
+                              <div className="flex flex-wrap gap-1">
+                                {item.serialNumbers.map((sn) => (
+                                  <span key={sn} className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200">
+                                    {sn}
+                                  </span>
+                                ))}
+                              </div>
+                            )}
+                            {Array.isArray(item.lotAllocations) && item.lotAllocations.length > 0 && (
+                              <div className="flex flex-wrap gap-1">
+                                {item.lotAllocations.map((la, lIdx) => (
+                                  <span key={lIdx} className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-purple-50 text-purple-800 border border-purple-200">
+                                    {la.lotNumber} × {la.quantity}
+                                    {la.expiryDate ? ` (Exp ${new Date(la.expiryDate).toISOString().slice(0, 10)})` : ''}
+                                  </span>
+                                ))}
+                              </div>
+                            )}
                           </div>
                         ))}
                       </div>
@@ -552,6 +720,42 @@ const OperationList = ({ title, type, newLink }) => {
                         <span className="px-2.5 py-1 inline-flex items-center gap-1 text-[11px] font-extrabold rounded-full bg-amber-50 text-amber-700 border border-amber-200">
                           <Clock size={12} /> Pending Approval
                         </span>
+                      ) : item.trackingMode === 'LOT_BATCH' ? (
+                        <div className="space-y-2">
+                          {(item.returnableLots || []).filter((l) => l.remainingQuantity > 0).length === 0 ? (
+                            <p className="text-[11px] text-slate-400 italic">All delivered lots for this item have already been returned.</p>
+                          ) : (
+                            item.returnableLots.filter((l) => l.remainingQuantity > 0).map((lot) => {
+                              const currentEntry = (item.lotAllocations || []).find((a) => a.lotNumber === lot.lotNumber);
+                              return (
+                                <div key={lot.lotNumber} className="flex items-center justify-between gap-2 bg-white px-2.5 py-1.5 rounded-lg border border-slate-200">
+                                  <div>
+                                    <span className="font-mono font-bold text-slate-900">{lot.lotNumber}</span>
+                                    <span className="ml-2 text-[11px] text-slate-500">
+                                      {lot.expiryDate ? `Exp ${new Date(lot.expiryDate).toISOString().slice(0, 10)}` : ''} • Remaining: {lot.remainingQuantity}
+                                    </span>
+                                  </div>
+                                  <input
+                                    type="number"
+                                    min="0"
+                                    max={lot.remainingQuantity}
+                                    value={currentEntry?.quantity || 0}
+                                    onChange={(e) => {
+                                      const val = Math.max(0, Math.min(lot.remainingQuantity, Number(e.target.value) || 0));
+                                      const updated = [...returnItems];
+                                      const rest = (updated[idx].lotAllocations || []).filter((a) => a.lotNumber !== lot.lotNumber);
+                                      const nextLots = val > 0 ? [...rest, { lotNumber: lot.lotNumber, expiryDate: lot.expiryDate, quantity: val }] : rest;
+                                      updated[idx].lotAllocations = nextLots;
+                                      updated[idx].quantity = nextLots.reduce((acc, a) => acc + a.quantity, 0);
+                                      setReturnItems(updated);
+                                    }}
+                                    className="w-20 border border-slate-300 rounded px-2 py-1 font-mono text-right"
+                                  />
+                                </div>
+                              );
+                            })
+                          )}
+                        </div>
                       ) : (
                         <span className={`px-2.5 py-1 inline-flex items-center gap-1 text-[11px] font-extrabold rounded-full ${
                           op.status === 'VALIDATED' 
@@ -565,6 +769,19 @@ const OperationList = ({ title, type, newLink }) => {
                     </td>
 
                     <td className="px-5 py-3.5 whitespace-nowrap text-right space-x-2">
+                      {/* Customer Delivery Return Action */}
+                      {op.type === 'DELIVERY' && op.status === 'VALIDATED' && (
+                        <button
+                          type="button"
+                          onClick={() => openReturnModal(op)}
+                          className="bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 px-2.5 py-1.5 rounded-xl text-xs font-bold inline-flex items-center gap-1 shadow-2xs transition-colors"
+                          title="Record Customer Return (Sellable or Inspection)"
+                        >
+                          <RotateCcw size={13} />
+                          Record Return
+                        </button>
+                      )}
+
                       {/* Customer Delivery Invoicing */}
                       {op.type === 'DELIVERY' && (
                         op.invoice ? (
@@ -576,7 +793,43 @@ const OperationList = ({ title, type, newLink }) => {
                             <Receipt size={13} className="text-emerald-600" />
                             Bill: {op.invoice.invoiceNumber || 'View'}
                           </button>
-                        ) : (
+                        ) : item.trackingMode === 'LOT_BATCH' ? (
+                        <div className="space-y-2">
+                          {(item.returnableLots || []).filter((l) => l.remainingQuantity > 0).length === 0 ? (
+                            <p className="text-[11px] text-slate-400 italic">All delivered lots for this item have already been returned.</p>
+                          ) : (
+                            item.returnableLots.filter((l) => l.remainingQuantity > 0).map((lot) => {
+                              const currentEntry = (item.lotAllocations || []).find((a) => a.lotNumber === lot.lotNumber);
+                              return (
+                                <div key={lot.lotNumber} className="flex items-center justify-between gap-2 bg-white px-2.5 py-1.5 rounded-lg border border-slate-200">
+                                  <div>
+                                    <span className="font-mono font-bold text-slate-900">{lot.lotNumber}</span>
+                                    <span className="ml-2 text-[11px] text-slate-500">
+                                      {lot.expiryDate ? `Exp ${new Date(lot.expiryDate).toISOString().slice(0, 10)}` : ''} • Remaining: {lot.remainingQuantity}
+                                    </span>
+                                  </div>
+                                  <input
+                                    type="number"
+                                    min="0"
+                                    max={lot.remainingQuantity}
+                                    value={currentEntry?.quantity || 0}
+                                    onChange={(e) => {
+                                      const val = Math.max(0, Math.min(lot.remainingQuantity, Number(e.target.value) || 0));
+                                      const updated = [...returnItems];
+                                      const rest = (updated[idx].lotAllocations || []).filter((a) => a.lotNumber !== lot.lotNumber);
+                                      const nextLots = val > 0 ? [...rest, { lotNumber: lot.lotNumber, expiryDate: lot.expiryDate, quantity: val }] : rest;
+                                      updated[idx].lotAllocations = nextLots;
+                                      updated[idx].quantity = nextLots.reduce((acc, a) => acc + a.quantity, 0);
+                                      setReturnItems(updated);
+                                    }}
+                                    className="w-20 border border-slate-300 rounded px-2 py-1 font-mono text-right"
+                                  />
+                                </div>
+                              );
+                            })
+                          )}
+                        </div>
+                      ) : (
                           <button
                             onClick={() => openGenerateBillModal(op)}
                             disabled={billingId === op._id}
@@ -612,12 +865,84 @@ const OperationList = ({ title, type, newLink }) => {
                                 Reject
                               </button>
                             </div>
+                          ) : item.trackingMode === 'LOT_BATCH' ? (
+                        <div className="space-y-2">
+                          {(item.returnableLots || []).filter((l) => l.remainingQuantity > 0).length === 0 ? (
+                            <p className="text-[11px] text-slate-400 italic">All delivered lots for this item have already been returned.</p>
                           ) : (
+                            item.returnableLots.filter((l) => l.remainingQuantity > 0).map((lot) => {
+                              const currentEntry = (item.lotAllocations || []).find((a) => a.lotNumber === lot.lotNumber);
+                              return (
+                                <div key={lot.lotNumber} className="flex items-center justify-between gap-2 bg-white px-2.5 py-1.5 rounded-lg border border-slate-200">
+                                  <div>
+                                    <span className="font-mono font-bold text-slate-900">{lot.lotNumber}</span>
+                                    <span className="ml-2 text-[11px] text-slate-500">
+                                      {lot.expiryDate ? `Exp ${new Date(lot.expiryDate).toISOString().slice(0, 10)}` : ''} • Remaining: {lot.remainingQuantity}
+                                    </span>
+                                  </div>
+                                  <input
+                                    type="number"
+                                    min="0"
+                                    max={lot.remainingQuantity}
+                                    value={currentEntry?.quantity || 0}
+                                    onChange={(e) => {
+                                      const val = Math.max(0, Math.min(lot.remainingQuantity, Number(e.target.value) || 0));
+                                      const updated = [...returnItems];
+                                      const rest = (updated[idx].lotAllocations || []).filter((a) => a.lotNumber !== lot.lotNumber);
+                                      const nextLots = val > 0 ? [...rest, { lotNumber: lot.lotNumber, expiryDate: lot.expiryDate, quantity: val }] : rest;
+                                      updated[idx].lotAllocations = nextLots;
+                                      updated[idx].quantity = nextLots.reduce((acc, a) => acc + a.quantity, 0);
+                                      setReturnItems(updated);
+                                    }}
+                                    className="w-20 border border-slate-300 rounded px-2 py-1 font-mono text-right"
+                                  />
+                                </div>
+                              );
+                            })
+                          )}
+                        </div>
+                      ) : (
                             <span className="text-xs text-amber-700 font-bold bg-amber-50 border border-amber-200 px-2.5 py-1 rounded-xl inline-flex items-center gap-1">
                               <Clock size={12} /> Awaiting Approval
                             </span>
                           )
-                        ) : (
+                        ) : item.trackingMode === 'LOT_BATCH' ? (
+                        <div className="space-y-2">
+                          {(item.returnableLots || []).filter((l) => l.remainingQuantity > 0).length === 0 ? (
+                            <p className="text-[11px] text-slate-400 italic">All delivered lots for this item have already been returned.</p>
+                          ) : (
+                            item.returnableLots.filter((l) => l.remainingQuantity > 0).map((lot) => {
+                              const currentEntry = (item.lotAllocations || []).find((a) => a.lotNumber === lot.lotNumber);
+                              return (
+                                <div key={lot.lotNumber} className="flex items-center justify-between gap-2 bg-white px-2.5 py-1.5 rounded-lg border border-slate-200">
+                                  <div>
+                                    <span className="font-mono font-bold text-slate-900">{lot.lotNumber}</span>
+                                    <span className="ml-2 text-[11px] text-slate-500">
+                                      {lot.expiryDate ? `Exp ${new Date(lot.expiryDate).toISOString().slice(0, 10)}` : ''} • Remaining: {lot.remainingQuantity}
+                                    </span>
+                                  </div>
+                                  <input
+                                    type="number"
+                                    min="0"
+                                    max={lot.remainingQuantity}
+                                    value={currentEntry?.quantity || 0}
+                                    onChange={(e) => {
+                                      const val = Math.max(0, Math.min(lot.remainingQuantity, Number(e.target.value) || 0));
+                                      const updated = [...returnItems];
+                                      const rest = (updated[idx].lotAllocations || []).filter((a) => a.lotNumber !== lot.lotNumber);
+                                      const nextLots = val > 0 ? [...rest, { lotNumber: lot.lotNumber, expiryDate: lot.expiryDate, quantity: val }] : rest;
+                                      updated[idx].lotAllocations = nextLots;
+                                      updated[idx].quantity = nextLots.reduce((acc, a) => acc + a.quantity, 0);
+                                      setReturnItems(updated);
+                                    }}
+                                    className="w-20 border border-slate-300 rounded px-2 py-1 font-mono text-right"
+                                  />
+                                </div>
+                              );
+                            })
+                          )}
+                        </div>
+                      ) : (
                           <button
                             onClick={() => handleValidate(op._id, false)}
                             disabled={validating === op._id}
@@ -847,6 +1172,313 @@ const OperationList = ({ title, type, newLink }) => {
         invoice={selectedInvoice}
         onPaymentSuccess={fetchOperations}
       />
+
+      {/* Customer Return Modal (Linked to Original Delivery) */}
+      {returnModalOpen && returnTargetDelivery && (
+        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl shadow-2xl border border-slate-200/80 w-full max-w-xl overflow-hidden">
+            <div className="bg-gradient-to-r from-amber-900 via-slate-900 to-indigo-950 text-white p-5 flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <div className="p-2 rounded-xl bg-white/10">
+                  <RotateCcw size={18} className="text-amber-300" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-extrabold tracking-tight">Record Customer Return</h3>
+                  <p className="text-[11px] text-slate-300 font-mono">
+                    Linked Delivery #{returnTargetDelivery._id.slice(-6).toUpperCase()}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setReturnModalOpen(false)}
+                className="p-1.5 rounded-xl hover:bg-white/10 text-slate-300 hover:text-white"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            {returnLoading ? (
+              <div className="p-8 text-center text-xs text-slate-500">Loading returnable items and serials...</div>
+            ) : (
+              <form onSubmit={handleSubmitReturn} className="p-6 space-y-4 max-h-[80vh] overflow-y-auto text-xs">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block font-bold text-slate-700 mb-1">Receiving Warehouse *</label>
+                    <select
+                      required
+                      value={returnDestinationWarehouse}
+                      onChange={(e) => setReturnDestinationWarehouse(e.target.value)}
+                      className="w-full border border-slate-300 rounded-xl p-2 bg-slate-50"
+                    >
+                      <option value="">Select Warehouse</option>
+                      {warehouses.map((w) => (
+                        <option key={w._id} value={w._id}>{w.name} ({w.code})</option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block font-bold text-slate-700 mb-1">Return Stock Disposition *</label>
+                    <div className="grid grid-cols-2 gap-2">
+                      <label className={`p-2 rounded-xl border cursor-pointer text-center font-bold ${
+                        returnDisposition === 'INSPECTION'
+                          ? 'bg-amber-50 border-amber-500 text-amber-900 ring-1 ring-amber-400'
+                          : 'bg-slate-50 border-slate-200 text-slate-600'
+                      }`}>
+                        <input
+                          type="radio"
+                          name="returnDisposition"
+                          value="INSPECTION"
+                          checked={returnDisposition === 'INSPECTION'}
+                          onChange={() => setReturnDisposition('INSPECTION')}
+                          className="sr-only"
+                        />
+                        <ShieldAlert size={13} className="inline mr-1" /> Hold for Inspection
+                      </label>
+                      <label className={`p-2 rounded-xl border cursor-pointer text-center font-bold ${
+                        returnDisposition === 'SELLABLE'
+                          ? 'bg-emerald-50 border-emerald-500 text-emerald-900 ring-1 ring-emerald-400'
+                          : 'bg-slate-50 border-slate-200 text-slate-600'
+                      }`}>
+                        <input
+                          type="radio"
+                          name="returnDisposition"
+                          value="SELLABLE"
+                          checked={returnDisposition === 'SELLABLE'}
+                          onChange={() => setReturnDisposition('SELLABLE')}
+                          className="sr-only"
+                        />
+                        <CheckCircle2 size={13} className="inline mr-1" /> Sellable Stock
+                      </label>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="font-bold text-slate-700">Delivered Items Eligible for Return</div>
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="text"
+                        placeholder="Scan barcode / SKU to select..."
+                        value={returnBarcodeSearch}
+                        onChange={(e) => setReturnBarcodeSearch(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            const q = returnBarcodeSearch.trim().toLowerCase();
+                            if (!q) return;
+                            const idx = returnItems.findIndex(
+                              (it) => it.barcode?.toLowerCase() === q || it.sku?.toLowerCase() === q
+                            );
+                            if (idx !== -1) {
+                              const item = returnItems[idx];
+                              if (item.trackingMode === 'QUANTITY' && item.quantity < item.remainingQuantity) {
+                                const updated = [...returnItems];
+                                updated[idx].quantity += 1;
+                                setReturnItems(updated);
+                              }
+                              toast.success(`Matched return item: ${item.name} (${item.sku})`);
+                              setReturnBarcodeSearch('');
+                            } else {
+                              toast.error(`No delivered item matched barcode/SKU "${returnBarcodeSearch}"`);
+                            }
+                          }
+                        }}
+                        className="border border-slate-300 rounded-lg px-2.5 py-1 text-xs font-mono bg-slate-50 w-52"
+                      />
+                    </div>
+                  </div>
+                  {returnItems
+                    .filter((it) => {
+                      const q = returnBarcodeSearch.trim().toLowerCase();
+                      if (!q) return true;
+                      return (
+                        it.name?.toLowerCase().includes(q) ||
+                        it.sku?.toLowerCase().includes(q) ||
+                        it.barcode?.toLowerCase().includes(q)
+                      );
+                    })
+                    .map((item) => {
+                      const idx = returnItems.findIndex((r) => r.productId === item.productId);
+                      return (
+                    <div key={item.productId || idx} className="p-3.5 rounded-2xl border border-slate-200 bg-slate-50/70 space-y-2">
+                      <div className="flex items-center justify-between">
+                        <div>
+                          <span className="font-bold text-slate-900">{item.name}</span>
+                          <span className="ml-2 font-mono text-[11px] text-slate-500">({item.sku})</span>
+                          {item.barcode && (
+                            <span className="ml-2 font-mono text-[10px] bg-white px-1.5 py-0.5 rounded border border-slate-200 text-slate-600">
+                              Barcode: {item.barcode}
+                            </span>
+                          )}
+                          {item.variantAttributes?.length > 0 && (
+                            <div className="flex flex-wrap gap-1 mt-1">
+                              {item.variantAttributes.map((a, aIdx) => (
+                                <span key={aIdx} className="text-[10px] bg-indigo-50 text-indigo-700 px-1.5 py-0.5 rounded font-semibold">
+                                  {a.name}: {a.value}
+                                </span>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                        <span className="text-[11px] font-semibold text-slate-600">
+                          Remaining returnable: <b>{item.remainingQuantity}</b>
+                        </span>
+                      </div>
+
+                      {item.trackingMode === 'SERIAL' ? (
+                        item.returnableSerials.length === 0 ? (
+                          <p className="text-[11px] text-slate-400 italic">All delivered serials for this item have already been returned.</p>
+                        ) : item.trackingMode === 'LOT_BATCH' ? (
+                        <div className="space-y-2">
+                          {(item.returnableLots || []).filter((l) => l.remainingQuantity > 0).length === 0 ? (
+                            <p className="text-[11px] text-slate-400 italic">All delivered lots for this item have already been returned.</p>
+                          ) : (
+                            item.returnableLots.filter((l) => l.remainingQuantity > 0).map((lot) => {
+                              const currentEntry = (item.lotAllocations || []).find((a) => a.lotNumber === lot.lotNumber);
+                              return (
+                                <div key={lot.lotNumber} className="flex items-center justify-between gap-2 bg-white px-2.5 py-1.5 rounded-lg border border-slate-200">
+                                  <div>
+                                    <span className="font-mono font-bold text-slate-900">{lot.lotNumber}</span>
+                                    <span className="ml-2 text-[11px] text-slate-500">
+                                      {lot.expiryDate ? `Exp ${new Date(lot.expiryDate).toISOString().slice(0, 10)}` : ''} • Remaining: {lot.remainingQuantity}
+                                    </span>
+                                  </div>
+                                  <input
+                                    type="number"
+                                    min="0"
+                                    max={lot.remainingQuantity}
+                                    value={currentEntry?.quantity || 0}
+                                    onChange={(e) => {
+                                      const val = Math.max(0, Math.min(lot.remainingQuantity, Number(e.target.value) || 0));
+                                      const updated = [...returnItems];
+                                      const rest = (updated[idx].lotAllocations || []).filter((a) => a.lotNumber !== lot.lotNumber);
+                                      const nextLots = val > 0 ? [...rest, { lotNumber: lot.lotNumber, expiryDate: lot.expiryDate, quantity: val }] : rest;
+                                      updated[idx].lotAllocations = nextLots;
+                                      updated[idx].quantity = nextLots.reduce((acc, a) => acc + a.quantity, 0);
+                                      setReturnItems(updated);
+                                    }}
+                                    className="w-20 border border-slate-300 rounded px-2 py-1 font-mono text-right"
+                                  />
+                                </div>
+                              );
+                            })
+                          )}
+                        </div>
+                      ) : (
+                          <div className="flex flex-wrap gap-2">
+                            {item.returnableSerials.map((sn) => {
+                              const checked = item.serialNumbers.includes(sn);
+                              return (
+                                <label
+                                  key={sn}
+                                  className={`px-2.5 py-1 rounded-lg border font-mono cursor-pointer transition-all ${
+                                    checked
+                                      ? 'bg-indigo-600 text-white border-indigo-600 font-bold'
+                                      : 'bg-white text-slate-800 border-slate-300'
+                                  }`}
+                                >
+                                  <input
+                                    type="checkbox"
+                                    checked={checked}
+                                    onChange={() => {
+                                      const updated = [...returnItems];
+                                      const nextSerials = checked
+                                        ? updated[idx].serialNumbers.filter((s) => s !== sn)
+                                        : [...updated[idx].serialNumbers, sn];
+                                      updated[idx].serialNumbers = nextSerials;
+                                      updated[idx].quantity = nextSerials.length;
+                                      setReturnItems(updated);
+                                    }}
+                                    className="sr-only"
+                                  />
+                                  {sn}
+                                </label>
+                              );
+                            })}
+                          </div>
+                        )
+                      ) : item.trackingMode === 'LOT_BATCH' ? (
+                        <div className="space-y-2">
+                          {(item.returnableLots || []).filter((l) => l.remainingQuantity > 0).length === 0 ? (
+                            <p className="text-[11px] text-slate-400 italic">All delivered lots for this item have already been returned.</p>
+                          ) : (
+                            item.returnableLots.filter((l) => l.remainingQuantity > 0).map((lot) => {
+                              const currentEntry = (item.lotAllocations || []).find((a) => a.lotNumber === lot.lotNumber);
+                              return (
+                                <div key={lot.lotNumber} className="flex items-center justify-between gap-2 bg-white px-2.5 py-1.5 rounded-lg border border-slate-200">
+                                  <div>
+                                    <span className="font-mono font-bold text-slate-900">{lot.lotNumber}</span>
+                                    <span className="ml-2 text-[11px] text-slate-500">
+                                      {lot.expiryDate ? `Exp ${new Date(lot.expiryDate).toISOString().slice(0, 10)}` : ''} • Remaining: {lot.remainingQuantity}
+                                    </span>
+                                  </div>
+                                  <input
+                                    type="number"
+                                    min="0"
+                                    max={lot.remainingQuantity}
+                                    value={currentEntry?.quantity || 0}
+                                    onChange={(e) => {
+                                      const val = Math.max(0, Math.min(lot.remainingQuantity, Number(e.target.value) || 0));
+                                      const updated = [...returnItems];
+                                      const rest = (updated[idx].lotAllocations || []).filter((a) => a.lotNumber !== lot.lotNumber);
+                                      const nextLots = val > 0 ? [...rest, { lotNumber: lot.lotNumber, expiryDate: lot.expiryDate, quantity: val }] : rest;
+                                      updated[idx].lotAllocations = nextLots;
+                                      updated[idx].quantity = nextLots.reduce((acc, a) => acc + a.quantity, 0);
+                                      setReturnItems(updated);
+                                    }}
+                                    className="w-20 border border-slate-300 rounded px-2 py-1 font-mono text-right"
+                                  />
+                                </div>
+                              );
+                            })
+                          )}
+                        </div>
+                      ) : (
+                        <div className="flex items-center gap-2">
+                          <label className="text-[11px] font-semibold text-slate-600">Return Quantity:</label>
+                          <input
+                            type="number"
+                            min="0"
+                            max={item.remainingQuantity}
+                            value={item.quantity}
+                            onChange={(e) => {
+                              const updated = [...returnItems];
+                              updated[idx].quantity = Math.max(0, Math.min(item.remainingQuantity, Number(e.target.value) || 0));
+                              setReturnItems(updated);
+                            }}
+                            className="w-24 border border-slate-300 rounded-lg px-2 py-1 font-mono bg-white"
+                          />
+                        </div>
+                      )}
+                    </div>
+                      );
+                    })}
+                </div>
+
+                <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
+                  <button
+                    type="button"
+                    onClick={() => setReturnModalOpen(false)}
+                    className="px-4 py-2 rounded-xl border border-slate-200 text-slate-700 font-bold hover:bg-slate-50"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={returnSubmitting}
+                    className="px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold disabled:opacity-50"
+                  >
+                    {returnSubmitting ? 'Recording Return...' : 'Confirm Customer Return'}
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 };

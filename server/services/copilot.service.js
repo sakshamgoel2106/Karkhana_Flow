@@ -4,13 +4,24 @@ const StockLayer = require('../models/StockLayer');
 const { getAllReplenishmentRecommendations, evaluateReplenishment } = require('./replenishment.service');
 const { findTransferOpportunities } = require('./transferOptimizer.service');
 
+const buildWarehouseScopeQuery = (context = {}) => {
+  const query = { isActive: true };
+  if (context.companyId) {
+    query.company = context.companyId;
+  }
+  if (Array.isArray(context.allowedWarehouseIds) && context.allowedWarehouseIds.length > 0) {
+    query._id = { $in: context.allowedWarehouseIds };
+  }
+  return query;
+};
+
 // Tool Definitions
 const TOOLS = {
   getInventoryRiskOverview: {
     name: 'getInventoryRiskOverview',
     description: 'Returns high-level inventory health summary, stockout risks, and financial exposure.',
-    handler: async () => {
-      const recs = await getAllReplenishmentRecommendations();
+    handler: async (context = {}) => {
+      const recs = await getAllReplenishmentRecommendations(context);
       const critical = recs.filter(r => r.riskCategory === 'CRITICAL');
       const highRisk = recs.filter(r => r.riskCategory === 'HIGH_RISK');
       const excess = recs.filter(r => r.riskCategory === 'EXCESS');
@@ -37,8 +48,8 @@ const TOOLS = {
   getProductsRunningOutSoon: {
     name: 'getProductsRunningOutSoon',
     description: 'Lists all products expected to experience a stockout within 7 days.',
-    handler: async () => {
-      const recs = await getAllReplenishmentRecommendations();
+    handler: async (context = {}) => {
+      const recs = await getAllReplenishmentRecommendations(context);
       const runoutSoon = recs.filter(r => r.metrics.daysUntilStockout !== null && r.metrics.daysUntilStockout <= 7);
       return runoutSoon.map(r => ({
         product: r.product.name,
@@ -56,25 +67,27 @@ const TOOLS = {
   explainProductRisk: {
     name: 'explainProductRisk',
     description: 'Provides detailed causal explanation of risk and replenishment metrics for a given product.',
-    handler: async ({ query }) => {
-      const product = await Product.findOne({
+    handler: async ({ query, ...context }) => {
+      const prodQuery = {
         $or: [
           { name: { $regex: query, $options: 'i' } },
           { sku: { $regex: query, $options: 'i' } }
         ]
-      });
+      };
+      if (context.companyId) prodQuery.company = context.companyId;
+      const product = await Product.findOne(prodQuery);
 
       if (!product) {
         return { found: false, message: `Product '${query}' was not found in catalog.` };
       }
 
-      // Check across all warehouses holding this product
-      const warehouses = await Warehouse.find({ isActive: true });
+      // Check across permitted warehouses holding this product
+      const warehouses = await Warehouse.find(buildWarehouseScopeQuery(context));
       const warehouseEvaluations = [];
 
       for (const wh of warehouses) {
         try {
-          const evalRes = await evaluateReplenishment(product._id, wh._id);
+          const evalRes = await evaluateReplenishment(product._id, wh._id, { companyId: context.companyId });
           warehouseEvaluations.push(evalRes);
         } catch (e) {
           // ignore
@@ -99,26 +112,28 @@ const TOOLS = {
   findTransferOptionsForProduct: {
     name: 'findTransferOptionsForProduct',
     description: 'Finds which warehouses have transferable surplus for a product facing shortage.',
-    handler: async ({ query }) => {
-      const product = await Product.findOne({
+    handler: async ({ query, ...context }) => {
+      const prodQuery = {
         $or: [
           { name: { $regex: query, $options: 'i' } },
           { sku: { $regex: query, $options: 'i' } }
         ]
-      });
+      };
+      if (context.companyId) prodQuery.company = context.companyId;
+      const product = await Product.findOne(prodQuery);
 
       if (!product) {
         return { found: false, message: `Product '${query}' was not found.` };
       }
 
-      // Find warehouses where product is in shortage
-      const warehouses = await Warehouse.find({ isActive: true });
+      // Find permitted warehouses where product is in shortage
+      const warehouses = await Warehouse.find(buildWarehouseScopeQuery(context));
       const results = [];
 
       for (const dest of warehouses) {
-        const evalRes = await evaluateReplenishment(product._id, dest._id);
+        const evalRes = await evaluateReplenishment(product._id, dest._id, { companyId: context.companyId });
         if (evalRes.riskCategory === 'CRITICAL' || evalRes.riskCategory === 'HIGH_RISK') {
-          const opps = await findTransferOpportunities(product._id, dest._id);
+          const opps = await findTransferOpportunities(product._id, dest._id, context);
           results.push(opps);
         }
       }
@@ -133,14 +148,22 @@ const TOOLS = {
   getStockAgingSummary: {
     name: 'getStockAgingSummary',
     description: 'Returns stock aging distribution, highlighting inventory older than 90 days.',
-    handler: async () => {
+    handler: async (context = {}) => {
       const now = new Date();
       const cutoff90 = new Date(now.getTime() - (90 * 24 * 60 * 60 * 1000));
 
-      const oldLayers = await StockLayer.find({
+      const layerQuery = {
         remainingQuantity: { $gt: 0 },
         receivedAt: { $lt: cutoff90 }
-      }).populate('product', 'name sku').populate('warehouse', 'name');
+      };
+      if (context.companyId) layerQuery.company = context.companyId;
+      if (Array.isArray(context.allowedWarehouseIds) && context.allowedWarehouseIds.length > 0) {
+        layerQuery.warehouse = { $in: context.allowedWarehouseIds };
+      }
+
+      const oldLayers = await StockLayer.find(layerQuery)
+        .populate('product', 'name sku')
+        .populate('warehouse', 'name');
 
       return {
         totalOldBatches: oldLayers.length,
@@ -159,8 +182,8 @@ const TOOLS = {
   getManagerPriorities: {
     name: 'getManagerPriorities',
     description: 'Synthesizes top urgent decisions and operations the warehouse manager should address right now.',
-    handler: async () => {
-      const recs = await getAllReplenishmentRecommendations();
+    handler: async (context = {}) => {
+      const recs = await getAllReplenishmentRecommendations(context);
       const critical = recs.filter(r => r.riskCategory === 'CRITICAL');
       
       const priorities = [];
@@ -183,7 +206,7 @@ const TOOLS = {
  * Deterministic Semantic Engine when no external LLM API key is present,
  * ensuring high reliability and grounded outputs without hallucinations.
  */
-const runDeterministicAssistant = async (userPrompt) => {
+const runDeterministicAssistant = async (userPrompt, context = {}) => {
   const lower = userPrompt.toLowerCase().trim();
 
   // 1. Stockout in 7 days / running out soon
@@ -191,7 +214,7 @@ const runDeterministicAssistant = async (userPrompt) => {
     if (lower.includes('why') && (lower.includes('marked') || lower.includes('sensor') || lower.includes('critical'))) {
       // Explain specific product
       const productName = lower.includes('sensor') ? 'Sensor' : 'X-100';
-      const data = await TOOLS.explainProductRisk.handler({ query: productName });
+      const data = await TOOLS.explainProductRisk.handler({ query: productName, ...context });
       if (data.found && data.warehouses.length > 0) {
         const wh = data.warehouses[0];
         return {
@@ -209,7 +232,7 @@ const runDeterministicAssistant = async (userPrompt) => {
       }
     }
 
-    const items = await TOOLS.getProductsRunningOutSoon.handler();
+    const items = await TOOLS.getProductsRunningOutSoon.handler(context);
     if (items.length === 0) {
       return {
         response: `All monitored products currently have sufficient stock runway exceeding 7 days. There are no immediate stockouts projected this week.`,
@@ -237,7 +260,7 @@ const runDeterministicAssistant = async (userPrompt) => {
   if (lower.includes('surplus') || lower.includes('transfer') || lower.includes('compare')) {
     const productName = lower.includes('sensor') ? 'Sensor' : lower.includes('microcontroller') ? 'Microcontroller' : '';
     const query = productName || 'Sensor';
-    const data = await TOOLS.findTransferOptionsForProduct.handler({ query });
+    const data = await TOOLS.findTransferOptionsForProduct.handler({ query, ...context });
 
     if (data.found && data.transferOpportunities.length > 0) {
       const opp = data.transferOpportunities[0];
@@ -272,7 +295,7 @@ const runDeterministicAssistant = async (userPrompt) => {
 
   // 3. Stock aging > 90 days
   if (lower.includes('aging') || lower.includes('90 days') || lower.includes('slow moving') || lower.includes('excess')) {
-    const data = await TOOLS.getStockAgingSummary.handler();
+    const data = await TOOLS.getStockAgingSummary.handler(context);
     if (data.totalOldBatches === 0) {
       return {
         response: `There are currently no stock batches older than 90 days in the active warehouses. Inventory turnover is healthy.`,
@@ -296,8 +319,8 @@ const runDeterministicAssistant = async (userPrompt) => {
 
   // 4. Priorities / What to do today
   if (lower.includes('prioritize') || lower.includes('today') || lower.includes('overview') || lower.includes('action')) {
-    const priorities = await TOOLS.getManagerPriorities.handler();
-    const overview = await TOOLS.getInventoryRiskOverview.handler();
+    const priorities = await TOOLS.getManagerPriorities.handler(context);
+    const overview = await TOOLS.getInventoryRiskOverview.handler(context);
 
     let res = `### Warehouse Manager Priority Briefing:\n\n`;
     res += `* **Status**: ${overview.criticalCount} Critical Shortages | ${overview.highRiskCount} High Risk | $${overview.totalShortageExposure.toLocaleString()} Shortage Value at Risk.\n\n`;
@@ -316,9 +339,9 @@ const runDeterministicAssistant = async (userPrompt) => {
   }
 
   // General fallback
-  const overview = await TOOLS.getInventoryRiskOverview.handler();
+  const overview = await TOOLS.getInventoryRiskOverview.handler(context);
   return {
-    response: `### StockSense Inventory Assistant\n\n` +
+    response: `### KarkhanaFlow Inventory Assistant\n\n` +
       `Here is a summary of current inventory operations:\n` +
       `* **Critical Items**: ${overview.criticalCount}\n` +
       `* **Approaching Reorder Point**: ${overview.highRiskCount}\n` +
@@ -340,7 +363,7 @@ const runDeterministicAssistant = async (userPrompt) => {
  * Uses Gemini API if GEMINI_API_KEY is present; otherwise falls back gracefully
  * to deterministic assistant grounded on live data.
  */
-const handleCopilotChat = async (userMessage) => {
+const handleCopilotChat = async (userMessage, context = {}) => {
   if (!userMessage || typeof userMessage !== 'string') {
     throw new Error('Please provide a valid question');
   }
@@ -354,9 +377,9 @@ const handleCopilotChat = async (userMessage) => {
   let cachedOverview = null;
   let cachedRunoutSoon = null;
   const getGroundedPrompt = async () => {
-    if (!cachedOverview) cachedOverview = await TOOLS.getInventoryRiskOverview.handler();
-    if (!cachedRunoutSoon) cachedRunoutSoon = await TOOLS.getProductsRunningOutSoon.handler();
-    return `You are StockSense Copilot, an expert AI inventory intelligence assistant.
+    if (!cachedOverview) cachedOverview = await TOOLS.getInventoryRiskOverview.handler(context);
+    if (!cachedRunoutSoon) cachedRunoutSoon = await TOOLS.getProductsRunningOutSoon.handler(context);
+    return `You are KarkhanaFlow Copilot, an expert AI inventory intelligence assistant.
 Answer questions accurately based ONLY on this verified live data:
 OVERVIEW: ${JSON.stringify(cachedOverview)}
 CRITICAL_PRODUCTS: ${JSON.stringify(cachedRunoutSoon)}
@@ -435,10 +458,10 @@ Do NOT invent products or numbers. If data is missing, say so explicitly. Be con
   }
 
   // Fallback to deterministic engine
-  const result = await runDeterministicAssistant(sanitizedMessage);
+  const result = await runDeterministicAssistant(sanitizedMessage, context);
   return {
     reply: result.response,
-    provider: 'StockSense Intelligence Engine (Grounded)',
+    provider: 'KarkhanaFlow Intelligence Engine (Grounded)',
     toolsUsed: result.toolsUsed,
     data: result.groundedData
   };

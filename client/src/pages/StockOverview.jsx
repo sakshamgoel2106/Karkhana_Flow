@@ -193,7 +193,7 @@ const StockOverview = () => {
             <input
               type="text"
               className="w-full pl-10 pr-8 py-2 text-xs sm:text-sm bg-white border border-slate-200 rounded-2xl focus:outline-none focus:ring-2 focus:ring-indigo-100 focus:border-indigo-500 font-medium"
-              placeholder="Filter by product name or SKU..."
+              placeholder="Filter by product name, SKU, or barcode..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
@@ -261,7 +261,19 @@ const StockOverview = () => {
                           </div>
                           <div>
                             <div className="font-extrabold text-slate-900">{product.name || 'Unknown Item'}</div>
-                            <div className="text-[11px] font-mono text-slate-400 mt-0.5">{product.sku || 'N/A'}</div>
+                            <div className="text-[11px] font-mono text-slate-400 mt-0.5">
+                              {product.sku || 'N/A'}
+                              {product.barcode && <span className="ml-2 text-slate-500">Barcode: {product.barcode}</span>}
+                            </div>
+                            {Array.isArray(product.variantAttributes) && product.variantAttributes.length > 0 && (
+                              <div className="flex flex-wrap gap-1 mt-1">
+                                {product.variantAttributes.map((attr, idx) => (
+                                  <span key={idx} className="text-[10px] bg-indigo-50 text-indigo-700 px-1.5 py-0.5 rounded font-semibold">
+                                    {attr.name}: {attr.value}
+                                  </span>
+                                ))}
+                              </div>
+                            )}
                           </div>
                         </div>
                       </td>
@@ -276,6 +288,16 @@ const StockOverview = () => {
                           {record.quantity}
                         </div>
                         <div className="text-[10px] text-slate-400 font-medium">{product.unitOfMeasure || 'Units'}</div>
+                        {record.reservedQuantity > 0 && (
+                          <div className="text-[10px] font-bold text-indigo-600 mt-0.5">
+                            {record.reservedQuantity} reserved
+                          </div>
+                        )}
+                        {record.inspectionQuantity > 0 && (
+                          <div className="text-[10px] font-bold text-amber-700 mt-0.5">
+                            +{record.inspectionQuantity} in inspection
+                          </div>
+                        )}
                       </td>
 
                       <td className="px-6 py-3.5 text-right text-slate-500 font-bold">

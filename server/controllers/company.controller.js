@@ -8,6 +8,24 @@ const Warehouse = require('../models/Warehouse');
 const User = require('../models/User');
 
 const { runWithTransaction } = require('../services/inventory.service');
+const {
+  TRACKING_MODES,
+  INDUSTRY_PRESETS,
+  isValidIndustryPreset,
+  isValidTrackingMode,
+  getPresetDefinition,
+  resolveSettingsForNewCompany,
+} = require('../config/industryPresets');
+
+// @desc    Get available industry presets & tracking mode metadata
+// @route   GET /api/v1/companies/presets
+// @access  Private
+const getIndustryPresets = asyncHandler(async (req, res) => {
+  res.json({
+    presets: Object.values(INDUSTRY_PRESETS),
+    trackingModes: Object.values(TRACKING_MODES),
+  });
+});
 
 // @desc    Create a new company and assign creator as COMPANY_ADMIN
 // @route   POST /api/v1/companies
@@ -20,6 +38,18 @@ const createCompany = asyncHandler(async (req, res) => {
     throw new Error('Company name is required');
   }
 
+  if (settings?.valuationMethod && settings.valuationMethod !== 'FIFO') {
+    res.status(400);
+    throw new Error('Only FIFO inventory valuation method is supported');
+  }
+
+  if (settings?.industryPreset && !isValidIndustryPreset(settings.industryPreset)) {
+    res.status(400);
+    throw new Error(`Invalid industry preset '${settings.industryPreset}'`);
+  }
+
+  const resolvedSettings = resolveSettingsForNewCompany(settings || {});
+
   // Generate code if missing
   const generatedCode = (code || name.replace(/[^a-zA-Z0-9]/g, '').slice(0, 8)).toUpperCase();
 
@@ -30,12 +60,18 @@ const createCompany = asyncHandler(async (req, res) => {
   }
 
   try {
+    // Ensure namespaces and indexes finish initializing before opening a multi-document transaction
+    await Company.createCollection().catch(() => {});
+    await Membership.createCollection().catch(() => {});
+    await Company.init().catch(() => {});
+    await Membership.init().catch(() => {});
+
     const result = await runWithTransaction(async (session) => {
       const company = new Company({
         name: name.trim(),
         code: generatedCode,
         createdBy: req.user._id,
-        settings: settings || {}
+        settings: resolvedSettings
       });
       if (session) {
         await company.save({ session });
@@ -84,12 +120,27 @@ const getCurrentCompany = asyncHandler(async (req, res) => {
 // @route   PUT /api/v1/companies/current
 // @access  Private (COMPANY_ADMIN only)
 const updateCompanySettings = asyncHandler(async (req, res) => {
-  const { name, gstin, address, city, state, pincode, phone, email, settings } = req.body;
+  const { name, gstin, address, city, state, pincode, phone, email, settings, applyPresetDefaults } = req.body;
   const company = await Company.findById(req.company._id);
 
   if (!company) {
     res.status(404);
     throw new Error('Company not found');
+  }
+
+  if (settings?.valuationMethod && settings.valuationMethod !== 'FIFO') {
+    res.status(400);
+    throw new Error('Only FIFO inventory valuation method is supported');
+  }
+
+  if (settings?.industryPreset && !isValidIndustryPreset(settings.industryPreset)) {
+    res.status(400);
+    throw new Error(`Invalid industry preset '${settings.industryPreset}'`);
+  }
+
+  if (settings?.defaultProductTrackingMode && !isValidTrackingMode(settings.defaultProductTrackingMode)) {
+    res.status(400);
+    throw new Error(`Invalid default product tracking mode '${settings.defaultProductTrackingMode}'`);
   }
 
   if (name) company.name = name.trim();
@@ -100,7 +151,20 @@ const updateCompanySettings = asyncHandler(async (req, res) => {
   if (pincode !== undefined) company.pincode = pincode.trim();
   if (phone !== undefined) company.phone = phone.trim();
   if (email !== undefined) company.email = email.trim();
-  if (settings) company.settings = { ...company.settings, ...settings };
+  if (settings) {
+    const currentSettings = company.settings?.toObject ? company.settings.toObject() : { ...company.settings };
+    const nextPreset = settings.industryPreset || currentSettings.industryPreset || 'CUSTOM';
+    const presetChanged = settings.industryPreset && settings.industryPreset !== currentSettings.industryPreset;
+    const presetDefaults = applyPresetDefaults ? getPresetDefinition(nextPreset).defaults : {};
+
+    company.settings = {
+      ...currentSettings,
+      ...presetDefaults,
+      ...settings,
+      industryPreset: nextPreset,
+      ...(presetChanged ? { presetUpdatedAt: new Date() } : {}),
+    };
+  }
 
   await company.save();
   res.json({ message: 'Company settings updated successfully', company });
@@ -620,6 +684,7 @@ const rejectMemberRemoval = asyncHandler(async (req, res) => {
 });
 
 module.exports = {
+  getIndustryPresets,
   createCompany,
   getCurrentCompany,
   updateCompanySettings,

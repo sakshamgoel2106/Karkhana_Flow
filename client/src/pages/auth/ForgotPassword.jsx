@@ -1,7 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import api from '../../lib/api';
-import { Package } from 'lucide-react';
 
 const ForgotPassword = () => {
   const [step, setStep] = useState(1);
@@ -58,8 +57,11 @@ const ForgotPassword = () => {
     <div className="min-h-screen flex items-center justify-center bg-gray-50 py-12 px-4 sm:px-6 lg:px-8">
       <div className="max-w-md w-full space-y-8 bg-white p-10 rounded-xl shadow-lg">
         <div className="text-center">
-          <Package className="mx-auto h-12 w-12 text-indigo-600" />
-          <h2 className="mt-6 text-3xl font-extrabold text-gray-900">Reset your password</h2>
+          <Link to="/" aria-label="KarkhanaFlow Home" className="inline-flex justify-center mb-3">
+            <img src="/brand/karkhanaflow-logo.png" alt="KarkhanaFlow" className="h-8 w-auto object-contain" />
+          </Link>
+          <h2 className="mt-2 text-3xl font-extrabold text-gray-900">Reset your password</h2>
+          <p className="mt-1 text-xs text-gray-400">Inventory for shops, warehouses, workshops, and factories.</p>
           <p className="mt-2 text-sm text-gray-600">
             {step === 1 ? "Enter your email and we'll send you an OTP." : "Enter the 6-digit OTP sent to your email."}
           </p>

@@ -1,55 +1,103 @@
 import React, { useState, useEffect } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
-import { Plus, Trash2 } from 'lucide-react';
+import { useNavigate, useParams, useSearchParams, Link } from 'react-router-dom';
+import { Plus, Trash2, Layers, ShieldAlert, CheckCircle2, AlertTriangle, GitBranch } from 'lucide-react';
 import api from '../lib/api';
+import { TRACKING_MODE_LIST, getTrackingModeMeta } from '../config/industryPresets';
 
 const ProductForm = () => {
   const { id } = useParams();
+  const [searchParams] = useSearchParams();
+  const prefilledParentId = searchParams.get('parentProductId') || '';
   const navigate = useNavigate();
   const isEdit = Boolean(id);
 
   const [formData, setFormData] = useState({
     name: '',
     sku: '',
+    barcode: '',
     description: '',
     category: '',
-    prices: [{ currency: 'USD', amount: 0 }],
+    prices: [{ currency: 'INR', amount: 0 }],
     unitOfMeasure: 'Units',
     reorderLevel: 0,
-    status: 'ACTIVE'
+    status: 'ACTIVE',
+    trackingMode: 'QUANTITY',
+    parentProduct: prefilledParentId,
+    variantAttributes: prefilledParentId ? [{ name: 'Size', value: '' }] : [],
   });
-  
+
+  const [initialTrackingMode, setInitialTrackingMode] = useState('QUANTITY');
+  const [trackingEligibility, setTrackingEligibility] = useState(null);
+  const [catalogProducts, setCatalogProducts] = useState([]);
   const [loading, setLoading] = useState(false);
-  const [fetching, setFetching] = useState(isEdit);
+  const [fetching, setFetching] = useState(true);
   const [error, setError] = useState(null);
 
-  const CURRENCY_OPTIONS = ['USD', 'EUR', 'GBP', 'INR', 'JPY', 'CAD', 'AUD'];
+  const CURRENCY_OPTIONS = ['INR', 'USD', 'EUR', 'GBP', 'JPY', 'CAD', 'AUD'];
 
   useEffect(() => {
-    if (isEdit) {
-      const fetchProduct = async () => {
-        try {
-          const res = await api.get(`/products/${id}`);
-          const p = res.data;
+    let active = true;
+    const loadInitial = async () => {
+      try {
+        const listPromise = api.get('/products').catch(() => ({ data: [] }));
+        if (isEdit) {
+          const [listRes, prodRes, eligRes] = await Promise.all([
+            listPromise,
+            api.get(`/products/${id}`),
+            api.get(`/products/${id}/tracking-eligibility`).catch(() => ({ data: null })),
+          ]);
+          if (!active) return;
+          setCatalogProducts((listRes.data || []).filter((item) => item._id !== id));
+          const p = prodRes.data;
+          const mode = p.trackingMode || 'QUANTITY';
+          setInitialTrackingMode(mode);
+          setTrackingEligibility(eligRes.data);
           setFormData({
             name: p.name,
             sku: p.sku,
+            barcode: p.barcode || '',
             description: p.description || '',
             category: p.category || '',
-            prices: p.prices && p.prices.length > 0 ? p.prices : [{ currency: 'USD', amount: 0 }],
-            unitOfMeasure: p.unitOfMeasure,
-            reorderLevel: p.reorderLevel,
-            status: p.status
+            prices: p.prices && p.prices.length > 0 ? p.prices : [{ currency: 'INR', amount: 0 }],
+            unitOfMeasure: p.unitOfMeasure || 'Units',
+            reorderLevel: p.reorderLevel || 0,
+            status: p.status || 'ACTIVE',
+            trackingMode: mode,
+            parentProduct: p.parentProduct?._id || p.parentProduct || '',
+            variantAttributes: Array.isArray(p.variantAttributes) ? p.variantAttributes : [],
           });
-        } catch (err) {
-          setError(err.response?.data?.message || 'Failed to fetch product');
-        } finally {
-          setFetching(false);
+        } else {
+          const listRes = await listPromise;
+          if (!active) return;
+          const allProducts = listRes.data || [];
+          setCatalogProducts(allProducts);
+          if (prefilledParentId) {
+            const parent = allProducts.find((item) => item._id === prefilledParentId);
+            if (parent) {
+              setFormData((prev) => ({
+                ...prev,
+                category: parent.category || prev.category,
+                unitOfMeasure: parent.unitOfMeasure || prev.unitOfMeasure,
+                prices: parent.prices?.length ? parent.prices.map((pr) => ({ currency: pr.currency, amount: pr.amount })) : prev.prices,
+                parentProduct: parent._id,
+                variantAttributes: prev.variantAttributes.length ? prev.variantAttributes : [{ name: 'Size', value: '' }],
+              }));
+            }
+          }
         }
-      };
-      fetchProduct();
-    }
-  }, [id, isEdit]);
+      } catch (err) {
+        if (active) {
+          setError(err.response?.data?.message || 'Failed to fetch product');
+        }
+      } finally {
+        if (active) setFetching(false);
+      }
+    };
+    loadInitial();
+    return () => {
+      active = false;
+    };
+  }, [id, isEdit, prefilledParentId]);
 
   const handleChange = (e) => {
     const { name, value, type } = e.target;
@@ -83,6 +131,29 @@ const ProductForm = () => {
     }));
   };
 
+  const handleVariantAttributeChange = (index, field, value) => {
+    const updated = [...formData.variantAttributes];
+    updated[index] = { ...updated[index], [field]: value };
+    setFormData((prev) => ({ ...prev, variantAttributes: updated }));
+  };
+
+  const addVariantAttribute = () => {
+    setFormData((prev) => ({
+      ...prev,
+      variantAttributes: [...prev.variantAttributes, { name: '', value: '' }],
+    }));
+  };
+
+  const removeVariantAttribute = (index) => {
+    setFormData((prev) => ({
+      ...prev,
+      variantAttributes: prev.variantAttributes.filter((_, i) => i !== index),
+    }));
+  };
+
+  const selectedTrackingMeta = getTrackingModeMeta(formData.trackingMode);
+  const trackingBlocked = isEdit && trackingEligibility && !trackingEligibility.canChangeTrackingMode;
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     setLoading(true);
@@ -95,11 +166,31 @@ const ProductForm = () => {
       return;
     }
 
+    // Validate variant attributes (ignore completely blank rows, reject half-filled rows)
+    const cleanedAttributes = [];
+    for (const attr of formData.variantAttributes) {
+      const n = (attr.name || '').trim();
+      const v = (attr.value || '').trim();
+      if (!n && !v) continue;
+      if (!n || !v) {
+        setError('Each variant attribute must include both an attribute name (e.g. Size) and a value (e.g. M).');
+        setLoading(false);
+        return;
+      }
+      cleanedAttributes.push({ name: n, value: v });
+    }
+
+    const payload = {
+      ...formData,
+      parentProduct: formData.parentProduct || null,
+      variantAttributes: cleanedAttributes,
+    };
+
     try {
       if (isEdit) {
-        await api.put(`/products/${id}`, formData);
+        await api.put(`/products/${id}`, payload);
       } else {
-        await api.post('/products', formData);
+        await api.post('/products', payload);
       }
       navigate('/products');
     } catch (err) {
@@ -112,16 +203,27 @@ const ProductForm = () => {
 
   return (
     <div className="max-w-3xl mx-auto space-y-6">
-      <div className="flex justify-between items-center">
+      <div className="flex justify-between items-center gap-3 flex-wrap">
         <h1 className="text-3xl font-bold text-gray-800 tracking-tight">
-          {isEdit ? 'Edit Product' : 'New Product'}
+          {isEdit ? 'Edit Product' : prefilledParentId ? 'New Product Variant' : 'New Product'}
         </h1>
-        <button 
-          onClick={() => navigate('/products')}
-          className="text-gray-600 hover:text-gray-900 font-medium"
-        >
-          Cancel
-        </button>
+        <div className="flex items-center gap-3">
+          {isEdit && !formData.parentProduct && (
+            <Link
+              to={`/products/new?parentProductId=${id}`}
+              className="text-xs font-bold bg-indigo-50 text-indigo-700 border border-indigo-200 px-3 py-1.5 rounded-lg hover:bg-indigo-100 inline-flex items-center gap-1.5"
+            >
+              <GitBranch size={14} /> Add Variant SKU
+            </Link>
+          )}
+          <button 
+            type="button"
+            onClick={() => navigate('/products')}
+            className="text-gray-600 hover:text-gray-900 font-medium"
+          >
+            Cancel
+          </button>
+        </div>
       </div>
 
       {error && (
@@ -152,6 +254,18 @@ const ProductForm = () => {
                 required
                 className="w-full border border-gray-300 rounded-lg shadow-sm focus:ring-indigo-500 focus:border-indigo-500 p-2.5"
                 value={formData.sku}
+                onChange={handleChange}
+              />
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">Barcode (Optional EAN / UPC / Code-128)</label>
+              <input
+                type="text"
+                name="barcode"
+                placeholder="e.g. 890123400001"
+                className="w-full border border-gray-300 rounded-lg shadow-sm focus:ring-indigo-500 focus:border-indigo-500 p-2.5 font-mono"
+                value={formData.barcode}
                 onChange={handleChange}
               />
             </div>
@@ -214,6 +328,169 @@ const ProductForm = () => {
               </div>
             </div>
             
+            {/* Inventory Tracking Method Section (Independent from Variants) */}
+            <div className="md:col-span-2 border-t pt-6 mt-2 space-y-4">
+              <div>
+                <div className="flex items-center gap-2">
+                  <Layers size={18} className="text-indigo-600" />
+                  <h2 className="text-sm font-bold text-gray-900">Inventory Tracking Method</h2>
+                </div>
+                <p className="text-xs text-gray-500 mt-1">
+                  Controls how stock movements trace units for this specific SKU (independent of product variants or the company preset).
+                </p>
+              </div>
+
+              {trackingBlocked && (
+                <div
+                  data-testid="tracking-transition-blocker"
+                  className="bg-amber-50 border border-amber-200 rounded-xl p-3.5 text-xs text-amber-900 flex items-start gap-2.5"
+                >
+                  <ShieldAlert size={18} className="text-amber-600 shrink-0 mt-0.5" />
+                  <div>
+                    <div className="font-bold">Tracking mode locked while stock or open operations exist</div>
+                    <p className="mt-1 text-amber-800">{trackingEligibility.reason}</p>
+                  </div>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3" data-testid="tracking-mode-selector">
+                {TRACKING_MODE_LIST.map((mode) => {
+                  const selected = formData.trackingMode === mode.code;
+                  const disabledByStock = trackingBlocked && mode.code !== initialTrackingMode;
+                  return (
+                    <label
+                      key={mode.code}
+                      data-testid={`tracking-mode-${mode.code}`}
+                      className={`relative flex flex-col justify-between p-3.5 rounded-xl border text-xs transition-all ${
+                        disabledByStock
+                          ? 'opacity-60 cursor-not-allowed bg-gray-100 border-gray-200'
+                          : selected
+                          ? 'cursor-pointer bg-indigo-50/70 border-indigo-500 ring-2 ring-indigo-200'
+                          : 'cursor-pointer bg-gray-50 border-gray-200 hover:border-gray-300'
+                      }`}
+                    >
+                      <div>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-bold text-gray-900">{mode.label}</span>
+                          <input
+                            type="radio"
+                            name="trackingMode"
+                            value={mode.code}
+                            checked={selected}
+                            disabled={disabledByStock}
+                            onChange={(e) => setFormData((prev) => ({ ...prev, trackingMode: e.target.value }))}
+                            className="accent-indigo-600"
+                          />
+                        </div>
+                        <p className="text-[11px] text-gray-600 mt-1.5 leading-relaxed">{mode.description}</p>
+                      </div>
+
+                      <div className="mt-3 pt-2 border-t border-gray-200/70 flex items-center gap-1.5">
+                        {mode.readyForDailyUse ? (
+                          <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
+                            <CheckCircle2 size={11} /> {mode.statusLabel}
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">
+                            <AlertTriangle size={11} /> {mode.statusLabel}
+                          </span>
+                        )}
+                      </div>
+                    </label>
+                  );
+                })}
+              </div>
+
+              {!selectedTrackingMeta.readyForDailyUse && (
+                <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 text-xs text-amber-900 flex items-start gap-2">
+                  <AlertTriangle size={16} className="text-amber-600 shrink-0 mt-0.5" />
+                  <span>
+                    <b>Preview Mode Notice:</b> {selectedTrackingMeta.label} is not yet ready for daily warehouse operations. Warehouse receipts, deliveries, transfers, and audits currently process stock by quantity only until {selectedTrackingMeta.shortLabel.toLowerCase()} workflows are implemented.
+                  </span>
+                </div>
+              )}
+            </div>
+
+            {/* Product Variants & Attributes Section (Separate Concept from Tracking) */}
+            <div className="md:col-span-2 border-t pt-6 mt-2 space-y-4">
+              <div className="flex flex-wrap justify-between items-start gap-2">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <GitBranch size={18} className="text-indigo-600" />
+                    <h2 className="text-sm font-bold text-gray-900">Product Variants & Attributes</h2>
+                  </div>
+                  <p className="text-xs text-gray-500 mt-1">
+                    Separate from inventory tracking. Link a Size/Colour/Spec variant to a base product so each variant carries its own SKU and independent tracking method.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={addVariantAttribute}
+                  className="text-xs bg-indigo-50 text-indigo-700 font-bold px-3 py-1.5 rounded-lg flex items-center gap-1 hover:bg-indigo-100 transition-colors"
+                >
+                  <Plus size={14} /> Add Variant Attribute
+                </button>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-gray-600 mb-1">
+                  Parent / Base Product (Optional — set this if this SKU is a variant of another product)
+                </label>
+                <select
+                  name="parentProduct"
+                  value={formData.parentProduct}
+                  onChange={handleChange}
+                  className="w-full border border-gray-300 rounded-lg shadow-sm focus:ring-indigo-500 focus:border-indigo-500 p-2.5 text-sm bg-white"
+                >
+                  <option value="">Standalone product / Base item (no parent)</option>
+                  {catalogProducts.map((item) => (
+                    <option key={item._id} value={item._id}>
+                      {item.name} ({item.sku})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {formData.variantAttributes.length > 0 && (
+                <div className="space-y-2.5">
+                  {formData.variantAttributes.map((attr, index) => (
+                    <div key={index} className="flex items-center gap-3 bg-gray-50 p-3 rounded-lg border border-gray-200">
+                      <div className="flex-1">
+                        <label className="block text-[11px] font-medium text-gray-500 mb-1">Attribute (e.g. Size, Colour)</label>
+                        <input
+                          type="text"
+                          placeholder="Size"
+                          value={attr.name}
+                          onChange={(e) => handleVariantAttributeChange(index, 'name', e.target.value)}
+                          className="w-full border border-gray-300 rounded p-2 text-sm bg-white"
+                        />
+                      </div>
+                      <div className="flex-1">
+                        <label className="block text-[11px] font-medium text-gray-500 mb-1">Value (e.g. Medium, Red)</label>
+                        <input
+                          type="text"
+                          placeholder="M"
+                          value={attr.value}
+                          onChange={(e) => handleVariantAttributeChange(index, 'value', e.target.value)}
+                          className="w-full border border-gray-300 rounded p-2 text-sm bg-white"
+                        />
+                      </div>
+                      <div className="pt-5">
+                        <button
+                          type="button"
+                          onClick={() => removeVariantAttribute(index)}
+                          className="text-red-500 hover:text-red-700 p-2 transition-colors"
+                          title="Remove attribute"
+                        >
+                          <Trash2 size={18} />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
             {/* Multi-Currency Pricing Section */}
             <div className="md:col-span-2 border-t pt-6 mt-2">
               <div className="flex justify-between items-center mb-4">

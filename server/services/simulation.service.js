@@ -7,10 +7,19 @@ const { getDailyDemandSeries, generateForecast } = require('./forecasting.servic
  * Simulates daily inventory trajectories across multiple decision paths over a given horizon.
  * Strictly computational and read-only.
  */
-const runInventorySimulation = async ({ productId, warehouseId, horizonDays = 14, customQuantity = null, sourceWarehouseId = null }) => {
-  const product = await Product.findById(productId);
-  const warehouse = await Warehouse.findById(warehouseId);
-  const stock = await Stock.findOne({ product: productId, warehouse: warehouseId });
+const runInventorySimulation = async ({ productId, warehouseId, horizonDays = 14, customQuantity = null, sourceWarehouseId = null, companyId = null }) => {
+  const prodQuery = { _id: productId };
+  const whQuery = { _id: warehouseId };
+  const stockQuery = { product: productId, warehouse: warehouseId };
+  if (companyId) {
+    prodQuery.company = companyId;
+    whQuery.company = companyId;
+    stockQuery.company = companyId;
+  }
+
+  const product = await Product.findOne(prodQuery);
+  const warehouse = await Warehouse.findOne(whQuery);
+  const stock = await Stock.findOne(stockQuery);
 
   if (!product || !warehouse) {
     throw new Error('Product or Warehouse not found');
@@ -21,7 +30,7 @@ const runInventorySimulation = async ({ productId, warehouseId, horizonDays = 14
   const initialAvailable = Math.max(0, initialOnHand - initialReserved);
 
   // Demand forecast
-  const dailySeries = await getDailyDemandSeries(productId, warehouseId, 30);
+  const dailySeries = await getDailyDemandSeries(productId, warehouseId, 30, companyId);
   const forecast = generateForecast(dailySeries, horizonDays);
   const dailyDemand = Math.max(0.1, forecast.forecastDailyDemand);
 
