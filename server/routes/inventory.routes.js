@@ -19,14 +19,16 @@ const {
   getDeliveryReturnable,
   createAndValidateReturn
 } = require('../controllers/inventory.controller');
-
 const { protect, requireCompany, authorize } = require('../middleware/auth.middleware');
+const { validate, validateObjectIds } = require('../middleware/validate.middleware');
+const { inventorySchemas } = require('../validations/schemas');
 
 router.use(protect);
 router.use(requireCompany);
+router.param('id', validateObjectIds('id'));
 
 router.route('/operations')
-  .post(createOperation)
+  .post(validate(inventorySchemas.createOperation), createOperation)
   .get(getOperations);
 
 router.route('/operations/:id')
@@ -63,7 +65,7 @@ router.route('/deliveries/:id/returnable')
   .get(getDeliveryReturnable);
 
 router.route('/returns')
-  .post(createAndValidateReturn);
+  .post(validate(inventorySchemas.createReturn), createAndValidateReturn);
 
 router.route('/aging')
   .get(authorize('COMPANY_ADMIN', 'ADMIN', 'MANAGER'), getStockAging);

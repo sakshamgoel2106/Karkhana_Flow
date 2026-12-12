@@ -4,7 +4,7 @@ const invoiceItemSchema = new mongoose.Schema({
   product: { type: mongoose.Schema.Types.ObjectId, ref: 'Product', required: true },
   name: { type: String, required: true },
   sku: { type: String, default: '' },
-  quantity: { type: Number, required: true, min: [1, 'Quantity must be at least 1'] },
+  quantity: { type: Number, required: true, min: [0.0001, 'Quantity must be positive'] },
   unitPrice: { type: Number, required: true, min: [0, 'Unit price cannot be negative'] },
   taxRate: { type: Number, default: 18 }, // GST slab (0, 5, 12, 18, 28)
   taxAmount: { type: Number, default: 0 },

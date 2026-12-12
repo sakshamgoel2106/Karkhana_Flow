@@ -6,14 +6,16 @@ const {
   cancelReservation,
   fulfillReservation
 } = require('../controllers/reservation.controller');
-
 const { protect, requireCompany } = require('../middleware/auth.middleware');
+const { validate, validateObjectIds } = require('../middleware/validate.middleware');
+const { reservationSchemas } = require('../validations/schemas');
 
 router.use(protect);
 router.use(requireCompany);
+router.param('id', validateObjectIds('id'));
 
 router.route('/')
-  .post(createReservation)
+  .post(validate(reservationSchemas.create), createReservation)
   .get(getReservations);
 
 router.route('/:id/cancel')

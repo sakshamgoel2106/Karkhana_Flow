@@ -5,6 +5,7 @@ const User = require('../models/User');
 const Membership = require('../models/Membership');
 const tenantStorage = require('../utils/tenantStorage');
 const { getJwtSecret } = require('../config/env');
+const { AppError } = require('../utils/appError');
 
 const protect = asyncHandler(async (req, res, next) => {
   let token;
@@ -13,19 +14,39 @@ const protect = asyncHandler(async (req, res, next) => {
     req.headers.authorization &&
     req.headers.authorization.startsWith('Bearer')
   ) {
+    token = req.headers.authorization.split(' ')[1];
+    if (!token || token === 'null' || token === 'undefined') {
+      throw new AppError('Please sign in to continue.', {
+        statusCode: 401,
+        code: 'UNAUTHORIZED',
+      });
+    }
+
+    // Distinguish server JWT configuration failure (500 SERVER_CONFIG_ERROR) from user token failure (401)
+    const jwtSecret = getJwtSecret();
+
     let decoded;
     try {
-      token = req.headers.authorization.split(' ')[1];
-      decoded = jwt.verify(token, getJwtSecret());
+      decoded = jwt.verify(token, jwtSecret);
     } catch (error) {
-      res.status(401);
-      throw new Error('Not authorized, token failed');
+      if (error?.name === 'TokenExpiredError') {
+        throw new AppError('Your session has expired. Please sign in again.', {
+          statusCode: 401,
+          code: 'SESSION_EXPIRED',
+        });
+      }
+      throw new AppError('Invalid authentication session. Please sign in again.', {
+        statusCode: 401,
+        code: 'INVALID_TOKEN',
+      });
     }
 
     req.user = await User.findById(decoded.id).select('-password');
     if (!req.user) {
-      res.status(401);
-      throw new Error('Not authorized, user not found');
+      throw new AppError('Your account session is no longer valid. Please sign in again.', {
+        statusCode: 401,
+        code: 'USER_NOT_FOUND',
+      });
     }
 
     // Resolve company membership (supports legitimate company switching via x-company-id)
@@ -36,8 +57,10 @@ const protect = asyncHandler(async (req, res, next) => {
     if (requestedCompanyId) {
       const isValidCompanyId = mongoose.Types.ObjectId.isValid(requestedCompanyId) && /^[0-9a-fA-F]{24}$/.test(requestedCompanyId);
       if (!isValidCompanyId) {
-        res.status(403);
-        throw new Error('Invalid company identifier');
+        throw new AppError('Invalid company identifier selected.', {
+          statusCode: 403,
+          code: 'INVALID_COMPANY_HEADER',
+        });
       }
 
       membership = await Membership.findOne({
@@ -47,8 +70,10 @@ const protect = asyncHandler(async (req, res, next) => {
       }).populate('companyId');
 
       if (!membership || !membership.companyId) {
-        res.status(403);
-        throw new Error('Not authorized to access the requested company');
+        throw new AppError('Not authorized to access the requested company.', {
+          statusCode: 403,
+          code: 'COMPANY_ACCESS_DENIED',
+        });
       }
     } else {
       membership = await Membership.findOne({
@@ -75,8 +100,10 @@ const protect = asyncHandler(async (req, res, next) => {
   }
 
   if (!token) {
-    res.status(401);
-    throw new Error('Not authorized, no token');
+    throw new AppError('Please sign in to access this resource.', {
+      statusCode: 401,
+      code: 'UNAUTHORIZED',
+    });
   }
 });
 
@@ -135,11 +162,8 @@ const getWarehouseScope = (req) => {
   };
 };
 
-const createForbiddenError = (message) => {
-  const err = new Error(message);
-  err.statusCode = 403;
-  return err;
-};
+const createForbiddenError = (message) =>
+  new AppError(message, { statusCode: 403, code: 'FORBIDDEN_WAREHOUSE' });
 
 /**
  * Throws 403 if the user is warehouse-restricted and does not have access to warehouseId.

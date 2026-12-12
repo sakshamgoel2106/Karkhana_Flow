@@ -1,9 +1,10 @@
 import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { ClipboardCheck, Plus, Eye, Edit, Box, Clock, CheckCircle2, AlertTriangle } from 'lucide-react';
-import api from '../lib/api';
+import api, { parseApiError } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import FeatureGuide from '../components/FeatureGuide';
+import LoadErrorState from '../components/LoadErrorState';
 
 const AuditList = () => {
   const { user } = useAuth();
@@ -18,7 +19,7 @@ const AuditList = () => {
       setAudits(res.data || []);
       setError(null);
     } catch (err) {
-      setError(err.response?.data?.message || 'Failed to fetch audits');
+      setError(parseApiError(err, { fallback: 'Failed to load audits.' }));
     } finally {
       setLoading(false);
     }
@@ -88,9 +89,12 @@ const AuditList = () => {
       </div>
 
       {error && (
-        <div className="bg-rose-50 text-rose-700 p-4 rounded-2xl border border-rose-200 text-xs font-bold">
-          {error}
-        </div>
+        <LoadErrorState
+          title="Could not load audit sessions"
+          message={typeof error === 'string' ? error : error.message}
+          requestId={error.requestId}
+          onRetry={fetchAudits}
+        />
       )}
 
       {loading ? (

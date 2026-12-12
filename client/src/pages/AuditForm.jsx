@@ -14,7 +14,8 @@ import {
   AlertCircle,
   HelpCircle
 } from 'lucide-react';
-import api from '../lib/api';
+import toast from 'react-hot-toast';
+import api, { parseApiError, isFractionalUnit } from '../lib/api';
 
 const AuditForm = () => {
   const { id } = useParams();
@@ -135,10 +136,10 @@ const AuditForm = () => {
         countedQuantity: counts[itemId] === '' ? null : Number(counts[itemId])
       }));
       await api.put(`/audits/${id}/count`, { items: itemsPayload });
-      alert('Audit progress saved successfully in draft status.');
+      toast.success('Audit progress saved in draft status.');
       setError(null);
     } catch (err) {
-      setError(err.response?.data?.message || 'Failed to save counts');
+      setError(parseApiError(err, { fallback: 'Failed to save audit counts.' }).message);
     } finally {
       setSaving(false);
     }
@@ -405,7 +406,7 @@ const AuditForm = () => {
                         <input
                           type="number"
                           min="0"
-                          step="1"
+                          step={isFractionalUnit(item.product?.unitOfMeasure) ? '0.001' : '1'}
                           className="w-28 text-right font-mono font-extrabold text-sm bg-slate-50 border border-slate-200 rounded-xl px-3 py-1.5 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-200 transition-all"
                           value={counts[item._id] ?? ''}
                           onChange={(e) => setCounts({ ...counts, [item._id]: e.target.value })}

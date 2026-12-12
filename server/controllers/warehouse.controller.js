@@ -1,6 +1,7 @@
 const asyncHandler = require('express-async-handler');
 const Warehouse = require('../models/Warehouse');
 const Stock = require('../models/Stock');
+const { AppError } = require('../utils/appError');
 
 // @desc    Get all warehouses (scoped to assigned warehouses for restricted members)
 // @route   GET /api/v1/warehouses
@@ -27,8 +28,11 @@ const createWarehouse = asyncHandler(async (req, res) => {
   if (req.company) codeQuery.company = req.company._id;
   const warehouseExists = await Warehouse.findOne(codeQuery);
   if (warehouseExists) {
-    res.status(400);
-    throw new Error('Warehouse with this code already exists in this company');
+    throw new AppError('This warehouse code is already used in your company. Enter a different code.', {
+      statusCode: 400,
+      code: 'DUPLICATE_CODE',
+      fieldErrors: { code: 'This warehouse code is already used in your company. Enter a different code.' },
+    });
   }
 
   const warehouse = await Warehouse.create({
@@ -86,8 +90,11 @@ const updateWarehouse = asyncHandler(async (req, res) => {
       if (req.company) codeQuery.company = req.company._id;
       const warehouseExists = await Warehouse.findOne(codeQuery);
       if (warehouseExists) {
-        res.status(400);
-        throw new Error('Warehouse with this code already exists');
+        throw new AppError('This warehouse code is already used in your company. Enter a different code.', {
+          statusCode: 400,
+          code: 'DUPLICATE_CODE',
+          fieldErrors: { code: 'This warehouse code is already used in your company. Enter a different code.' },
+        });
       }
     }
 
@@ -162,21 +169,45 @@ const createWarehousesBulk = asyncHandler(async (req, res) => {
     const code = w.code ? String(w.code).trim().toUpperCase() : '';
 
     if (!name) {
-      errors.push({ row: rowNum, code, error: 'Warehouse name is required' });
+      errors.push({
+        row: rowNum,
+        column: 'name',
+        code,
+        error: 'Warehouse name is required',
+        correction: 'Enter a facility name in the "name" column.',
+      });
       continue;
     }
     if (!code) {
-      errors.push({ row: rowNum, code, error: 'Warehouse facility code is required' });
+      errors.push({
+        row: rowNum,
+        column: 'code',
+        code,
+        error: 'Warehouse facility code is required',
+        correction: 'Provide a unique facility code in the "code" column.',
+      });
       continue;
     }
 
     const codeLower = code.toLowerCase();
     if (existingCodeSet.has(codeLower)) {
-      errors.push({ row: rowNum, code, error: `Warehouse code "${code}" already exists in company` });
+      errors.push({
+        row: rowNum,
+        column: 'code',
+        code,
+        error: `Warehouse code "${code}" already exists in company`,
+        correction: `Change "${code}" to an unused warehouse code.`,
+      });
       continue;
     }
     if (seenBatchCodes.has(codeLower)) {
-      errors.push({ row: rowNum, code, error: `Duplicate warehouse code "${code}" found in batch` });
+      errors.push({
+        row: rowNum,
+        column: 'code',
+        code,
+        error: `Duplicate warehouse code "${code}" found in batch`,
+        correction: 'Ensure each row has a unique value in the "code" column.',
+      });
       continue;
     }
     seenBatchCodes.add(codeLower);
@@ -198,9 +229,15 @@ const createWarehousesBulk = asyncHandler(async (req, res) => {
       });
 
       existingCodeSet.add(codeLower);
-      created.push(newWarehouse);
+      created.push({ ...newWarehouse.toObject(), row: rowNum });
     } catch (err) {
-      errors.push({ row: rowNum, code, error: err.message });
+      errors.push({
+        row: rowNum,
+        column: 'row',
+        code,
+        error: 'Could not save this warehouse row.',
+        correction: 'Verify transitLeadTimeDays and transferCostPerUnit are non-negative numbers.',
+      });
     }
   }
 
@@ -209,6 +246,7 @@ const createWarehousesBulk = asyncHandler(async (req, res) => {
     total: warehouses.length,
     successCount: created.length,
     failedCount: errors.length,
+    savedRows: created.map((c) => ({ row: c.row, _id: c._id, name: c.name, code: c.code })),
     created,
     errors
   });

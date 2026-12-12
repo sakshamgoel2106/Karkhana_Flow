@@ -1,9 +1,10 @@
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { Eye, EyeOff, BarChart3, Boxes, Warehouse } from "lucide-react";
 import { motion } from "motion/react";
 import { GoogleLogin } from '@react-oauth/google';
+import { parseApiError, focusFirstError } from '../../lib/api';
 
 const ROLES = [
   { value: 'WORKER', label: 'Worker', desc: 'Floor operations, receipts, deliveries & physical counts' },
@@ -19,7 +20,9 @@ export default function Register() {
   const [agreed, setAgreed] = useState(false);
 
   const [error, setError] = useState(null);
+  const [fieldErrors, setFieldErrors] = useState({});
   const [loading, setLoading] = useState(false);
+  const formContainerRef = useRef(null);
 
   const { register, googleLogin } = useAuth();
   const navigate = useNavigate();
@@ -28,12 +31,12 @@ export default function Register() {
     try {
       setLoading(true);
       setError(null);
+      setFieldErrors({});
       await googleLogin(credentialResponse.credential);
       navigate('/');
     } catch (err) {
-      const msg = err?.response?.data?.message || 'Google registration failed';
-      setError(msg);
-      toast.error(msg);
+      const parsed = parseApiError(err, { context: 'auth' });
+      setError(parsed.message);
     } finally {
       setLoading(false);
     }
@@ -41,16 +44,29 @@ export default function Register() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!agreed) { setError('Please agree to the Terms of Service to continue.'); return; }
+    const clientErrors = {};
+    if (!name.trim() || name.trim().length < 2) clientErrors.name = 'Full name must be at least 2 characters.';
+    if (!email.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) clientErrors.email = 'Enter a valid email address.';
+    if (!password || password.length < 6) clientErrors.password = 'Password must be at least 6 characters.';
+    if (!agreed) clientErrors.agreed = 'Please agree to the Terms of Service to continue.';
+
+    if (Object.keys(clientErrors).length > 0) {
+      setFieldErrors(clientErrors);
+      setError(Object.values(clientErrors)[0]);
+      focusFirstError(clientErrors, formContainerRef);
+      return;
+    }
     try {
       setLoading(true);
       setError(null);
-      await register(name, email, password, role);
+      setFieldErrors({});
+      await register(name.trim(), email.trim(), password, role);
       navigate('/');
     } catch (err) {
-      const msg = err?.response?.data?.message || 'Registration failed';
-      setError(msg);
-      toast.error(msg);
+      const parsed = parseApiError(err, { context: 'auth' });
+      setFieldErrors(parsed.fieldErrors || {});
+      setError(parsed.message);
+      focusFirstError(parsed.fieldErrors, formContainerRef);
     } finally {
       setLoading(false);
     }
@@ -60,7 +76,7 @@ export default function Register() {
     <div className="min-h-screen flex bg-gray-50">
       {/* ── Left panel: form ── */}
       <div className="flex flex-1 flex-col px-6 py-8 lg:px-16 xl:px-24 bg-white shadow-xl z-10 overflow-y-auto">
-        <div className="mx-auto w-full max-w-sm my-auto py-6">
+        <div ref={formContainerRef} className="mx-auto w-full max-w-sm my-auto py-6">
           {/* Logo */}
           <div className="mb-6">
             <Link to="/" aria-label="KarkhanaFlow Home" className="inline-flex items-center">
@@ -113,10 +129,10 @@ export default function Register() {
           </div>
 
           {/* Form */}
-          <form onSubmit={handleSubmit} className="space-y-4">
-            <InputField label="Full Name" type="text" value={name} onChange={setName} placeholder="Jane Doe" required />
-            <InputField label="Email Address" type="email" value={email} onChange={setEmail} placeholder="jane@company.com" required />
-            <InputField label="Password" type="password" value={password} onChange={setPassword} placeholder="Min. 6 characters" required />
+          <form noValidate onSubmit={handleSubmit} className="space-y-4">
+            <InputField label="Full Name" name="name" type="text" value={name} onChange={(v) => { setName(v); setFieldErrors((p) => ({ ...p, name: undefined })); }} placeholder="Jane Doe" error={fieldErrors.name} required />
+            <InputField label="Email Address" name="email" type="email" value={email} onChange={(v) => { setEmail(v); setFieldErrors((p) => ({ ...p, email: undefined })); }} placeholder="jane@company.com" error={fieldErrors.email} required />
+            <InputField label="Password" name="password" type="password" value={password} onChange={(v) => { setPassword(v); setFieldErrors((p) => ({ ...p, password: undefined })); }} placeholder="Min. 6 characters" error={fieldErrors.password} required />
 
             {/* Compact Role selector */}
             <div>
@@ -148,9 +164,10 @@ export default function Register() {
             <label className="flex items-start gap-3 cursor-pointer pt-1">
               <div className="relative mt-0.5 shrink-0">
                 <input
+                  name="agreed"
                   type="checkbox"
                   checked={agreed}
-                  onChange={(e) => setAgreed(e.target.checked)}
+                  onChange={(e) => { setAgreed(e.target.checked); setFieldErrors((p) => ({ ...p, agreed: undefined })); }}
                   className="peer h-4 w-4 cursor-pointer appearance-none rounded border border-gray-300 bg-white checked:border-indigo-600 checked:bg-indigo-600 transition-colors"
                 />
                 <svg
@@ -274,7 +291,7 @@ export default function Register() {
   );
 }
 
-function InputField({ label, placeholder, type = "text", value, onChange, required }) {
+function InputField({ label, name, placeholder, type = "text", value, onChange, error, required }) {
   const [showPassword, setShowPassword] = useState(false);
 
   return (
@@ -282,12 +299,16 @@ function InputField({ label, placeholder, type = "text", value, onChange, requir
       <label className="block text-sm font-medium text-gray-700 mb-1.5">{label}</label>
       <div className="relative">
         <input
+          name={name}
           type={type === "password" ? (showPassword ? "text" : "password") : type}
           value={value}
           onChange={(e) => onChange(e.target.value)}
           placeholder={placeholder}
           required={required}
-          className="block w-full rounded-lg border border-gray-300 bg-white px-3.5 py-2.5 text-sm text-gray-900 placeholder:text-gray-400 shadow-sm transition focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+          aria-invalid={Boolean(error)}
+          className={`block w-full rounded-lg border bg-white px-3.5 py-2.5 text-sm text-gray-900 placeholder:text-gray-400 shadow-sm transition focus:outline-none focus:ring-1 ${
+            error ? 'border-red-400 focus:border-red-500 focus:ring-red-500' : 'border-gray-300 focus:border-indigo-500 focus:ring-indigo-500'
+          }`}
         />
         {type === "password" && (
           <button
@@ -300,6 +321,7 @@ function InputField({ label, placeholder, type = "text", value, onChange, requir
           </button>
         )}
       </div>
+      {error && <p className="mt-1 text-xs font-medium text-red-600">{error}</p>}
     </div>
   );
 }

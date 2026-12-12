@@ -4,10 +4,11 @@ import {
   Plus, Search, Edit, Trash2, Box, FileSpreadsheet, 
   Tag, Clock, ShieldCheck, Filter, X, ChevronRight, GitBranch 
 } from 'lucide-react';
-import api from '../lib/api';
+import api, { parseApiError } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import FeatureGuide from '../components/FeatureGuide';
 import BulkImportModal from '../components/BulkImportModal';
+import LoadErrorState from '../components/LoadErrorState';
 import toast from 'react-hot-toast';
 import { getTrackingModeMeta } from '../config/industryPresets';
 
@@ -38,7 +39,7 @@ const Products = () => {
       setProducts(res.data || []);
       setError(null);
     } catch (err) {
-      setError(err.response?.data?.message || 'Failed to fetch catalog products');
+      setError(parseApiError(err, { fallback: 'Failed to load catalog products.' }));
     } finally {
       setLoading(false);
     }
@@ -204,9 +205,12 @@ const Products = () => {
       </div>
 
       {error && (
-        <div className="bg-rose-50 text-rose-700 p-4 rounded-2xl border border-rose-200 text-xs font-bold">
-          {error}
-        </div>
+        <LoadErrorState
+          title="Could not load product catalog"
+          message={typeof error === 'string' ? error : error.message}
+          requestId={error.requestId}
+          onRetry={fetchProducts}
+        />
       )}
 
       {/* Catalog Table */}

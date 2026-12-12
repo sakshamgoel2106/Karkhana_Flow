@@ -6,6 +6,7 @@ const StockLayer = require('../models/StockLayer');
 const StockLedger = require('../models/StockLedger');
 const Operation = require('../models/Operation');
 const Reservation = require('../models/Reservation');
+const { AppError } = require('../utils/appError');
 const {
   isValidTrackingMode,
   getEffectiveTrackingMode,
@@ -235,8 +236,11 @@ const createProduct = asyncHandler(async (req, res) => {
 
   const productExists = await Product.findOne(skuQuery);
   if (productExists) {
-    res.status(400);
-    throw new Error('Product with this SKU already exists');
+    throw new AppError('This SKU is already used in your company. Enter a different SKU.', {
+      statusCode: 400,
+      code: 'DUPLICATE_SKU',
+      fieldErrors: { sku: 'This SKU is already used in your company. Enter a different SKU.' },
+    });
   }
 
   const cleanBarcode = barcode !== undefined && barcode !== null ? String(barcode).trim() : '';
@@ -245,8 +249,11 @@ const createProduct = asyncHandler(async (req, res) => {
     if (req.company) barcodeQuery.company = req.company._id;
     const dupBarcode = await Product.findOne(barcodeQuery);
     if (dupBarcode) {
-      res.status(400);
-      throw new Error(`Product with barcode '${cleanBarcode}' already exists in active company`);
+      throw new AppError(`Barcode '${cleanBarcode}' is already assigned to another product in your company.`, {
+        statusCode: 400,
+        code: 'DUPLICATE_BARCODE',
+        fieldErrors: { barcode: `Barcode '${cleanBarcode}' is already used in your company.` },
+      });
     }
   }
 
@@ -337,8 +344,11 @@ const updateProduct = asyncHandler(async (req, res) => {
       if (req.company) skuQuery.company = req.company._id;
       const productExists = await Product.findOne(skuQuery);
       if (productExists) {
-        res.status(400);
-        throw new Error('Product with this SKU already exists');
+        throw new AppError('This SKU is already used in your company. Enter a different SKU.', {
+          statusCode: 400,
+          code: 'DUPLICATE_SKU',
+          fieldErrors: { sku: 'This SKU is already used in your company. Enter a different SKU.' },
+        });
       }
     }
 
@@ -352,8 +362,11 @@ const updateProduct = asyncHandler(async (req, res) => {
         if (req.company) barcodeQuery.company = req.company._id;
         const dupBarcode = await Product.findOne(barcodeQuery);
         if (dupBarcode) {
-          res.status(400);
-          throw new Error(`Product with barcode '${cleanBarcode}' already exists in active company`);
+          throw new AppError(`Barcode '${cleanBarcode}' is already assigned to another product in your company.`, {
+            statusCode: 400,
+            code: 'DUPLICATE_BARCODE',
+            fieldErrors: { barcode: `Barcode '${cleanBarcode}' is already used in your company.` },
+          });
         }
       }
       product.barcode = cleanBarcode;
@@ -482,32 +495,68 @@ const createProductsBulk = asyncHandler(async (req, res) => {
     const barcode = p.barcode !== undefined && p.barcode !== null ? String(p.barcode).trim() : '';
 
     if (!name) {
-      errors.push({ row: rowNum, sku, error: 'Product name is required' });
+      errors.push({
+        row: rowNum,
+        column: 'name',
+        sku,
+        error: 'Product name is required',
+        correction: 'Enter a non-empty product name in the "name" column.',
+      });
       continue;
     }
     if (!sku) {
-      errors.push({ row: rowNum, sku, error: 'Product SKU is required' });
+      errors.push({
+        row: rowNum,
+        column: 'sku',
+        sku,
+        error: 'Product SKU is required',
+        correction: 'Provide a unique SKU code in the "sku" column.',
+      });
       continue;
     }
 
     const skuLower = sku.toLowerCase();
     if (existingSkuToId.has(skuLower)) {
-      errors.push({ row: rowNum, sku, error: `SKU "${sku}" already exists in company catalog` });
+      errors.push({
+        row: rowNum,
+        column: 'sku',
+        sku,
+        error: `SKU "${sku}" is already used in your company`,
+        correction: `Change "${sku}" in the "sku" column to an unused SKU.`,
+      });
       continue;
     }
     if (seenBatchSkus.has(skuLower)) {
-      errors.push({ row: rowNum, sku, error: `Duplicate SKU "${sku}" found multiple times in this batch` });
+      errors.push({
+        row: rowNum,
+        column: 'sku',
+        sku,
+        error: `Duplicate SKU "${sku}" found multiple times in this upload`,
+        correction: `Ensure each row has a distinct value in the "sku" column.`,
+      });
       continue;
     }
 
     const barcodeLower = barcode.toLowerCase();
     if (barcodeLower) {
       if (existingBarcodeSet.has(barcodeLower)) {
-        errors.push({ row: rowNum, sku, error: `Barcode "${barcode}" already exists in company catalog` });
+        errors.push({
+          row: rowNum,
+          column: 'barcode',
+          sku,
+          error: `Barcode "${barcode}" already exists in company catalog`,
+          correction: `Assign a different barcode or leave the "barcode" column empty.`,
+        });
         continue;
       }
       if (seenBatchBarcodes.has(barcodeLower)) {
-        errors.push({ row: rowNum, sku, error: `Duplicate barcode "${barcode}" found multiple times in this batch` });
+        errors.push({
+          row: rowNum,
+          column: 'barcode',
+          sku,
+          error: `Duplicate barcode "${barcode}" found multiple times in this upload`,
+          correction: `Use a unique value per product in the "barcode" column.`,
+        });
         continue;
       }
       seenBatchBarcodes.add(barcodeLower);
@@ -515,7 +564,13 @@ const createProductsBulk = asyncHandler(async (req, res) => {
 
     const bulkTrackingMode = p.trackingMode ? String(p.trackingMode).trim().toUpperCase() : 'QUANTITY';
     if (!isValidTrackingMode(bulkTrackingMode)) {
-      errors.push({ row: rowNum, sku, error: `Invalid trackingMode "${p.trackingMode}"` });
+      errors.push({
+        row: rowNum,
+        column: 'trackingMode',
+        sku,
+        error: `Invalid trackingMode "${p.trackingMode}"`,
+        correction: 'Set "trackingMode" to QUANTITY, LOT_BATCH, or SERIAL.',
+      });
       continue;
     }
 
@@ -541,7 +596,13 @@ const createProductsBulk = asyncHandler(async (req, res) => {
         }
       }
     } catch (attrErr) {
-      errors.push({ row: rowNum, sku, error: attrErr.message });
+      errors.push({
+        row: rowNum,
+        column: 'variantAttributes',
+        sku,
+        error: attrErr.message,
+        correction: 'Use "Name: Value; Name2: Value2" (e.g., "Size: M; Colour: Blue").',
+      });
       continue;
     }
 
@@ -573,14 +634,26 @@ const createProductsBulk = asyncHandler(async (req, res) => {
         try {
           resolvedParent = await resolveParentProduct(entry.rawParentId, companyId);
         } catch (err) {
-          errors.push({ row: entry.rowNum, sku: entry.sku, error: err.message });
+          errors.push({
+            row: entry.rowNum,
+            column: 'parentProduct',
+            sku: entry.sku,
+            error: err.message,
+            correction: 'Verify parentProduct references an existing product in this company.',
+          });
           progress = true;
           continue;
         }
       } else if (entry.parentSku) {
         const parentKey = entry.parentSku.toLowerCase();
         if (parentKey === entry.skuLower) {
-          errors.push({ row: entry.rowNum, sku: entry.sku, error: 'A product cannot reference itself as parentSku' });
+          errors.push({
+            row: entry.rowNum,
+            column: 'parentSku',
+            sku: entry.sku,
+            error: 'A product cannot reference itself as parentSku',
+            correction: 'Leave parentSku empty for parent products or point to a different parent SKU.',
+          });
           progress = true;
           continue;
         }
@@ -625,10 +698,16 @@ const createProductsBulk = asyncHandler(async (req, res) => {
 
         existingSkuToId.set(entry.skuLower, newProduct._id);
         if (entry.barcodeLower) existingBarcodeSet.add(entry.barcodeLower);
-        created.push(newProduct);
+        created.push({ ...newProduct.toObject(), row: entry.rowNum });
         progress = true;
       } catch (err) {
-        errors.push({ row: entry.rowNum, sku: entry.sku, error: err.message });
+        errors.push({
+          row: entry.rowNum,
+          column: 'row',
+          sku: entry.sku,
+          error: 'Could not save this product row.',
+          correction: 'Verify price, costPrice, and leadTimeDays are valid non-negative numbers.',
+        });
         progress = true;
       }
     }
@@ -639,8 +718,10 @@ const createProductsBulk = asyncHandler(async (req, res) => {
   for (const unresolved of remaining) {
     errors.push({
       row: unresolved.rowNum,
+      column: 'parentSku',
       sku: unresolved.sku,
       error: `Referenced parentSku "${unresolved.parentSku}" was not found in existing catalog or import batch`,
+      correction: `Include a row for "${unresolved.parentSku}" or correct the spelling in "parentSku".`,
     });
   }
 
@@ -649,6 +730,7 @@ const createProductsBulk = asyncHandler(async (req, res) => {
     total: products.length,
     successCount: created.length,
     failedCount: errors.length,
+    savedRows: created.map((c) => ({ row: c.row, _id: c._id, name: c.name, sku: c.sku })),
     created,
     errors
   });

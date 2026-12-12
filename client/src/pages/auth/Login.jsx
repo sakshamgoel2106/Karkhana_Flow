@@ -1,10 +1,11 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { Eye, EyeOff, BarChart3, Boxes, Warehouse, Key, Lock, ArrowRight } from "lucide-react";
 import { motion } from "motion/react";
 import { GoogleLogin } from '@react-oauth/google';
 import toast from 'react-hot-toast';
+import { parseApiError, focusFirstError } from '../../lib/api';
 
 const FEATURES = [
   { icon: Boxes, title: "Real-time Stock Tracking", desc: "Monitor inventory levels across every warehouse location instantly." },
@@ -18,7 +19,9 @@ export default function Login() {
   const [password, setPassword] = useState('');
   const [inviteToken, setInviteToken] = useState('');
   const [error, setError] = useState(null);
+  const [fieldErrors, setFieldErrors] = useState({});
   const [loading, setLoading] = useState(false);
+  const formContainerRef = useRef(null);
   const { login, inviteLogin, googleLogin } = useAuth();
   const navigate = useNavigate();
 
@@ -39,12 +42,12 @@ export default function Login() {
     try {
       setLoading(true);
       setError(null);
+      setFieldErrors({});
       await googleLogin(credentialResponse.credential);
       navigate('/');
     } catch (err) {
-      const msg = err?.response?.data?.message || 'Google authentication failed';
-      setError(msg);
-      toast.error(msg);
+      const parsed = parseApiError(err, { context: 'auth' });
+      setError(parsed.message);
     } finally {
       setLoading(false);
     }
@@ -52,15 +55,30 @@ export default function Login() {
 
   const handlePasswordSubmit = async (e) => {
     e.preventDefault();
+    const clientErrors = {};
+    if (!email.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      clientErrors.email = 'Enter a valid email address.';
+    }
+    if (!password) {
+      clientErrors.password = 'Password is required.';
+    }
+    if (Object.keys(clientErrors).length > 0) {
+      setFieldErrors(clientErrors);
+      setError(Object.values(clientErrors)[0]);
+      focusFirstError(clientErrors, formContainerRef);
+      return;
+    }
     try {
       setLoading(true);
       setError(null);
-      await login(email, password);
+      setFieldErrors({});
+      await login(email.trim(), password);
       navigate('/');
     } catch (err) {
-      const msg = err?.response?.data?.message || 'Invalid email or password';
-      setError(msg);
-      toast.error(msg);
+      const parsed = parseApiError(err, { context: 'auth' });
+      setFieldErrors(parsed.fieldErrors || {});
+      setError(parsed.message);
+      focusFirstError(parsed.fieldErrors, formContainerRef);
     } finally {
       setLoading(false);
     }
@@ -68,20 +86,31 @@ export default function Login() {
 
   const handleInviteSubmit = async (e) => {
     e.preventDefault();
-    if (!email.trim() || !inviteToken.trim()) {
-      toast.error('Email and single-use invitation code are required');
+    const clientErrors = {};
+    if (!email.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      clientErrors.email = 'Enter a valid invited email address.';
+    }
+    if (!inviteToken.trim() || inviteToken.trim().length < 4) {
+      clientErrors.token = 'Enter your single-use invitation code.';
+    }
+    if (Object.keys(clientErrors).length > 0) {
+      setFieldErrors(clientErrors);
+      setError(Object.values(clientErrors)[0]);
+      focusFirstError(clientErrors, formContainerRef);
       return;
     }
     try {
       setLoading(true);
       setError(null);
+      setFieldErrors({});
       await inviteLogin(email.trim(), inviteToken.trim());
       toast.success('Successfully authenticated! Welcome to your workspace.');
       navigate('/');
     } catch (err) {
-      const msg = err?.response?.data?.message || 'Invalid or expired invitation code';
-      setError(msg);
-      toast.error(msg);
+      const parsed = parseApiError(err, { context: 'auth' });
+      setFieldErrors(parsed.fieldErrors || {});
+      setError(parsed.message);
+      focusFirstError(parsed.fieldErrors, formContainerRef);
     } finally {
       setLoading(false);
     }
@@ -91,7 +120,7 @@ export default function Login() {
     <div className="min-h-screen flex bg-gray-50">
       {/* ── Left panel: form ── */}
       <div className="flex flex-1 flex-col justify-center px-6 py-12 lg:px-16 xl:px-24 bg-white shadow-xl z-10">
-        <div className="mx-auto w-full max-w-sm">
+        <div ref={formContainerRef} className="mx-auto w-full max-w-sm">
           {/* Logo */}
           <div className="mb-8">
             <Link to="/" aria-label="KarkhanaFlow Home" className="inline-flex items-center">
@@ -175,9 +204,27 @@ export default function Login() {
               </div>
 
               {/* Form */}
-              <form onSubmit={handlePasswordSubmit} className="space-y-4">
-                <InputField label="Email address" type="email" value={email} onChange={setEmail} placeholder="you@company.com" required />
-                <InputField label="Password" type="password" value={password} onChange={setPassword} placeholder="Your password" required />
+              <form noValidate onSubmit={handlePasswordSubmit} className="space-y-4">
+                <InputField
+                  label="Email address"
+                  name="email"
+                  type="email"
+                  value={email}
+                  onChange={(v) => { setEmail(v); setFieldErrors((p) => ({ ...p, email: undefined })); }}
+                  placeholder="you@company.com"
+                  error={fieldErrors.email}
+                  required
+                />
+                <InputField
+                  label="Password"
+                  name="password"
+                  type="password"
+                  value={password}
+                  onChange={(v) => { setPassword(v); setFieldErrors((p) => ({ ...p, password: undefined })); }}
+                  placeholder="Your password"
+                  error={fieldErrors.password}
+                  required
+                />
 
                 <div className="flex justify-end">
                   <Link to="/forgot-password" className="text-xs text-indigo-600 hover:text-indigo-500 font-medium">
@@ -204,13 +251,15 @@ export default function Login() {
             </>
           ) : (
             /* --- METHOD 2: SINGLE-USE INVITATION CODE (NO PASSWORD REQUIRED) --- */
-            <form onSubmit={handleInviteSubmit} className="space-y-4">
+            <form noValidate onSubmit={handleInviteSubmit} className="space-y-4">
               <InputField 
                 label="Invited Email Address" 
+                name="email"
                 type="email" 
                 value={email} 
-                onChange={setEmail} 
+                onChange={(v) => { setEmail(v); setFieldErrors((p) => ({ ...p, email: undefined })); }} 
                 placeholder="colleague@example.com" 
+                error={fieldErrors.email}
                 required 
               />
 
@@ -220,14 +269,20 @@ export default function Login() {
                 </label>
                 <div className="relative">
                   <input
+                    name="token"
                     type="text"
                     value={inviteToken}
-                    onChange={(e) => setInviteToken(e.target.value)}
+                    onChange={(e) => { setInviteToken(e.target.value); setFieldErrors((p) => ({ ...p, token: undefined })); }}
                     placeholder="Paste 64-character code from admin"
                     required
-                    className="block w-full font-mono rounded-lg border border-gray-300 bg-white px-3.5 py-2.5 text-xs text-gray-900 placeholder:text-gray-400 shadow-sm transition focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                    className={`block w-full font-mono rounded-lg border bg-white px-3.5 py-2.5 text-xs text-gray-900 placeholder:text-gray-400 shadow-sm transition focus:outline-none focus:ring-1 ${
+                      fieldErrors.token ? 'border-red-400 focus:border-red-500 focus:ring-red-500' : 'border-gray-300 focus:border-indigo-500 focus:ring-indigo-500'
+                    }`}
                   />
                 </div>
+                {fieldErrors.token && (
+                  <p className="text-xs font-medium text-red-600 mt-1">{fieldErrors.token}</p>
+                )}
                 <p className="text-[11px] text-gray-400 mt-1">
                   Issued by your Company Admin in Team & Access Management.
                 </p>
@@ -348,7 +403,7 @@ export default function Login() {
   );
 }
 
-function InputField({ label, placeholder, type = "text", value, onChange, required }) {
+function InputField({ label, name, placeholder, type = "text", value, onChange, error, required }) {
   const [showPassword, setShowPassword] = useState(false);
 
   return (
@@ -356,12 +411,16 @@ function InputField({ label, placeholder, type = "text", value, onChange, requir
       <label className="block text-sm font-medium text-gray-700 mb-1.5">{label}</label>
       <div className="relative">
         <input
+          name={name}
           type={type === "password" ? (showPassword ? "text" : "password") : type}
           value={value}
           onChange={(e) => onChange(e.target.value)}
           placeholder={placeholder}
           required={required}
-          className="block w-full rounded-lg border border-gray-300 bg-white px-3.5 py-2.5 text-sm text-gray-900 placeholder:text-gray-400 shadow-sm transition focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+          aria-invalid={Boolean(error)}
+          className={`block w-full rounded-lg border bg-white px-3.5 py-2.5 text-sm text-gray-900 placeholder:text-gray-400 shadow-sm transition focus:outline-none focus:ring-1 ${
+            error ? 'border-red-400 focus:border-red-500 focus:ring-red-500' : 'border-gray-300 focus:border-indigo-500 focus:ring-indigo-500'
+          }`}
         />
         {type === "password" && (
           <button
@@ -374,6 +433,7 @@ function InputField({ label, placeholder, type = "text", value, onChange, requir
           </button>
         )}
       </div>
+      {error && <p className="mt-1 text-xs font-medium text-red-600">{error}</p>}
     </div>
   );
 }

@@ -1,8 +1,9 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Plus, Trash2, Building2, Truck, Receipt, AlertTriangle, CheckCircle2, Hash, Layers, Calendar, Barcode } from 'lucide-react';
+import { Plus, Trash2, Building2, Truck, Receipt, AlertTriangle, CheckCircle2, Hash, Layers, Calendar, Barcode, RefreshCw } from 'lucide-react';
 import toast from 'react-hot-toast';
-import api from '../lib/api';
+import api, { parseApiError, focusFirstError, isFractionalUnit } from '../lib/api';
+import LoadErrorState from './LoadErrorState';
 
 const OperationForm = ({ type, title, backLink }) => {
   const navigate = useNavigate();
@@ -38,24 +39,32 @@ const OperationForm = ({ type, title, backLink }) => {
   const [barcodeScan, setBarcodeScan] = useState('');
   const [loading, setLoading] = useState(false);
   const [fetching, setFetching] = useState(true);
+  const [loadError, setLoadError] = useState(null);
   const [error, setError] = useState(null);
+  const [fieldErrors, setFieldErrors] = useState({});
+  const [pendingSubmission, setPendingSubmission] = useState(null);
+  const [checkingStatus, setCheckingStatus] = useState(false);
+  const formRef = useRef(null);
+
+  const loadDependencies = async () => {
+    try {
+      setFetching(true);
+      setLoadError(null);
+      const [whRes, prodRes] = await Promise.all([
+        api.get('/warehouses'),
+        api.get('/products')
+      ]);
+      setWarehouses(whRes.data);
+      setProducts(prodRes.data);
+    } catch (err) {
+      setLoadError(parseApiError(err, { fallback: 'Failed to load warehouses and product catalog.' }));
+    } finally {
+      setFetching(false);
+    }
+  };
 
   useEffect(() => {
-    const fetchData = async () => {
-      try {
-        const [whRes, prodRes] = await Promise.all([
-          api.get('/warehouses'),
-          api.get('/products')
-        ]);
-        setWarehouses(whRes.data);
-        setProducts(prodRes.data);
-      } catch (err) {
-        setError('Failed to load form dependencies');
-      } finally {
-        setFetching(false);
-      }
-    };
-    fetchData();
+    loadDependencies();
   }, []);
 
   // Fetch stock levels and available serials when warehouse changes
@@ -322,12 +331,64 @@ const OperationForm = ({ type, title, backLink }) => {
     setFormData({ ...formData, items: newItems });
   };
 
+  const checkPendingSubmissionStatus = async () => {
+    if (!pendingSubmission) return;
+    setCheckingStatus(true);
+    try {
+      if (pendingSubmission.operationId) {
+        const res = await api.get(`/inventory/operations/${pendingSubmission.operationId}`);
+        const op = res.data;
+        toast.success(`Found operation #${op._id.slice(-6).toUpperCase()} (${op.status}). Redirecting...`);
+        navigate(backLink);
+        return;
+      }
+      const listRes = await api.get('/inventory/operations');
+      const ops = listRes.data || [];
+      const found = pendingSubmission.idempotencyKey
+        ? ops.find((o) => o.idempotencyKey === pendingSubmission.idempotencyKey)
+        : null;
+      if (found) {
+        toast.success(`Found submitted operation #${found._id.slice(-6).toUpperCase()} (${found.status}). Redirecting...`);
+        navigate(backLink);
+        return;
+      }
+      setError('No matching operation was recorded on the server yet. You can safely review and submit again.');
+      setPendingSubmission(null);
+    } catch (err) {
+      const parsed = parseApiError(err, { fallback: 'Still unable to verify operation status.' });
+      setError(parsed.message);
+    } finally {
+      setCheckingStatus(false);
+    }
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (formData.items.length === 0) {
-      setError('Please add at least one product line.');
+    if (pendingSubmission?.operationId) {
+      setError('An earlier submission timed out after creating a draft. Check its status before submitting again.');
       return;
     }
+
+    const clientErrors = {};
+    if ((type === 'DELIVERY' || type === 'TRANSFER') && !formData.sourceWarehouse) {
+      clientErrors.sourceWarehouse = 'Select a source warehouse.';
+    }
+    if ((type === 'RECEIPT' || type === 'TRANSFER' || type === 'ADJUSTMENT') && !formData.destinationWarehouse) {
+      clientErrors.destinationWarehouse = 'Select a destination warehouse.';
+    }
+    if (type === 'TRANSFER' && formData.sourceWarehouse && formData.destinationWarehouse && formData.sourceWarehouse === formData.destinationWarehouse) {
+      clientErrors.destinationWarehouse = 'Source and destination warehouses must be different.';
+    }
+    if (formData.items.length === 0) {
+      clientErrors.items = 'Add at least one product line.';
+    }
+    if (Object.keys(clientErrors).length > 0) {
+      setFieldErrors(clientErrors);
+      setError(Object.values(clientErrors)[0]);
+      focusFirstError(clientErrors, formRef);
+      return;
+    }
+    setFieldErrors({});
     
     const seenSerials = new Set();
     for (const item of formData.items) {
@@ -401,8 +462,11 @@ const OperationForm = ({ type, title, backLink }) => {
       }
     }
 
+    const submissionKey = pendingSubmission?.idempotencyKey || `kf-op-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+
     const payload = {
       type,
+      idempotencyKey: submissionKey,
       items: formData.items.map(i => {
         const prodObj = products.find(p => p._id === i.product);
         const cleanSerials = prodObj?.trackingMode === 'SERIAL'
@@ -442,30 +506,50 @@ const OperationForm = ({ type, title, backLink }) => {
       return;
     }
 
+    let createdOpId = pendingSubmission?.operationId || null;
     try {
-      const opRes = await api.post('/inventory/operations', payload);
-      const opId = opRes.data._id;
+      if (!createdOpId) {
+        const opRes = await api.post('/inventory/operations', payload);
+        createdOpId = opRes.data._id;
+      }
 
       if (type === 'DELIVERY' && deliverAndBill) {
         // Automatically dispatch goods (deduct physical warehouse stock) and generate tax invoice
-        await api.post(`/invoices/from-delivery/${opId}`, {
+        await api.post(`/invoices/from-delivery/${createdOpId}`, {
           dispatchGoods: true,
           isInterState,
           customer: formData.customer
         });
-        toast.success(`Goods Dispatched & Tax Invoice Generated for #${opId.slice(-6).toUpperCase()}!`);
+        toast.success(`Goods Dispatched & Tax Invoice Generated for #${createdOpId.slice(-6).toUpperCase()}!`);
       } else {
         toast.success(type === 'DELIVERY' ? 'Delivery draft order saved!' : 'Operation saved!');
       }
 
+      setPendingSubmission(null);
       navigate(backLink);
     } catch (err) {
-      setError(err?.response?.data?.message || 'Failed to process operation');
+      const parsed = parseApiError(err, { fallback: 'Failed to process operation.' });
+      setFieldErrors(parsed.fieldErrors || {});
+      setError(parsed.message);
+      if (parsed.isTimeout || createdOpId) {
+        setPendingSubmission({ idempotencyKey: submissionKey, operationId: createdOpId, timedOut: parsed.isTimeout });
+      }
+      focusFirstError(parsed.fieldErrors, formRef);
       setLoading(false);
     }
   };
 
   if (fetching) return <div className="p-8 text-center text-gray-500">Loading form...</div>;
+  if (loadError) {
+    return (
+      <LoadErrorState
+        title="Unable to load warehouses and products"
+        message={loadError.message}
+        requestId={loadError.requestId}
+        onRetry={loadDependencies}
+      />
+    );
+  }
 
   return (
     <div className="max-w-4xl mx-auto space-y-6">
@@ -482,28 +566,41 @@ const OperationForm = ({ type, title, backLink }) => {
       </div>
 
       {error && (
-        <div className="bg-red-50 text-red-600 p-4 rounded-lg border border-red-200">
-          {error}
+        <div className="bg-red-50 text-red-700 p-4 rounded-xl border border-red-200 space-y-2">
+          <p className="text-sm font-medium">{error}</p>
+          {pendingSubmission && (
+            <button
+              type="button"
+              disabled={checkingStatus}
+              onClick={checkPendingSubmissionStatus}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-red-300 text-red-700 text-xs font-bold hover:bg-red-50"
+            >
+              <RefreshCw size={13} className={checkingStatus ? 'animate-spin' : ''} />
+              {checkingStatus ? 'Checking Status...' : 'Check Submission Status'}
+            </button>
+          )}
         </div>
       )}
 
-      <form onSubmit={handleSubmit} className="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden">
+      <form ref={formRef} noValidate onSubmit={handleSubmit} className="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden">
         <div className="p-6 space-y-6">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
             {(type === 'DELIVERY' || type === 'TRANSFER') && (
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">Source Warehouse *</label>
                 <select
+                  name="sourceWarehouse"
                   required
-                  className="w-full border border-gray-300 rounded-lg shadow-sm focus:ring-indigo-500 focus:border-indigo-500 p-2.5"
+                  className={`w-full border rounded-lg shadow-sm focus:ring-indigo-500 focus:border-indigo-500 p-2.5 ${fieldErrors.sourceWarehouse ? 'border-red-400' : 'border-gray-300'}`}
                   value={formData.sourceWarehouse}
-                  onChange={(e) => setFormData({...formData, sourceWarehouse: e.target.value})}
+                  onChange={(e) => { setFieldErrors((p) => ({ ...p, sourceWarehouse: undefined })); setFormData({...formData, sourceWarehouse: e.target.value}); }}
                 >
                   <option value="">Select Source</option>
                   {warehouses.map(w => (
                     <option key={w._id} value={w._id}>{w.name}</option>
                   ))}
                 </select>
+                {fieldErrors.sourceWarehouse && <p className="mt-1 text-xs font-medium text-red-600">{fieldErrors.sourceWarehouse}</p>}
               </div>
             )}
             
@@ -511,16 +608,18 @@ const OperationForm = ({ type, title, backLink }) => {
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">Destination Warehouse *</label>
                 <select
+                  name="destinationWarehouse"
                   required
-                  className="w-full border border-gray-300 rounded-lg shadow-sm focus:ring-indigo-500 focus:border-indigo-500 p-2.5"
+                  className={`w-full border rounded-lg shadow-sm focus:ring-indigo-500 focus:border-indigo-500 p-2.5 ${fieldErrors.destinationWarehouse ? 'border-red-400' : 'border-gray-300'}`}
                   value={formData.destinationWarehouse}
-                  onChange={(e) => setFormData({...formData, destinationWarehouse: e.target.value})}
+                  onChange={(e) => { setFieldErrors((p) => ({ ...p, destinationWarehouse: undefined })); setFormData({...formData, destinationWarehouse: e.target.value}); }}
                 >
                   <option value="">Select Destination</option>
                   {warehouses.map(w => (
                     <option key={w._id} value={w._id}>{w.name}</option>
                   ))}
                 </select>
+                {fieldErrors.destinationWarehouse && <p className="mt-1 text-xs font-medium text-red-600">{fieldErrors.destinationWarehouse}</p>}
               </div>
             )}
           </div>
@@ -783,6 +882,8 @@ const OperationForm = ({ type, title, backLink }) => {
                 const selectedProd = products.find((p) => p._id === item.product);
                 const isSerial = selectedProd?.trackingMode === 'SERIAL';
                 const isLotBatch = selectedProd?.trackingMode === 'LOT_BATCH';
+                const isFractional = !isSerial && isFractionalUnit(selectedProd?.unitOfMeasure);
+                const qtyStep = isSerial ? '1' : isFractional ? '0.001' : '1';
                 const sourceSerialOptions = availableSerials[item.product] || [];
                 const lineFefo = fefoSuggestions[index];
                 const targetQty = Math.max(1, Math.floor(Number(item.quantity) || 0));
@@ -861,10 +962,12 @@ const OperationForm = ({ type, title, backLink }) => {
                   <div className="w-32">
                     <label className="block text-sm font-medium text-gray-700 mb-1">
                       {type === 'ADJUSTMENT' ? 'Counted Qty' : 'Quantity'}
+                      {selectedProd?.unitOfMeasure ? ` (${selectedProd.unitOfMeasure})` : ''}
                     </label>
                     <input
                       type="number"
-                      min="1"
+                      min={type === 'ADJUSTMENT' ? '0' : (isFractional ? '0.001' : '1')}
+                      step={qtyStep}
                       required
                       className="w-full border border-gray-300 rounded-lg shadow-sm focus:ring-indigo-500 focus:border-indigo-500 p-2 bg-white"
                       value={item.quantity}
@@ -1006,7 +1109,8 @@ const OperationForm = ({ type, title, backLink }) => {
                             <div className="sm:col-span-2">
                               <input
                                 type="number"
-                                min="1"
+                                min={isFractional ? '0.001' : '1'}
+                                step={qtyStep}
                                 required
                                 placeholder="Qty"
                                 value={alloc.quantity}

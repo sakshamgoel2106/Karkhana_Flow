@@ -2,7 +2,7 @@ const mongoose = require('mongoose');
 
 const purchaseOrderItemSchema = new mongoose.Schema({
   product: { type: mongoose.Schema.Types.ObjectId, ref: 'Product', required: true },
-  orderedQuantity: { type: Number, required: true, min: [1, 'Ordered quantity must be at least 1'] },
+  orderedQuantity: { type: Number, required: true, min: [0.0001, 'Ordered quantity must be positive'] },
   receivedQuantity: { type: Number, required: true, default: 0, min: 0 },
   cancelledQuantity: { type: Number, required: true, default: 0, min: 0 },
   unitCost: { type: Number, required: true, default: 0, min: 0 },

@@ -3,8 +3,9 @@ import {
   Search, AlertTriangle, CheckCircle, XCircle, Package, Database, 
   AlertCircle, Building2, Layers, ArrowRightLeft, X 
 } from 'lucide-react';
-import api from '../lib/api';
+import api, { parseApiError } from '../lib/api';
 import FeatureGuide from '../components/FeatureGuide';
+import LoadErrorState from '../components/LoadErrorState';
 
 const StockOverview = () => {
   const [stockLevels, setStockLevels] = useState([]);
@@ -34,7 +35,7 @@ const StockOverview = () => {
       setStockLevels(res.data || []);
       setError(null);
     } catch (err) {
-      setError(err.response?.data?.message || 'Failed to fetch stock overview');
+      setError(parseApiError(err, { fallback: 'Failed to load stock overview.' }));
     } finally {
       setLoading(false);
     }
@@ -217,9 +218,12 @@ const StockOverview = () => {
         </div>
 
         {error && (
-          <div className="m-4 p-4 text-xs font-bold text-rose-700 bg-rose-50 rounded-2xl border border-rose-200">
-            {error}
-          </div>
+          <LoadErrorState
+            title="Could not load stock balances"
+            message={typeof error === 'string' ? error : error.message}
+            requestId={error.requestId}
+            onRetry={fetchStock}
+          />
         )}
 
         {/* Matrix Table */}

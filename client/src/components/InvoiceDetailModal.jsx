@@ -7,7 +7,7 @@ import {
   BadgeCheck, Stamp, Plus, Calendar, UserCheck, Edit3
 } from 'lucide-react';
 import toast from 'react-hot-toast';
-import api from '../lib/api';
+import api, { parseApiError } from '../lib/api';
 import PaymentReceiptModal from './PaymentReceiptModal';
 import EditInvoiceModal from './EditInvoiceModal';
 
@@ -65,6 +65,9 @@ const InvoiceDetailModal = ({ isOpen, onClose, invoice: initialInvoice, onPaymen
   const [paymentDate, setPaymentDate] = useState(new Date().toISOString().slice(0, 10));
   const [paymentNotes, setPaymentNotes] = useState('');
   const [submittingPayment, setSubmittingPayment] = useState(false);
+  const [paymentError, setPaymentError] = useState(null);
+  const [paymentTimedOut, setPaymentTimedOut] = useState(false);
+  const [checkingPaymentStatus, setCheckingPaymentStatus] = useState(false);
   
   const [copiedLink, setCopiedLink] = useState(false);
   const [selectedReceipt, setSelectedReceipt] = useState(null);
@@ -87,15 +90,44 @@ const InvoiceDetailModal = ({ isOpen, onClose, invoice: initialInvoice, onPaymen
     setTimeout(() => setCopiedLink(false), 2000);
   };
 
+  const checkPaymentStatus = async () => {
+    setCheckingPaymentStatus(true);
+    try {
+      const beforeCount = (invoice.payments || []).length;
+      const res = await api.get(`/invoices/${invoice._id}`);
+      const refreshed = res.data;
+      setInvoice(refreshed);
+      if ((refreshed.payments || []).length > beforeCount) {
+        toast.success('Payment was already recorded on the server.');
+        setPaymentTimedOut(false);
+        setPaymentError(null);
+        setRecordingPayment(false);
+        if (onPaymentSuccess) onPaymentSuccess(refreshed);
+      } else {
+        setPaymentTimedOut(false);
+        setPaymentError('No new payment was recorded yet. You can safely submit again.');
+      }
+    } catch (err) {
+      setPaymentError(parseApiError(err, { fallback: 'Could not verify payment status.' }).message);
+    } finally {
+      setCheckingPaymentStatus(false);
+    }
+  };
+
   const handleRecordPaymentSubmit = async (e) => {
     e.preventDefault();
+    if (paymentTimedOut) {
+      setPaymentError('Previous payment submission timed out. Check payment status before submitting again.');
+      return;
+    }
     if (!paymentAmount || Number(paymentAmount) <= 0) {
-      toast.error('Please enter a valid amount');
+      setPaymentError('Payment amount must be greater than zero.');
       return;
     }
 
     try {
       setSubmittingPayment(true);
+      setPaymentError(null);
       const res = await api.post(`/invoices/${invoice._id}/payment`, {
         amount: Number(paymentAmount),
         paymentMethod,
@@ -107,13 +139,18 @@ const InvoiceDetailModal = ({ isOpen, onClose, invoice: initialInvoice, onPaymen
       });
       toast.success(`Payment Receipt ${res.data.receiptNumber || ''} generated successfully!`);
       setRecordingPayment(false);
+      setPaymentTimedOut(false);
       setTransactionReference('');
       setBankName('');
       setPayerDetails('');
       setPaymentNotes('');
       if (onPaymentSuccess) onPaymentSuccess(res.data.invoice || res.data);
     } catch (err) {
-      toast.error(err?.response?.data?.message || 'Failed to record payment');
+      const parsed = parseApiError(err, { fallback: 'Failed to record payment.' });
+      setPaymentError(parsed.message);
+      if (parsed.isTimeout) {
+        setPaymentTimedOut(true);
+      }
     } finally {
       setSubmittingPayment(false);
     }
@@ -274,6 +311,21 @@ const InvoiceDetailModal = ({ isOpen, onClose, invoice: initialInvoice, onPaymen
         {/* ── Rich Record Payment Drawer (Hidden when printed) ── */}
         {recordingPayment && (
           <div className="bg-emerald-50/95 border-b border-emerald-200 p-4 sm:p-5 print:hidden animate-in slide-in-from-top-2 duration-150">
+            {paymentError && (
+              <div className="mb-3 p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-semibold flex flex-wrap items-center justify-between gap-2">
+                <span>{paymentError}</span>
+                {paymentTimedOut && (
+                  <button
+                    type="button"
+                    disabled={checkingPaymentStatus}
+                    onClick={checkPaymentStatus}
+                    className="px-3 py-1 rounded-lg bg-white border border-rose-300 text-rose-700 font-bold hover:bg-rose-50"
+                  >
+                    {checkingPaymentStatus ? 'Checking...' : 'Check Payment Status'}
+                  </button>
+                )}
+              </div>
+            )}
             <form onSubmit={handleRecordPaymentSubmit} className="space-y-3">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">

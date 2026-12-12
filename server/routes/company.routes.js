@@ -21,12 +21,15 @@ const {
 } = require('../controllers/company.controller');
 
 const { protect, requireCompany, authorize } = require('../middleware/auth.middleware');
+const { validate, validateObjectIds } = require('../middleware/validate.middleware');
+const { companySchemas } = require('../validations/schemas');
 
 router.use(protect);
+router.param('id', validateObjectIds('id'));
 
 // Public onboarding routes for authenticated user
 router.get('/presets', getIndustryPresets);
-router.post('/', createCompany);
+router.post('/', validate(companySchemas.create), createCompany);
 router.post('/invitations/accept', acceptInvitation);
 
 // Routes requiring active company membership
@@ -34,7 +37,7 @@ router.use(requireCompany);
 
 router.route('/current')
   .get(getCurrentCompany)
-  .put(authorize('COMPANY_ADMIN'), updateCompanySettings);
+  .put(authorize('COMPANY_ADMIN'), validate(companySchemas.update), updateCompanySettings);
 
 router.route('/members')
   .get(authorize('COMPANY_ADMIN', 'MANAGER'), getCompanyMembers);

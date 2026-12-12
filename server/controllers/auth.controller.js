@@ -6,6 +6,7 @@ const nodemailer = require('nodemailer');
 const crypto = require('crypto');
 const { OAuth2Client } = require('google-auth-library');
 const { getJwtSecret } = require('../config/env');
+const { AppError } = require('../utils/appError');
 
 const client = new OAuth2Client(process.env.GOOGLE_CLIENT_ID);
 
@@ -19,14 +20,24 @@ const register = asyncHandler(async (req, res) => {
   const { name, email, password, role } = req.body;
 
   if (!name || !email || !password) {
-    res.status(400);
-    throw new Error('Please add all fields');
+    throw new AppError('Please fill in all required fields.', {
+      statusCode: 400,
+      code: 'VALIDATION_ERROR',
+      fieldErrors: {
+        ...(!name ? { name: 'Full name is required.' } : {}),
+        ...(!email ? { email: 'Email address is required.' } : {}),
+        ...(!password ? { password: 'Password is required.' } : {}),
+      },
+    });
   }
 
   const userExists = await User.findOne({ email });
   if (userExists) {
-    res.status(400);
-    throw new Error('User already exists');
+    throw new AppError('An account with this email already exists.', {
+      statusCode: 400,
+      code: 'DUPLICATE_EMAIL',
+      fieldErrors: { email: 'An account with this email already exists.' },
+    });
   }
 
   // Security hardening: Public registration must always assign least-privileged WORKER role.
@@ -66,8 +77,11 @@ const login = asyncHandler(async (req, res) => {
       token: generateToken(user._id),
     });
   } else {
-    res.status(401);
-    throw new Error('Invalid credentials');
+    throw new AppError('Email or password is incorrect.', {
+      statusCode: 401,
+      code: 'INVALID_CREDENTIALS',
+      fieldErrors: { password: 'Email or password is incorrect.' },
+    });
   }
 });
 
@@ -146,9 +160,12 @@ const forgotPassword = asyncHandler(async (req, res) => {
     user.resetPasswordOtpHash = undefined;
     user.resetPasswordOtpExpires = undefined;
     await user.save();
-    console.error('Email delivery failed:', error);
-    res.status(500);
-    throw new Error('Email could not be sent');
+    console.error('[AUTH_EMAIL_ERROR] Failed to send reset OTP');
+    throw new AppError('Could not send the reset email right now. Please try again later.', {
+      statusCode: 500,
+      code: 'EMAIL_SEND_FAILED',
+      expose: true,
+    });
   }
 
   sendGenericResponse();

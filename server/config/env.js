@@ -1,3 +1,5 @@
+const { AppError } = require('../utils/appError');
+
 const PLACEHOLDER_SECRETS = new Set([
   'secret',
   'your_jwt_secret_key_here',
@@ -6,13 +8,17 @@ const PLACEHOLDER_SECRETS = new Set([
 ]);
 
 /**
- * Returns the configured JWT secret. Throws if missing or set to an insecure placeholder.
+ * Returns the configured JWT secret. Throws a 500 SERVER_CONFIG_ERROR if missing or placeholder.
  * Never falls back to a hardcoded secret in any environment.
  */
 const getJwtSecret = () => {
   const secret = typeof process.env.JWT_SECRET === 'string' ? process.env.JWT_SECRET.trim() : '';
   if (!secret || PLACEHOLDER_SECRETS.has(secret.toLowerCase())) {
-    throw new Error('JWT_SECRET environment variable is required and must not use a default placeholder');
+    throw new AppError('JWT_SECRET environment variable is required and must not use a default placeholder', {
+      statusCode: 500,
+      code: 'SERVER_CONFIG_ERROR',
+      expose: false,
+    });
   }
   return secret;
 };
@@ -39,7 +45,12 @@ const validateConfig = () => {
   }
 
   if (errors.length > 0) {
-    throw new Error(`Configuration validation failed (${env}): ${errors.join('; ')}`);
+    const err = new AppError(`Configuration validation failed (${env}): ${errors.join('; ')}`, {
+      statusCode: 500,
+      code: 'SERVER_CONFIG_ERROR',
+      expose: false,
+    });
+    throw err;
   }
 
   return true;

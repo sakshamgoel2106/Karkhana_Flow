@@ -1,6 +1,7 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import api from '../lib/api';
+import api, { parseApiError, focusFirstError } from '../lib/api';
+import LoadErrorState from '../components/LoadErrorState';
 
 const WarehouseForm = () => {
   const { id } = useParams();
@@ -16,7 +17,10 @@ const WarehouseForm = () => {
   
   const [loading, setLoading] = useState(false);
   const [fetching, setFetching] = useState(isEdit);
+  const [loadError, setLoadError] = useState(null);
   const [error, setError] = useState(null);
+  const [fieldErrors, setFieldErrors] = useState({});
+  const formRef = useRef(null);
 
   useEffect(() => {
     if (isEdit) {
@@ -31,7 +35,7 @@ const WarehouseForm = () => {
             isActive: w.isActive
           });
         } catch (err) {
-          setError(err.response?.data?.message || 'Failed to fetch warehouse');
+          setLoadError(parseApiError(err, { fallback: 'Failed to load warehouse details.' }));
         } finally {
           setFetching(false);
         }
@@ -42,6 +46,7 @@ const WarehouseForm = () => {
 
   const handleChange = (e) => {
     const { name, value, type, checked } = e.target;
+    setFieldErrors((prev) => ({ ...prev, [name]: undefined }));
     setFormData(prev => ({
       ...prev,
       [name]: type === 'checkbox' ? checked : value
@@ -50,23 +55,52 @@ const WarehouseForm = () => {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    const clientErrors = {};
+    if (!String(formData.name || '').trim()) clientErrors.name = 'Warehouse name is required.';
+    if (!String(formData.code || '').trim()) clientErrors.code = 'Warehouse code is required.';
+    if (Object.keys(clientErrors).length > 0) {
+      setFieldErrors(clientErrors);
+      setError(Object.values(clientErrors)[0]);
+      focusFirstError(clientErrors, formRef);
+      return;
+    }
+
     setLoading(true);
     setError(null);
+    setFieldErrors({});
 
     try {
+      const payload = {
+        ...formData,
+        name: formData.name.trim(),
+        code: formData.code.trim().toUpperCase(),
+      };
       if (isEdit) {
-        await api.put(`/warehouses/${id}`, formData);
+        await api.put(`/warehouses/${id}`, payload);
       } else {
-        await api.post('/warehouses', formData);
+        await api.post('/warehouses', payload);
       }
       navigate('/warehouses');
     } catch (err) {
-      setError(err.response?.data?.message || 'Failed to save warehouse');
+      const parsed = parseApiError(err, { fallback: 'Failed to save warehouse.' });
+      setFieldErrors(parsed.fieldErrors || {});
+      setError(parsed.message);
+      focusFirstError(parsed.fieldErrors, formRef);
       setLoading(false);
     }
   };
 
   if (fetching) return <div className="p-8 text-center text-gray-500">Loading warehouse data...</div>;
+  if (loadError) {
+    return (
+      <LoadErrorState
+        title="Unable to load warehouse"
+        message={loadError.message}
+        requestId={loadError.requestId}
+        onRetry={() => window.location.reload()}
+      />
+    );
+  }
 
   return (
     <div className="max-w-2xl mx-auto space-y-6">
@@ -88,7 +122,7 @@ const WarehouseForm = () => {
         </div>
       )}
 
-      <form onSubmit={handleSubmit} className="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden">
+      <form ref={formRef} noValidate onSubmit={handleSubmit} className="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden">
         <div className="p-6 space-y-6">
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-1">Warehouse Name *</label>
@@ -96,10 +130,12 @@ const WarehouseForm = () => {
               type="text"
               name="name"
               required
-              className="w-full border border-gray-300 rounded-lg shadow-sm focus:ring-indigo-500 focus:border-indigo-500 p-2.5"
+              aria-invalid={Boolean(fieldErrors.name)}
+              className={`w-full border rounded-lg shadow-sm focus:ring-indigo-500 focus:border-indigo-500 p-2.5 ${fieldErrors.name ? 'border-red-400' : 'border-gray-300'}`}
               value={formData.name}
               onChange={handleChange}
             />
+            {fieldErrors.name && <p className="mt-1 text-xs font-medium text-red-600">{fieldErrors.name}</p>}
           </div>
           
           <div>
@@ -108,11 +144,13 @@ const WarehouseForm = () => {
               type="text"
               name="code"
               required
-              className="w-full border border-gray-300 rounded-lg shadow-sm focus:ring-indigo-500 focus:border-indigo-500 p-2.5 uppercase"
+              aria-invalid={Boolean(fieldErrors.code)}
+              className={`w-full border rounded-lg shadow-sm focus:ring-indigo-500 focus:border-indigo-500 p-2.5 uppercase ${fieldErrors.code ? 'border-red-400' : 'border-gray-300'}`}
               value={formData.code}
               onChange={handleChange}
               style={{ textTransform: 'uppercase' }}
             />
+            {fieldErrors.code && <p className="mt-1 text-xs font-medium text-red-600">{fieldErrors.code}</p>}
           </div>
           
           <div>

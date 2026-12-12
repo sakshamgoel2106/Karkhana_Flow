@@ -12,13 +12,16 @@ const {
   cancelProductionRun,
 } = require('../controllers/production.controller');
 const { protect, requireCompany, authorize } = require('../middleware/auth.middleware');
+const { validate, validateObjectIds } = require('../middleware/validate.middleware');
+const { productionSchemas } = require('../validations/schemas');
 
 router.use(protect);
 router.use(requireCompany);
+router.param('id', validateObjectIds('id'));
 
 router.route('/boms')
   .get(getBoms)
-  .post(authorize('COMPANY_ADMIN', 'ADMIN', 'MANAGER'), createBom);
+  .post(authorize('COMPANY_ADMIN', 'ADMIN', 'MANAGER'), validate(productionSchemas.createBom), createBom);
 
 router.route('/boms/:id')
   .put(authorize('COMPANY_ADMIN', 'ADMIN', 'MANAGER'), updateBom)
@@ -26,7 +29,7 @@ router.route('/boms/:id')
 
 router.route('/runs')
   .get(getProductionRuns)
-  .post(createProductionRun);
+  .post(validate(productionSchemas.createRun), createProductionRun);
 
 router.route('/runs/:id')
   .get(getProductionRunById);

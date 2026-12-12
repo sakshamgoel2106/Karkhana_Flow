@@ -500,8 +500,8 @@ const createInvoice = asyncHandler(async (req, res) => {
         return await invoice.save({ session });
       });
     } catch (stockErr) {
-      res.status(stockErr.statusCode || 400);
-      throw new Error(`Stock Deduction Failed: ${stockErr.message}`);
+      if (!stockErr.statusCode && stockErr.name !== 'AppError') stockErr.statusCode = 400;
+      throw stockErr;
     }
   } else {
     const invoice = await buildInvoiceDoc(null);
@@ -658,8 +658,8 @@ const createInvoiceFromDelivery = asyncHandler(async (req, res) => {
       return { savedInvoice };
     });
   } catch (dispatchErr) {
-    res.status(dispatchErr.statusCode || 400);
-    throw new Error(`Delivery Dispatch Failed: ${dispatchErr.message}`);
+    if (!dispatchErr.statusCode && dispatchErr.name !== 'AppError') dispatchErr.statusCode = 400;
+    throw dispatchErr;
   }
 
   if (txOutcome.existingInvoice) {

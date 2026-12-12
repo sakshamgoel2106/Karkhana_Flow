@@ -2,16 +2,18 @@ const express = require('express');
 const router = express.Router();
 const authController = require('../controllers/auth.controller');
 const { protect } = require('../middleware/auth.middleware');
+const { validate } = require('../middleware/validate.middleware');
+const { authSchemas } = require('../validations/schemas');
 
-router.post('/register', authController.register);
-router.post('/login', authController.login);
-router.post('/invite-login', authController.inviteLogin);
-router.post('/forgot-password', authController.forgotPassword);
-router.post('/verify-otp', authController.verifyOTP);
-router.post('/reset-password', authController.resetPassword);
-router.post('/google', authController.googleAuth);
+router.post('/register', validate(authSchemas.register), authController.register);
+router.post('/login', validate(authSchemas.login), authController.login);
+router.post('/invite-login', validate(authSchemas.inviteLogin), authController.inviteLogin);
+router.post('/forgot-password', validate(authSchemas.forgotPassword), authController.forgotPassword);
+router.post('/verify-otp', validate(authSchemas.verifyOtp), authController.verifyOTP);
+router.post('/reset-password', validate(authSchemas.resetPassword), authController.resetPassword);
+router.post('/google', validate(authSchemas.googleAuth), authController.googleAuth);
 router.get('/me', protect, authController.getMe);
-router.put('/profile', protect, authController.updateProfile);
-router.put('/password', protect, authController.updatePassword);
+router.put('/profile', protect, validate(authSchemas.updateProfile), authController.updateProfile);
+router.put('/password', protect, validate(authSchemas.updatePassword), authController.updatePassword);
 
 module.exports = router;

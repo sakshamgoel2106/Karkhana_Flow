@@ -186,8 +186,10 @@ const validateOperationController = asyncHandler(async (req, res) => {
     const operation = await validateOperation(req.params.id, userId, userRole);
     res.json({ message: 'Operation validated successfully', operation });
   } catch (error) {
-    res.status(error.statusCode || 400);
-    throw new Error(error.message);
+    if (!error.statusCode && error.name !== 'AppError') {
+      error.statusCode = 400;
+    }
+    throw error;
   }
 });
 

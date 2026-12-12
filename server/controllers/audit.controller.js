@@ -318,8 +318,8 @@ const approveAudit = asyncHandler(async (req, res) => {
       return { recountRequired: false, audit: approvedAudit };
     });
   } catch (err) {
-    res.status(err.statusCode || 400);
-    throw new Error(err.message);
+    if (!err.statusCode && err.name !== 'AppError') err.statusCode = 400;
+    throw err;
   }
 
   if (txResult.recountRequired) {

@@ -1,7 +1,8 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate, useParams, useSearchParams, Link } from 'react-router-dom';
 import { Plus, Trash2, Layers, ShieldAlert, CheckCircle2, AlertTriangle, GitBranch } from 'lucide-react';
-import api from '../lib/api';
+import api, { parseApiError, focusFirstError } from '../lib/api';
+import LoadErrorState from '../components/LoadErrorState';
 import { TRACKING_MODE_LIST, getTrackingModeMeta } from '../config/industryPresets';
 
 const ProductForm = () => {
@@ -31,7 +32,10 @@ const ProductForm = () => {
   const [catalogProducts, setCatalogProducts] = useState([]);
   const [loading, setLoading] = useState(false);
   const [fetching, setFetching] = useState(true);
+  const [loadError, setLoadError] = useState(null);
   const [error, setError] = useState(null);
+  const [fieldErrors, setFieldErrors] = useState({});
+  const formRef = useRef(null);
 
   const CURRENCY_OPTIONS = ['INR', 'USD', 'EUR', 'GBP', 'JPY', 'CAD', 'AUD'];
 
@@ -87,7 +91,7 @@ const ProductForm = () => {
         }
       } catch (err) {
         if (active) {
-          setError(err.response?.data?.message || 'Failed to fetch product');
+          setLoadError(parseApiError(err, { fallback: 'Failed to load product details.' }));
         }
       } finally {
         if (active) setFetching(false);
@@ -101,6 +105,7 @@ const ProductForm = () => {
 
   const handleChange = (e) => {
     const { name, value, type } = e.target;
+    setFieldErrors((prev) => ({ ...prev, [name]: undefined }));
     setFormData(prev => ({
       ...prev,
       [name]: type === 'number' ? Number(value) : value
@@ -158,12 +163,22 @@ const ProductForm = () => {
     e.preventDefault();
     setLoading(true);
     setError(null);
+    setFieldErrors({});
 
-    // Validate prices
+    const clientErrors = {};
+    if (!String(formData.name || '').trim()) {
+      clientErrors.name = 'Product name is required.';
+    }
+    if (!String(formData.sku || '').trim()) {
+      clientErrors.sku = 'SKU is required.';
+    }
     if (formData.prices.length === 0) {
-      setError('At least one price is required.');
-      setLoading(false);
-      return;
+      clientErrors.prices = 'At least one price is required.';
+    } else if (formData.prices.some((p) => Number(p.amount) < 0 || Number.isNaN(Number(p.amount)))) {
+      clientErrors.prices = 'Price amounts must be zero or greater.';
+    }
+    if (Number(formData.reorderLevel) < 0) {
+      clientErrors.reorderLevel = 'Reorder level cannot be negative.';
     }
 
     // Validate variant attributes (ignore completely blank rows, reject half-filled rows)
@@ -173,15 +188,25 @@ const ProductForm = () => {
       const v = (attr.value || '').trim();
       if (!n && !v) continue;
       if (!n || !v) {
-        setError('Each variant attribute must include both an attribute name (e.g. Size) and a value (e.g. M).');
-        setLoading(false);
-        return;
+        clientErrors.variantAttributes = 'Each variant attribute must include both an attribute name and value.';
+        break;
       }
       cleanedAttributes.push({ name: n, value: v });
     }
 
+    if (Object.keys(clientErrors).length > 0) {
+      setFieldErrors(clientErrors);
+      setError(Object.values(clientErrors)[0]);
+      focusFirstError(clientErrors, formRef);
+      setLoading(false);
+      return;
+    }
+
     const payload = {
       ...formData,
+      name: formData.name.trim(),
+      sku: formData.sku.trim(),
+      barcode: String(formData.barcode || '').trim(),
       parentProduct: formData.parentProduct || null,
       variantAttributes: cleanedAttributes,
     };
@@ -194,12 +219,25 @@ const ProductForm = () => {
       }
       navigate('/products');
     } catch (err) {
-      setError(err.response?.data?.message || 'Failed to save product');
+      const parsed = parseApiError(err, { fallback: 'Failed to save product.' });
+      setFieldErrors(parsed.fieldErrors || {});
+      setError(parsed.message);
+      focusFirstError(parsed.fieldErrors, formRef);
       setLoading(false);
     }
   };
 
   if (fetching) return <div className="p-8 text-center text-gray-500">Loading product data...</div>;
+  if (loadError) {
+    return (
+      <LoadErrorState
+        title="Unable to load product"
+        message={loadError.message}
+        requestId={loadError.requestId}
+        onRetry={() => window.location.reload()}
+      />
+    );
+  }
 
   return (
     <div className="max-w-3xl mx-auto space-y-6">
@@ -232,7 +270,7 @@ const ProductForm = () => {
         </div>
       )}
 
-      <form onSubmit={handleSubmit} className="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden">
+      <form ref={formRef} noValidate onSubmit={handleSubmit} className="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden">
         <div className="p-6 space-y-6">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
             <div>
@@ -241,10 +279,12 @@ const ProductForm = () => {
                 type="text"
                 name="name"
                 required
-                className="w-full border border-gray-300 rounded-lg shadow-sm focus:ring-indigo-500 focus:border-indigo-500 p-2.5"
+                aria-invalid={Boolean(fieldErrors.name)}
+                className={`w-full border rounded-lg shadow-sm focus:ring-indigo-500 focus:border-indigo-500 p-2.5 ${fieldErrors.name ? 'border-red-400' : 'border-gray-300'}`}
                 value={formData.name}
                 onChange={handleChange}
               />
+              {fieldErrors.name && <p className="mt-1 text-xs font-medium text-red-600">{fieldErrors.name}</p>}
             </div>
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1">SKU *</label>
@@ -252,10 +292,12 @@ const ProductForm = () => {
                 type="text"
                 name="sku"
                 required
-                className="w-full border border-gray-300 rounded-lg shadow-sm focus:ring-indigo-500 focus:border-indigo-500 p-2.5"
+                aria-invalid={Boolean(fieldErrors.sku)}
+                className={`w-full border rounded-lg shadow-sm focus:ring-indigo-500 focus:border-indigo-500 p-2.5 ${fieldErrors.sku ? 'border-red-400' : 'border-gray-300'}`}
                 value={formData.sku}
                 onChange={handleChange}
               />
+              {fieldErrors.sku && <p className="mt-1 text-xs font-medium text-red-600">{fieldErrors.sku}</p>}
             </div>
 
             <div>
@@ -264,10 +306,12 @@ const ProductForm = () => {
                 type="text"
                 name="barcode"
                 placeholder="e.g. 890123400001"
-                className="w-full border border-gray-300 rounded-lg shadow-sm focus:ring-indigo-500 focus:border-indigo-500 p-2.5 font-mono"
+                aria-invalid={Boolean(fieldErrors.barcode)}
+                className={`w-full border rounded-lg shadow-sm focus:ring-indigo-500 focus:border-indigo-500 p-2.5 font-mono ${fieldErrors.barcode ? 'border-red-400' : 'border-gray-300'}`}
                 value={formData.barcode}
                 onChange={handleChange}
               />
+              {fieldErrors.barcode && <p className="mt-1 text-xs font-medium text-red-600">{fieldErrors.barcode}</p>}
             </div>
             
             <div className="md:col-span-2">

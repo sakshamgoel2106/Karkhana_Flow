@@ -10,13 +10,16 @@ const {
   receivePurchaseOrder,
 } = require('../controllers/purchaseOrder.controller');
 const { protect, requireCompany, authorize } = require('../middleware/auth.middleware');
+const { validate, validateObjectIds } = require('../middleware/validate.middleware');
+const { purchaseOrderSchemas } = require('../validations/schemas');
 
 router.use(protect);
 router.use(requireCompany);
+router.param('id', validateObjectIds('id'));
 
 router.route('/')
   .get(getPurchaseOrders)
-  .post(authorize('COMPANY_ADMIN', 'ADMIN', 'MANAGER'), createPurchaseOrder);
+  .post(authorize('COMPANY_ADMIN', 'ADMIN', 'MANAGER'), validate(purchaseOrderSchemas.create), createPurchaseOrder);
 
 router.route('/:id')
   .get(getPurchaseOrderById)
@@ -29,6 +32,6 @@ router.route('/:id/cancel')
   .put(authorize('COMPANY_ADMIN', 'ADMIN', 'MANAGER'), cancelPurchaseOrder);
 
 router.route('/:id/receive')
-  .post(receivePurchaseOrder);
+  .post(validate(purchaseOrderSchemas.receive), receivePurchaseOrder);
 
 module.exports = router;

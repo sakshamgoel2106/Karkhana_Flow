@@ -101,8 +101,8 @@ const createCompany = asyncHandler(async (req, res) => {
       membership: result.membership
     });
   } catch (err) {
-    res.status(400);
-    throw new Error(err.message);
+    if (!err.statusCode && err.name !== 'AppError') err.statusCode = 400;
+    throw err;
   }
 });
 

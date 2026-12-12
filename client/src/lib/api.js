@@ -1,7 +1,9 @@
 import axios from 'axios';
+import { parseApiError, focusFirstError, isFractionalUnit } from './errorHelper';
 
 const api = axios.create({
   baseURL: import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000/api/v1',
+  timeout: 15000,
 });
 
 // Interceptor to attach JWT token and active company header
@@ -19,4 +21,27 @@ api.interceptors.request.use((config) => {
   return config;
 });
 
+// Normalize API errors and emit confirmed session expiration events cleanly
+api.interceptors.response.use(
+  (response) => response,
+  (error) => {
+    const url = String(error?.config?.url || '');
+    const isAuthEndpoint = /\/auth\/(login|register|invite-login|google|forgot-password|verify-otp|reset-password|me)\b/.test(url);
+    const parsed = parseApiError(error);
+    error.parsedError = parsed;
+
+    if (
+      parsed.isAuthInvalid &&
+      !isAuthEndpoint &&
+      localStorage.getItem('token') &&
+      typeof window !== 'undefined'
+    ) {
+      window.dispatchEvent(new CustomEvent('kf:session-expired', { detail: parsed }));
+    }
+
+    return Promise.reject(error);
+  }
+);
+
+export { parseApiError, focusFirstError, isFractionalUnit };
 export default api;

@@ -8,6 +8,7 @@ const SerialUnit = require('../models/SerialUnit');
 const StockLot = require('../models/StockLot');
 const PurchaseOrder = require('../models/PurchaseOrder');
 const { getEffectiveTrackingMode } = require('../config/industryPresets');
+const { AppError } = require('../utils/appError');
 const intelligenceCache = require('./intelligenceCache.service');
 
 const supportsTransactions = () => {
@@ -31,9 +32,10 @@ const runWithTransaction = async (logic, options = {}) => {
   }
 
   if (mongoose.connection.readyState !== 1 || !supportsTransactions()) {
-    const err = new Error('MongoDB replica set transactions are required for this operation, but the current database connection does not support transactions.');
-    err.statusCode = 503;
-    throw err;
+    throw new AppError(
+      'MongoDB replica set transactions are required for this operation, but the current database connection does not support transactions.',
+      { statusCode: 503, code: 'REPLICA_SET_REQUIRED', expose: true }
+    );
   }
 
   const session = await mongoose.startSession();
@@ -63,7 +65,11 @@ const _updateStock = async (product, warehouse, quantityChange, session, company
 
   if (!stock) {
     if (quantityChange < 0) {
-      throw new Error(`Insufficient stock for product ${product} in warehouse ${warehouse}`);
+      throw new AppError('Insufficient available stock: Only 0 units are available to dispatch.', {
+        statusCode: 400,
+        code: 'INSUFFICIENT_STOCK',
+        fieldErrors: { items: 'Only 0 units are available to dispatch.' },
+      });
     }
     stock = new Stock({
       product,
@@ -79,17 +85,26 @@ const _updateStock = async (product, warehouse, quantityChange, session, company
 
   previousQuantity = stock.quantity;
   const reserved = stock.reservedQuantity || 0;
-  const available = previousQuantity - reserved;
+  const available = Math.max(0, previousQuantity - reserved);
   const newQuantity = previousQuantity + quantityChange;
 
   if (quantityChange < 0 && checkAvailable && Math.abs(quantityChange) > available) {
-    throw new Error(
-      `Insufficient available stock for product ${product} in warehouse ${warehouse} (Available: ${Math.max(0, available)}, On-Hand: ${previousQuantity}, Reserved: ${reserved}, Requested: ${Math.abs(quantityChange)})`
-    );
+    const unitWord = available === 1 ? 'unit' : 'units';
+    const msg = `Insufficient available stock: Only ${available} ${unitWord} ${available === 1 ? 'is' : 'are'} available to dispatch (On-Hand: ${previousQuantity}, Reserved: ${reserved}, Requested: ${Math.abs(quantityChange)}).`;
+    throw new AppError(msg, {
+      statusCode: 400,
+      code: 'INSUFFICIENT_STOCK',
+      fieldErrors: { items: `Only ${available} ${unitWord} ${available === 1 ? 'is' : 'are'} available to dispatch.` },
+    });
   }
 
   if (newQuantity < 0) {
-    throw new Error(`Insufficient stock for product ${product} in warehouse ${warehouse}`);
+    const unitWord = previousQuantity === 1 ? 'unit' : 'units';
+    throw new AppError(`Insufficient available stock: Only ${previousQuantity} ${unitWord} ${previousQuantity === 1 ? 'is' : 'are'} on hand.`, {
+      statusCode: 400,
+      code: 'INSUFFICIENT_STOCK',
+      fieldErrors: { items: `Only ${previousQuantity} ${unitWord} on hand.` },
+    });
   }
 
   stock.quantity = newQuantity;
@@ -164,17 +179,25 @@ const _normalizeSerialList = (item, product, type, seenAcrossOperation) => {
 
   const qty = Number(item.quantity);
   if (!Number.isInteger(qty) || qty <= 0) {
-    const err = new Error(`Serial-tracked product "${product?.name || item.product}" requires a positive whole-number quantity`);
-    err.statusCode = 400;
-    throw err;
+    throw new AppError(
+      `Serial-tracked product "${product?.name || item.product}" requires a positive whole-number quantity matching the number of unique serials.`,
+      {
+        statusCode: 400,
+        code: 'SERIAL_WHOLE_NUMBER_REQUIRED',
+        fieldErrors: { items: 'Serial-tracked quantities must be positive whole numbers.' },
+      }
+    );
   }
 
   if (cleanSerials.length !== qty || cleanSerials.some((s) => !s)) {
-    const err = new Error(
-      `Serial-tracked product "${product?.name || item.product}" requires exactly ${qty} non-empty serial number(s) (received ${cleanSerials.filter(Boolean).length})`
+    throw new AppError(
+      `Serial-tracked product "${product?.name || item.product}" requires exactly ${qty} non-empty serial number(s) (received ${cleanSerials.filter(Boolean).length}).`,
+      {
+        statusCode: 400,
+        code: 'SERIAL_COUNT_MISMATCH',
+        fieldErrors: { serialNumbers: `Provide exactly ${qty} unique serial number(s).` },
+      }
     );
-    err.statusCode = 400;
-    throw err;
   }
 
   const seenInItem = new Set();

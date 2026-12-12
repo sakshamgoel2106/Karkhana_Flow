@@ -417,8 +417,8 @@ const receivePurchaseOrder = asyncHandler(async (req, res) => {
       res.status(409);
       throw new Error('Duplicate receipt submission blocked');
     }
-    res.status(err.statusCode || 400);
-    throw new Error(err.message);
+    if (!err.statusCode && err.name !== 'AppError') err.statusCode = 400;
+    throw err;
   }
 
   const updatedPo = await PurchaseOrder.findById(po._id)

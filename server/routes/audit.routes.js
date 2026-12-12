@@ -12,19 +12,22 @@ const {
 } = require('../controllers/audit.controller');
 
 const { protect, requireCompany, authorize } = require('../middleware/auth.middleware');
+const { validate, validateObjectIds } = require('../middleware/validate.middleware');
+const { auditSchemas } = require('../validations/schemas');
 
 router.use(protect);
 router.use(requireCompany);
+router.param('id', validateObjectIds('id'));
 
 router.route('/')
-  .post(createAudit)
+  .post(validate(auditSchemas.create), createAudit)
   .get(getAudits);
 
 router.route('/:id')
   .get(getAuditById);
 
 router.route('/:id/count')
-  .put(updateAuditCounts);
+  .put(validate(auditSchemas.updateCounts), updateAuditCounts);
 
 router.route('/:id/submit')
   .post(submitAudit);

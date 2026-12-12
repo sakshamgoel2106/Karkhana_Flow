@@ -8,13 +8,16 @@ const {
   deleteSupplier,
 } = require('../controllers/supplier.controller');
 const { protect, requireCompany, authorize } = require('../middleware/auth.middleware');
+const { validate, validateObjectIds } = require('../middleware/validate.middleware');
+const { supplierSchemas } = require('../validations/schemas');
 
 router.use(protect);
 router.use(requireCompany);
+router.param('id', validateObjectIds('id'));
 
 router.route('/')
   .get(getSuppliers)
-  .post(authorize('COMPANY_ADMIN', 'ADMIN', 'MANAGER'), createSupplier);
+  .post(authorize('COMPANY_ADMIN', 'ADMIN', 'MANAGER'), validate(supplierSchemas.create), createSupplier);
 
 router.route('/:id')
   .get(getSupplierById)

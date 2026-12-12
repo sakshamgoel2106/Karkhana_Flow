@@ -1,9 +1,11 @@
+const path = require('path');
 const express = require('express');
 const cors = require('cors');
 const helmet = require('helmet');
 const morgan = require('morgan');
 const mongoose = require('mongoose');
 const tenantPlugin = require('./utils/tenantPlugin');
+const requestIdMiddleware = require('./middleware/requestId.middleware');
 
 // Apply multi-tenancy plugin to all schemas globally BEFORE models are required
 mongoose.plugin(tenantPlugin);
@@ -24,7 +26,9 @@ const productionRoutes = require('./routes/production.routes');
 const serviceJobRoutes = require('./routes/serviceJob.routes');
 const connectDB = require('./config/db');
 
-require('dotenv').config();
+if (process.env.NODE_ENV !== 'test') {
+  require('dotenv').config({ path: path.resolve(__dirname, '.env') });
+}
 const { validateConfig } = require('./config/env');
 
 if (process.env.NODE_ENV === 'production') {
@@ -32,11 +36,16 @@ if (process.env.NODE_ENV === 'production') {
 }
 
 const app = express();
+app.use(requestIdMiddleware);
 
-// Connect to MongoDB middleware for serverless
+// Connect to MongoDB middleware for serverless & ensure DB failures reach errorHandler
 app.use(async (req, res, next) => {
-  await connectDB();
-  next();
+  try {
+    await connectDB();
+    next();
+  } catch (err) {
+    next(err);
+  }
 });
 
 app.use(helmet());

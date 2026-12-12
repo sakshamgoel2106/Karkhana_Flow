@@ -49,7 +49,7 @@ const operationSchema = new mongoose.Schema({
     lotAllocations: [{
       lotNumber: { type: String, required: true, trim: true },
       expiryDate: { type: Date, default: null },
-      quantity: { type: Number, required: true, min: [1, 'Lot quantity must be positive'] },
+      quantity: { type: Number, required: true, min: [0.0001, 'Lot quantity must be positive'] },
       _id: false,
     }],
     disposition: { type: String, enum: ['SELLABLE', 'INSPECTION'], default: null },

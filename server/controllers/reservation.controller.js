@@ -52,8 +52,8 @@ const createReservation = asyncHandler(async (req, res) => {
 
     res.status(201).json(savedReservation);
   } catch (err) {
-    res.status(err.statusCode || 400);
-    throw new Error(err.message);
+    if (!err.statusCode && err.name !== 'AppError') err.statusCode = 400;
+    throw err;
   }
 });
 
@@ -117,8 +117,8 @@ const cancelReservation = asyncHandler(async (req, res) => {
 
     res.json({ message: 'Reservation cancelled successfully', reservation });
   } catch (err) {
-    res.status(err.statusCode || 400);
-    throw new Error(err.message);
+    if (!err.statusCode && err.name !== 'AppError') err.statusCode = 400;
+    throw err;
   }
 });
 
@@ -189,8 +189,8 @@ const fulfillReservation = asyncHandler(async (req, res) => {
 
     res.json({ message: 'Reservation fulfilled successfully', reservation, operation });
   } catch (err) {
-    res.status(err.statusCode || 400);
-    throw new Error(err.message);
+    if (!err.statusCode && err.name !== 'AppError') err.statusCode = 400;
+    throw err;
   }
 });
 

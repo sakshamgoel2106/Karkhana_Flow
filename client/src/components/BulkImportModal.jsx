@@ -4,7 +4,7 @@ import {
   Upload, FileSpreadsheet, ClipboardCopy, CheckCircle2, 
   AlertCircle, X, Download, RefreshCw, Layers, ArrowRight
 } from 'lucide-react';
-import api from '../lib/api';
+import api, { parseApiError } from '../lib/api';
 import toast from 'react-hot-toast';
 
 const PRODUCT_SAMPLE = [
@@ -357,7 +357,8 @@ export default function BulkImportModal({ isOpen, onClose, entityType = 'product
       toast.success(res.data.message || 'Bulk import completed!');
       if (onSuccess) onSuccess();
     } catch (err) {
-      toast.error(err?.response?.data?.message || 'Bulk import failed');
+      const parsed = parseApiError(err, { fallback: 'Bulk import failed.' });
+      toast.error(parsed.message);
     } finally {
       setSubmitting(false);
     }
@@ -416,12 +417,34 @@ export default function BulkImportModal({ isOpen, onClose, entityType = 'product
               </div>
             </div>
 
+            {importSummary.savedRows?.length > 0 && (
+              <div className="w-full max-w-lg text-left bg-emerald-50/70 p-3.5 rounded-xl border border-emerald-200 max-h-28 overflow-y-auto text-xs text-emerald-900">
+                <p className="font-bold mb-1">Saved Rows ({importSummary.savedRows.length}):</p>
+                <div className="flex flex-wrap gap-1.5">
+                  {importSummary.savedRows.map((r, idx) => (
+                    <span key={idx} className="px-2 py-0.5 rounded bg-white border border-emerald-200 font-mono text-[11px]">
+                      Row {r.row}: {r.sku || r.code}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+
             {importSummary.errors?.length > 0 && (
-              <div className="w-full max-w-lg mt-4 text-left bg-gray-50 p-4 rounded-xl border border-gray-200 max-h-36 overflow-y-auto text-xs text-gray-600">
-                <p className="font-bold text-gray-900 mb-1">Items Skipped or Errors:</p>
-                <ul className="list-disc pl-4 space-y-1">
+              <div className="w-full max-w-lg mt-2 text-left bg-rose-50/70 p-4 rounded-xl border border-rose-200 max-h-44 overflow-y-auto text-xs text-slate-700">
+                <p className="font-bold text-rose-900 mb-1.5">Rows Needing Correction ({importSummary.errors.length}):</p>
+                <ul className="space-y-2">
                   {importSummary.errors.map((e, idx) => (
-                    <li key={idx}>Row {e.row}: {e.sku || e.code ? `[${e.sku || e.code}] ` : ''}{e.error}</li>
+                    <li key={idx} className="bg-white p-2.5 rounded-lg border border-rose-100">
+                      <div className="font-bold text-rose-800">
+                        Row {e.row}{e.column ? ` • Column "${e.column}"` : ''}{e.sku || e.code ? ` (${e.sku || e.code})` : ''}: {e.error}
+                      </div>
+                      {e.correction && (
+                        <div className="text-[11px] text-slate-600 mt-0.5">
+                          Fix: {e.correction}
+                        </div>
+                      )}
+                    </li>
                   ))}
                 </ul>
               </div>

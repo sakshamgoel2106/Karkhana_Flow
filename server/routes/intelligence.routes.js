@@ -12,9 +12,11 @@ const {
 } = require('../controllers/intelligence.controller');
 
 const { protect, requireCompany } = require('../middleware/auth.middleware');
+const { validateObjectIds } = require('../middleware/validate.middleware');
 
 router.use(protect);
 router.use(requireCompany);
+router.param('productId', validateObjectIds('productId'));
 
 router.post('/refresh', refreshIntelligence);
 router.get('/overview', getOverview);

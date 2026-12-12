@@ -648,7 +648,8 @@ const PurchaseOrders = ({ defaultTab = 'orders' }) => {
                     <div className="col-span-2">
                       <input
                         type="number"
-                        min="1"
+                        min="0.0001"
+                        step="any"
                         required
                         value={line.orderedQuantity}
                         onChange={(e) => {
@@ -728,6 +729,7 @@ const PurchaseOrders = ({ defaultTab = 'orders' }) => {
                       <input
                         type="number"
                         min="0"
+                        step="any"
                         max={line.outstandingQuantity}
                         value={line.quantity}
                         onChange={(e) => {

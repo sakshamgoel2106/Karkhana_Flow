@@ -218,6 +218,7 @@ describe('Inventory Operations API', () => {
         items: [{ product: product._id, quantity: -10 }]
       });
     
-    expect(opRes.statusCode).toBe(500); // Mongoose validation error
+    expect(opRes.statusCode).toBe(400);
+    expect(opRes.body.code).toBe('VALIDATION_ERROR');
   });
 });
