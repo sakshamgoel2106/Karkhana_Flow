@@ -52,14 +52,14 @@ const Reservations = () => {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2.5">
-            <div className="p-2 bg-indigo-50 text-indigo-600 rounded-2xl">
+            <div className="p-2.5 bg-brand-50 text-brand-600 border border-brand-200 rounded-2xl">
               <Bookmark size={22} />
             </div>
-            <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">
+            <h1 className="text-2xl sm:text-3xl font-extrabold text-espresso-900 tracking-tight">
               Client Stock Reservations
             </h1>
           </div>
-          <p className="text-xs sm:text-sm text-slate-500 mt-1">
+          <p className="text-xs sm:text-sm text-espresso-500 mt-1">
             Available-To-Promise (ATP) hard stock allocations locked for enterprise client purchase orders.
           </p>
         </div>
@@ -80,31 +80,31 @@ const Reservations = () => {
       </div>
 
       {error && (
-        <div className="bg-rose-50 text-rose-700 p-4 rounded-2xl border border-rose-200 text-xs font-bold">
+        <div className="bg-red-50 text-red-700 p-4 rounded-2xl border border-red-200 text-xs font-bold">
           {error}
         </div>
       )}
 
       {loading ? (
-        <div className="bg-white rounded-3xl p-12 text-center text-slate-400 border border-slate-200/80 animate-pulse text-xs">
+        <div className="bg-[#FFFDF9] rounded-3xl p-12 text-center text-espresso-400 border border-espresso-200 animate-pulse text-xs">
           Loading client stock reservations...
         </div>
       ) : reservations.length === 0 ? (
-        <div className="bg-white rounded-3xl border border-slate-200/80 p-12 text-center flex flex-col items-center justify-center">
-          <div className="h-12 w-12 rounded-2xl bg-slate-100 flex items-center justify-center text-slate-400 mb-3">
+        <div className="bg-[#FFFDF9] rounded-3xl border border-espresso-200 shadow-editorial p-12 text-center flex flex-col items-center justify-center">
+          <div className="h-12 w-12 rounded-2xl bg-espresso-100 flex items-center justify-center text-espresso-400 mb-3">
             <Box size={24} />
           </div>
-          <p className="text-sm font-bold text-slate-800">No active reservations found</p>
-          <p className="text-xs text-slate-400 mt-1 max-w-sm">
+          <p className="text-sm font-bold text-espresso-900">No active reservations found</p>
+          <p className="text-xs text-espresso-500 mt-1 max-w-sm">
             All warehouse inventory is currently unallocated and Available-To-Promise (ATP).
           </p>
         </div>
       ) : (
-        <div className="bg-white rounded-3xl shadow-sm border border-slate-200/80 overflow-hidden">
+        <div className="bg-[#FFFDF9] rounded-3xl shadow-editorial border border-espresso-200 overflow-hidden">
           <div className="overflow-x-auto">
-            <table className="min-w-full divide-y divide-slate-100 text-xs">
-              <thead className="bg-slate-50/75">
-                <tr className="text-slate-400 uppercase tracking-wider font-extrabold text-left">
+            <table className="min-w-full divide-y divide-espresso-100 text-xs">
+              <thead className="bg-espresso-50/80">
+                <tr className="text-espresso-500 uppercase tracking-wider font-extrabold text-left">
                   <th className="px-6 py-3.5">Order Reference</th>
                   <th className="px-6 py-3.5">Product Item</th>
                   <th className="px-6 py-3.5">Assigned Facility</th>
@@ -113,33 +113,33 @@ const Reservations = () => {
                   <th className="px-6 py-3.5 text-right">Fulfillment Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-50">
+              <tbody className="divide-y divide-espresso-100/70">
                 {reservations.map((item) => (
-                  <tr key={item._id} className="hover:bg-slate-50/70 transition-colors">
+                  <tr key={item._id} className="hover:bg-espresso-50/70 transition-colors">
                     <td className="px-6 py-3.5 whitespace-nowrap">
-                      <span className="font-mono font-extrabold text-slate-900 bg-slate-100 px-2 py-0.5 rounded-md">
+                      <span className="font-mono font-extrabold text-espresso-900 bg-espresso-100 border border-espresso-200 px-2 py-0.5 rounded-md">
                         {item.orderReference || 'N/A'}
                       </span>
                     </td>
 
                     <td className="px-6 py-3.5 whitespace-nowrap">
-                      <div className="font-extrabold text-slate-900">{item.product?.name}</div>
-                      <div className="text-[11px] font-mono text-slate-400 mt-0.5">{item.product?.sku}</div>
+                      <div className="font-extrabold text-espresso-900">{item.product?.name}</div>
+                      <div className="text-[11px] font-mono text-espresso-400 mt-0.5">{item.product?.sku}</div>
                     </td>
 
-                    <td className="px-6 py-3.5 whitespace-nowrap text-slate-700 font-semibold">
+                    <td className="px-6 py-3.5 whitespace-nowrap text-espresso-700 font-semibold">
                       {item.warehouse?.name}
                     </td>
 
-                    <td className="px-6 py-3.5 whitespace-nowrap text-right font-extrabold text-slate-900 text-sm">
+                    <td className="px-6 py-3.5 whitespace-nowrap text-right font-extrabold text-espresso-900 text-sm tabular-nums">
                       {item.quantity}
                     </td>
 
                     <td className="px-6 py-3.5 whitespace-nowrap text-center">
                       <span className={`px-2.5 py-1 inline-flex text-[11px] font-extrabold rounded-full ${
-                        item.status === 'ACTIVE' ? 'bg-blue-50 text-blue-700 border border-blue-200' :
+                        item.status === 'ACTIVE' ? 'bg-brand-50 text-brand-700 border border-brand-200' :
                         item.status === 'FULFILLED' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' :
-                        'bg-slate-100 text-slate-700 border border-slate-200'
+                        'bg-espresso-100 text-espresso-700 border border-espresso-200'
                       }`}>
                         {item.status}
                       </span>

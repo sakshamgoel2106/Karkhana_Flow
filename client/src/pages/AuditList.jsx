@@ -52,14 +52,14 @@ const AuditList = () => {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2.5">
-            <div className="p-2 bg-indigo-50 text-indigo-600 rounded-2xl">
+            <div className="p-2.5 bg-brand-50 text-brand-600 border border-brand-200 rounded-2xl">
               <ClipboardCheck size={22} />
             </div>
-            <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">
+            <h1 className="text-2xl sm:text-3xl font-extrabold text-espresso-900 tracking-tight">
               Smart Stock Audits
             </h1>
           </div>
-          <p className="text-xs sm:text-sm text-slate-500 mt-1">
+          <p className="text-xs sm:text-sm text-espresso-500 mt-1">
             Physical cycle counting protocol with segregation of duties and automated ledger reconciliations.
           </p>
         </div>
@@ -79,9 +79,9 @@ const AuditList = () => {
             proTip="Separation of duties is strictly enforced: floor workers cannot approve their own counts, while Company Admins maintain supreme override authority."
           />
 
-          <Link 
-            to="/audits/new" 
-            className="bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 rounded-xl text-xs sm:text-sm font-bold shadow-md shadow-indigo-600/20 flex items-center gap-1.5 transition-all hover:scale-102 active:scale-98"
+          <Link
+            to="/audits/new"
+            className="bg-brand-600 hover:bg-brand-700 text-cream px-4 py-2 rounded-xl text-xs sm:text-sm font-bold shadow-terracotta flex items-center gap-1.5 transition-all"
           >
             <Plus size={16} /> New Audit Session
           </Link>
@@ -98,23 +98,23 @@ const AuditList = () => {
       )}
 
       {loading ? (
-        <div className="bg-white rounded-3xl p-12 text-center text-slate-400 border border-slate-200/80 animate-pulse text-xs">
+        <div className="bg-[#FFFDF9] rounded-3xl p-12 text-center text-espresso-400 border border-espresso-200 animate-pulse text-xs">
           Loading smart audit sessions...
         </div>
       ) : audits.length === 0 ? (
-        <div className="bg-white rounded-3xl border border-slate-200/80 p-12 text-center flex flex-col items-center justify-center">
-          <ClipboardCheck size={36} className="text-slate-300 mb-2" />
-          <p className="text-sm font-bold text-slate-800">No audit sessions recorded</p>
-          <p className="text-xs text-slate-400 mt-1 max-w-sm">
+        <div className="bg-[#FFFDF9] rounded-3xl border border-espresso-200 shadow-editorial p-12 text-center flex flex-col items-center justify-center">
+          <ClipboardCheck size={36} className="text-espresso-300 mb-2" />
+          <p className="text-sm font-bold text-espresso-900">No audit sessions recorded</p>
+          <p className="text-xs text-espresso-500 mt-1 max-w-sm">
             Launch a cycle count audit to verify theoretical computer stock against physical shelf counts.
           </p>
         </div>
       ) : (
-        <div className="bg-white rounded-3xl shadow-sm border border-slate-200/80 overflow-hidden">
+        <div className="bg-[#FFFDF9] rounded-3xl shadow-editorial border border-espresso-200 overflow-hidden">
           <div className="overflow-x-auto">
-            <table className="min-w-full divide-y divide-slate-100 text-xs">
-              <thead className="bg-slate-50/75">
-                <tr className="text-slate-400 uppercase tracking-wider font-extrabold text-left">
+            <table className="min-w-full divide-y divide-espresso-100 text-xs">
+              <thead className="bg-espresso-50/80">
+                <tr className="text-espresso-500 uppercase tracking-wider font-extrabold text-left">
                   <th className="px-6 py-3.5">Session Code</th>
                   <th className="px-6 py-3.5">Target Facility</th>
                   <th className="px-6 py-3.5">Initiated Date</th>
@@ -123,20 +123,20 @@ const AuditList = () => {
                   <th className="px-6 py-3.5 text-right">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-50">
+              <tbody className="divide-y divide-espresso-100/70">
                 {audits.map((audit) => {
                   const badge = getStatusBadge(audit.status);
                   return (
-                    <tr key={audit._id} className="hover:bg-slate-50/70 transition-colors">
-                      <td className="px-6 py-3.5 whitespace-nowrap font-mono font-extrabold text-slate-900">
+                    <tr key={audit._id} className="hover:bg-espresso-50/70 transition-colors">
+                      <td className="px-6 py-3.5 whitespace-nowrap font-mono font-extrabold text-espresso-900">
                         AUD-{audit._id.slice(-6).toUpperCase()}
                       </td>
 
-                      <td className="px-6 py-3.5 whitespace-nowrap text-slate-900 font-bold">
+                      <td className="px-6 py-3.5 whitespace-nowrap text-espresso-900 font-bold">
                         {audit.warehouse?.name || 'All Facilities'}
                       </td>
 
-                      <td className="px-6 py-3.5 whitespace-nowrap text-slate-500">
+                      <td className="px-6 py-3.5 whitespace-nowrap text-espresso-500">
                         {audit.createdAt && !isNaN(new Date(audit.createdAt).getTime())
                           ? new Date(audit.createdAt).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' })
                           : '-'}
@@ -148,15 +148,15 @@ const AuditList = () => {
                         </span>
                       </td>
 
-                      <td className="px-6 py-3.5 whitespace-nowrap text-slate-600 font-semibold">
+                      <td className="px-6 py-3.5 whitespace-nowrap text-espresso-600 font-semibold">
                         {audit.countedBy?.name || 'Unassigned'}
                       </td>
 
                       <td className="px-6 py-3.5 whitespace-nowrap text-right">
                         {audit.status === 'DRAFT' || audit.status === 'RECOUNT_REQUIRED' ? (
-                          <Link 
-                            to={`/audits/${audit._id}/count`} 
-                            className="bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 px-3 py-1.5 rounded-xl font-bold inline-flex items-center gap-1 text-xs shadow-2xs transition-colors"
+                          <Link
+                            to={`/audits/${audit._id}/count`}
+                            className="bg-brand-50 hover:bg-brand-100 text-brand-700 border border-brand-200 px-3 py-1.5 rounded-xl font-bold inline-flex items-center gap-1 text-xs shadow-2xs transition-colors"
                           >
                             <Edit size={14} /> Resume Counting
                           </Link>

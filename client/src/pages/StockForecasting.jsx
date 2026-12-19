@@ -42,14 +42,14 @@ const StockForecasting = () => {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2.5">
-            <div className="p-2 bg-indigo-50 text-indigo-600 rounded-2xl">
+            <div className="p-2.5 bg-brand-50 text-brand-600 border border-brand-200 rounded-2xl">
               <TrendingUp size={22} />
             </div>
-            <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">
+            <h1 className="text-2xl sm:text-3xl font-extrabold text-espresso-900 tracking-tight">
               Demand Forecasting & Runways
             </h1>
           </div>
-          <p className="text-xs sm:text-sm text-slate-500 mt-1">
+          <p className="text-xs sm:text-sm text-espresso-500 mt-1">
             Average Daily Usage (ADU) regression and automated replenishment runway projections.
           </p>
         </div>
@@ -72,7 +72,7 @@ const StockForecasting = () => {
           <select
             value={window}
             onChange={(e) => setWindow(e.target.value)}
-            className="border border-slate-200/80 rounded-2xl text-xs font-bold focus:ring-2 focus:ring-indigo-100 p-2 bg-white text-slate-700 shadow-2xs"
+            className="border border-espresso-200 rounded-2xl text-xs font-bold focus:outline-none focus:ring-2 focus:ring-brand-100 focus:border-brand-600 p-2.5 bg-[#FFFDF9] text-espresso-800 shadow-2xs"
           >
             <option value="7">7-Day Velocity Window</option>
             <option value="30">30-Day Velocity Window</option>
@@ -82,31 +82,31 @@ const StockForecasting = () => {
       </div>
 
       {error && (
-        <div className="bg-rose-50 text-rose-700 p-4 rounded-2xl border border-rose-200 text-xs font-bold">
+        <div className="bg-red-50 text-red-700 p-4 rounded-2xl border border-red-200 text-xs font-bold">
           {error}
         </div>
       )}
 
       {loading ? (
-        <div className="bg-white rounded-3xl p-12 text-center text-slate-400 border border-slate-200/80 animate-pulse text-xs">
+        <div className="bg-[#FFFDF9] rounded-3xl p-12 text-center text-espresso-400 border border-espresso-200 animate-pulse text-xs">
           Calculating consumption velocity regressions...
         </div>
       ) : forecastData.length === 0 ? (
-        <div className="bg-white rounded-3xl border border-slate-200/80 p-12 text-center flex flex-col items-center justify-center">
-          <div className="h-12 w-12 rounded-2xl bg-slate-100 flex items-center justify-center text-slate-400 mb-3">
+        <div className="bg-[#FFFDF9] rounded-3xl border border-espresso-200 shadow-editorial p-12 text-center flex flex-col items-center justify-center">
+          <div className="h-12 w-12 rounded-2xl bg-espresso-100 flex items-center justify-center text-espresso-400 mb-3">
             <Box size={24} />
           </div>
-          <p className="text-sm font-bold text-slate-800">No historical deliveries to project</p>
-          <p className="text-xs text-slate-400 mt-1 max-w-sm">
+          <p className="text-sm font-bold text-espresso-900">No historical deliveries to project</p>
+          <p className="text-xs text-espresso-500 mt-1 max-w-sm">
             Once outbound customer dispatches occur, consumption velocity and runway graphs will populate automatically.
           </p>
         </div>
       ) : (
-        <div className="bg-white rounded-3xl shadow-sm border border-slate-200/80 overflow-hidden">
+        <div className="bg-[#FFFDF9] rounded-3xl shadow-editorial border border-espresso-200 overflow-hidden">
           <div className="overflow-x-auto">
-            <table className="min-w-full divide-y divide-slate-100 text-xs">
-              <thead className="bg-slate-50/75">
-                <tr className="text-slate-400 uppercase tracking-wider font-extrabold text-left">
+            <table className="min-w-full divide-y divide-espresso-100 text-xs">
+              <thead className="bg-espresso-50/80">
+                <tr className="text-espresso-500 uppercase tracking-wider font-extrabold text-left">
                   <th className="px-6 py-3.5">Product Item</th>
                   <th className="px-6 py-3.5">Warehouse Location</th>
                   <th className="px-6 py-3.5 text-right">Available Stock</th>
@@ -115,36 +115,36 @@ const StockForecasting = () => {
                   <th className="px-6 py-3.5 text-center">Supply Status</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-50">
+              <tbody className="divide-y divide-espresso-100/70">
                 {forecastData.map((item, index) => {
                   const days = item.estimatedDaysRemaining;
                   const badge = getStatusBadge(item.status, days);
                   return (
-                    <tr key={index} className="hover:bg-slate-50/70 transition-colors">
+                    <tr key={index} className="hover:bg-espresso-50/70 transition-colors">
                       <td className="px-6 py-3.5 whitespace-nowrap">
-                        <div className="font-extrabold text-slate-900">{item.product?.name}</div>
-                        <div className="text-[11px] font-mono text-slate-400 mt-0.5">{item.product?.sku}</div>
+                        <div className="font-extrabold text-espresso-900">{item.product?.name}</div>
+                        <div className="text-[11px] font-mono text-espresso-400 mt-0.5">{item.product?.sku}</div>
                       </td>
 
-                      <td className="px-6 py-3.5 whitespace-nowrap text-slate-700 font-semibold">
+                      <td className="px-6 py-3.5 whitespace-nowrap text-espresso-700 font-semibold">
                         {item.warehouse?.name}
                       </td>
 
-                      <td className="px-6 py-3.5 whitespace-nowrap text-right font-extrabold text-slate-900">
+                      <td className="px-6 py-3.5 whitespace-nowrap text-right font-extrabold text-espresso-900 tabular-nums">
                         {item.availableStock?.toLocaleString()}
                       </td>
 
-                      <td className="px-6 py-3.5 whitespace-nowrap text-right font-mono text-slate-600 font-bold">
+                      <td className="px-6 py-3.5 whitespace-nowrap text-right font-mono text-espresso-600 font-bold tabular-nums">
                         {item.averageDailyUsage ? item.averageDailyUsage.toFixed(2) : '0.00'} / day
                       </td>
 
-                      <td className="px-6 py-3.5 whitespace-nowrap text-right font-extrabold text-slate-900 text-sm">
+                      <td className="px-6 py-3.5 whitespace-nowrap text-right font-extrabold text-espresso-900 text-sm tabular-nums">
                         {days !== null ? (
-                          <span className={days <= 7 ? 'text-rose-600' : days <= 14 ? 'text-amber-600' : 'text-slate-900'}>
+                          <span className={days <= 7 ? 'text-red-600' : days <= 14 ? 'text-amber-700' : 'text-espresso-900'}>
                             {Math.ceil(days)} days
                           </span>
                         ) : (
-                          <span className="text-slate-400 font-normal">Indefinite</span>
+                          <span className="text-espresso-400 font-normal">Indefinite</span>
                         )}
                       </td>
 

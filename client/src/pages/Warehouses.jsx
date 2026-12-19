@@ -54,14 +54,14 @@ const Warehouses = () => {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2.5">
-            <div className="p-2 bg-indigo-50 text-indigo-600 rounded-2xl">
+            <div className="p-2.5 bg-brand-50 text-brand-600 border border-brand-200 rounded-2xl">
               <Building2 size={22} />
             </div>
-            <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">
+            <h1 className="text-2xl sm:text-3xl font-extrabold text-espresso-900 tracking-tight">
               Warehouses & Distribution Hubs
             </h1>
           </div>
-          <p className="text-xs sm:text-sm text-slate-500 mt-1">
+          <p className="text-xs sm:text-sm text-espresso-500 mt-1">
             Regional distribution centers, fulfillment facilities, and domestic inventory nodes.
           </p>
         </div>
@@ -85,13 +85,13 @@ const Warehouses = () => {
             <div className="flex items-center gap-2">
               <button
                 onClick={() => setShowBulkModal(true)}
-                className="bg-emerald-600 hover:bg-emerald-700 text-white px-3.5 py-2 rounded-xl font-bold shadow-md shadow-emerald-600/20 flex items-center gap-1.5 transition-all text-xs sm:text-sm hover:scale-102 active:scale-98"
+                className="bg-espresso-900 hover:bg-espresso-800 text-cream px-3.5 py-2 rounded-xl font-bold shadow-sm flex items-center gap-1.5 transition-all text-xs sm:text-sm"
               >
-                <FileSpreadsheet size={16} /> Bulk Import
+                <FileSpreadsheet size={16} className="text-brand-400" /> Bulk Import
               </button>
-              <Link 
-                to="/warehouses/new" 
-                className="bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 rounded-xl font-bold shadow-md shadow-indigo-600/20 flex items-center gap-1.5 transition-all text-xs sm:text-sm hover:scale-102 active:scale-98"
+              <Link
+                to="/warehouses/new"
+                className="bg-brand-600 hover:bg-brand-700 text-cream px-4 py-2 rounded-xl font-bold shadow-terracotta flex items-center gap-1.5 transition-all text-xs sm:text-sm"
               >
                 <Plus size={16} /> New Warehouse
               </Link>
@@ -101,7 +101,7 @@ const Warehouses = () => {
       </div>
 
       {error && (
-        <div className="bg-rose-50 text-rose-700 p-4 rounded-2xl border border-rose-200 text-xs font-bold">
+        <div className="bg-red-50 text-red-700 p-4 rounded-2xl border border-red-200 text-xs font-bold">
           {error}
         </div>
       )}
@@ -110,37 +110,37 @@ const Warehouses = () => {
       {loading ? (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 animate-pulse">
           {[...Array(3)].map((_, i) => (
-            <div key={i} className="h-48 bg-slate-200/80 rounded-3xl"></div>
+            <div key={i} className="h-48 bg-espresso-200/60 rounded-3xl"></div>
           ))}
         </div>
       ) : warehouses.length === 0 ? (
-        <div className="bg-white rounded-3xl border border-slate-200/80 p-12 flex flex-col items-center justify-center text-center">
-          <div className="h-12 w-12 rounded-2xl bg-slate-100 flex items-center justify-center text-slate-400 mb-3">
+        <div className="bg-[#FFFDF9] rounded-3xl border border-espresso-200 shadow-editorial p-12 flex flex-col items-center justify-center text-center">
+          <div className="h-12 w-12 rounded-2xl bg-espresso-100 flex items-center justify-center text-espresso-400 mb-3">
             <MapPin size={24} />
           </div>
-          <p className="text-sm font-bold text-slate-800">No warehouses configured</p>
-          <p className="text-xs text-slate-400 mt-1 max-w-sm">
+          <p className="text-sm font-bold text-espresso-900">No warehouses configured</p>
+          <p className="text-xs text-espresso-500 mt-1 max-w-sm">
             Create your primary warehouse hub to begin managing regional inventory.
           </p>
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
           {warehouses.map((warehouse) => (
-            <div 
-              key={warehouse._id} 
-              className="bg-white rounded-3xl shadow-sm border border-slate-200/80 p-6 flex flex-col justify-between hover:shadow-lg hover:-translate-y-1 transition-all duration-200 group"
+            <div
+              key={warehouse._id}
+              className="bg-[#FFFDF9] rounded-3xl shadow-editorial border border-espresso-200 p-6 flex flex-col justify-between hover:shadow-editorial-lg hover:-translate-y-1 transition-all duration-200 group"
             >
               <div>
                 <div className="flex justify-between items-start mb-3">
                   <div className="flex items-center gap-2.5">
-                    <div className="h-10 w-10 rounded-2xl bg-gradient-to-tr from-indigo-50 to-indigo-100 border border-indigo-200/60 flex items-center justify-center text-indigo-700 font-extrabold">
+                    <div className="h-10 w-10 rounded-2xl bg-gradient-to-tr from-brand-50 to-brand-100 border border-brand-200 flex items-center justify-center text-brand-700 font-extrabold">
                       <Building2 size={20} />
                     </div>
                     <div>
-                      <h3 className="text-base font-extrabold text-slate-900 group-hover:text-indigo-600 transition-colors">
+                      <h3 className="text-base font-extrabold text-espresso-900 group-hover:text-brand-600 transition-colors">
                         {warehouse.name}
                       </h3>
-                      <span className="text-[10px] font-mono font-bold text-indigo-700 bg-indigo-50 border border-indigo-100 px-2 py-0.5 rounded-md inline-block mt-0.5">
+                      <span className="text-[10px] font-mono font-bold text-brand-700 bg-brand-50 border border-brand-200 px-2 py-0.5 rounded-md inline-block mt-0.5">
                         Code: {warehouse.code}
                       </span>
                     </div>
@@ -148,26 +148,26 @@ const Warehouses = () => {
 
                   <span className={`px-2.5 py-1 text-[11px] font-extrabold rounded-full flex items-center gap-1 ${
                     warehouse.isActive !== false
-                      ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' 
-                      : 'bg-slate-100 text-slate-700 border border-slate-200'
+                      ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                      : 'bg-espresso-100 text-espresso-700 border border-espresso-200'
                   }`}>
-                    <span className={`w-1.5 h-1.5 rounded-full ${warehouse.isActive !== false ? 'bg-emerald-500' : 'bg-slate-400'}`}></span>
+                    <span className={`w-1.5 h-1.5 rounded-full ${warehouse.isActive !== false ? 'bg-emerald-500' : 'bg-espresso-400'}`}></span>
                     {warehouse.isActive !== false ? 'Active' : 'Inactive'}
                   </span>
                 </div>
-                
-                <div className="mt-4 p-3 bg-slate-50/75 rounded-2xl border border-slate-100 text-slate-600 text-xs">
+
+                <div className="mt-4 p-3 bg-espresso-50/75 rounded-2xl border border-espresso-200/70 text-espresso-600 text-xs">
                   <p className="flex items-start gap-2">
-                    <MapPin size={16} className="mt-0.5 shrink-0 text-slate-400" />
-                    <span className="font-medium text-slate-700">{warehouse.location || 'Location not specified'}</span>
+                    <MapPin size={16} className="mt-0.5 shrink-0 text-espresso-400" />
+                    <span className="font-medium text-espresso-700">{warehouse.location || 'Location not specified'}</span>
                   </p>
                 </div>
               </div>
-              
-              <div className="flex items-center justify-between pt-5 mt-4 border-t border-slate-100">
+
+              <div className="flex items-center justify-between pt-5 mt-4 border-t border-espresso-100">
                 <Link
                   to={`/stock-overview?warehouse=${warehouse._id}`}
-                  className="text-xs font-bold text-slate-600 hover:text-indigo-600 flex items-center gap-1 transition-colors"
+                  className="text-xs font-bold text-espresso-600 hover:text-brand-600 flex items-center gap-1 transition-colors"
                 >
                   <Layers size={14} /> Stock Matrix
                 </Link>
@@ -175,23 +175,23 @@ const Warehouses = () => {
                 <div className="flex items-center gap-2">
                   {isCompanyAdmin ? (
                     <>
-                      <Link 
-                        to={`/warehouses/${warehouse._id}/edit`} 
-                        className="p-1.5 hover:bg-indigo-50 text-indigo-600 rounded-lg inline-flex items-center transition-colors"
+                      <Link
+                        to={`/warehouses/${warehouse._id}/edit`}
+                        className="p-1.5 hover:bg-brand-50 text-brand-600 rounded-lg inline-flex items-center transition-colors"
                         title="Edit Hub"
                       >
                         <Edit size={16} />
                       </Link>
-                      <button 
-                        onClick={() => handleDelete(warehouse._id, warehouse.name)} 
-                        className="p-1.5 hover:bg-rose-50 text-rose-600 rounded-lg inline-flex items-center transition-colors"
+                      <button
+                        onClick={() => handleDelete(warehouse._id, warehouse.name)}
+                        className="p-1.5 hover:bg-red-50 text-red-600 rounded-lg inline-flex items-center transition-colors"
                         title="Delete Hub"
                       >
                         <Trash2 size={16} />
                       </button>
                     </>
                   ) : (
-                    <span className="text-slate-400 text-[11px] font-semibold italic">Assigned Facility</span>
+                    <span className="text-espresso-400 text-[11px] font-semibold italic">Assigned Facility</span>
                   )}
                 </div>
               </div>

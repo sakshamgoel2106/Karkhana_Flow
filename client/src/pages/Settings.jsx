@@ -119,17 +119,17 @@ const Settings = () => {
   return (
     <div className="max-w-5xl mx-auto space-y-8 pb-16">
       {/* Header Banner */}
-      <div className="bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 rounded-2xl p-6 sm:p-8 text-white shadow-xl flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+      <div className="bg-gradient-to-br from-espresso-950 via-espresso-900 to-[#3D1D14] rounded-3xl p-6 sm:p-8 text-cream shadow-editorial-lg border border-white/10 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <div>
-          <div className="flex items-center gap-3">
-            <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">
+          <div className="flex items-center gap-3 flex-wrap">
+            <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-cream">
               Company & Enterprise Settings
             </h1>
-            <span className="bg-indigo-500/20 text-indigo-300 border border-indigo-400/30 text-xs font-bold px-3 py-1 rounded-full uppercase tracking-wider">
+            <span className="bg-brand-500/20 text-brand-300 border border-brand-400/30 text-xs font-bold px-3 py-1 rounded-full uppercase tracking-wider font-mono">
               {code}
             </span>
           </div>
-          <p className="text-gray-400 text-sm mt-1">
+          <p className="text-cream/70 text-sm mt-1">
             Configure Indian tax compliance, facility network governance, and automated stock thresholds.
           </p>
         </div>
@@ -143,25 +143,25 @@ const Settings = () => {
 
       <form onSubmit={handleSaveSettings} className="space-y-8">
         {/* Section 1: Indian Business Registration & Headquarters */}
-        <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6 sm:p-8 space-y-6">
-          <div className="flex items-center gap-3 pb-4 border-b border-gray-100">
-            <div className="p-2.5 rounded-xl bg-indigo-50 text-indigo-600">
+        <div className="bg-[#FFFDF9] rounded-3xl shadow-editorial border border-espresso-200 p-6 sm:p-8 space-y-6">
+          <div className="flex items-center gap-3 pb-4 border-b border-espresso-100">
+            <div className="p-2.5 rounded-xl bg-brand-50 text-brand-600 border border-brand-200">
               <Landmark size={22} />
             </div>
             <div>
-              <h2 className="text-lg font-bold text-gray-900">Legal Entity & Tax Information</h2>
-              <p className="text-xs text-gray-500">Official Indian registration details for invoicing & stock transfer e-way bills</p>
+              <h2 className="text-lg font-bold text-espresso-900">Legal Entity & Tax Information</h2>
+              <p className="text-xs text-espresso-500">Official Indian registration details for invoicing & stock transfer e-way bills</p>
             </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
-            <div className="sm:col-span-2 p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
+            <div className="sm:col-span-2 p-4 rounded-2xl bg-espresso-50/80 border border-espresso-200 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <label className="block text-xs font-bold uppercase tracking-wider text-gray-700">
+                  <label className="block text-xs font-bold uppercase tracking-wider text-espresso-700">
                     Industry Preset
                   </label>
-                  <p className="text-[11px] text-gray-500 mt-0.5">
+                  <p className="text-[11px] text-espresso-500 mt-0.5">
                     Sets recommended policy defaults while allowing each product to choose its own tracking method.
                   </p>
                 </div>
@@ -173,7 +173,7 @@ const Settings = () => {
                       setRequireTransferApproval(selectedPreset.defaults.requireTransferApproval);
                       toast.success(`Loaded ${selectedPreset.label} recommended defaults below. Click Save to persist.`);
                     }}
-                    className="text-xs font-bold bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 px-3 py-1.5 rounded-lg transition-colors"
+                    className="text-xs font-bold bg-brand-50 hover:bg-brand-100 text-brand-700 border border-brand-200 px-3 py-1.5 rounded-xl transition-colors"
                   >
                     Load Preset Defaults into Form
                   </button>
@@ -185,7 +185,7 @@ const Settings = () => {
                   value={industryPreset}
                   onChange={(e) => setIndustryPreset(e.target.value)}
                   disabled={!isCompanyAdmin}
-                  className="w-full px-4 py-2.5 bg-white border border-gray-200 rounded-xl text-sm font-semibold text-gray-800 disabled:opacity-60"
+                  className="w-full px-4 py-2.5 bg-[#FFFDF9] border border-espresso-200 rounded-xl text-sm font-semibold text-espresso-900 disabled:opacity-60"
                 >
                   {INDUSTRY_PRESET_LIST.map((p) => (
                     <option key={p.code} value={p.code}>
@@ -194,14 +194,14 @@ const Settings = () => {
                   ))}
                 </select>
 
-                <div className="bg-white rounded-xl border border-slate-200 p-3 text-xs space-y-1.5">
-                  <div className="font-bold text-slate-800">{selectedPreset.label} Recommended Baseline:</div>
-                  <div className="text-[11px] text-slate-600">{selectedPreset.notes}</div>
+                <div className="bg-[#FFFDF9] rounded-xl border border-espresso-200 p-3 text-xs space-y-1.5">
+                  <div className="font-bold text-espresso-900">{selectedPreset.label} Recommended Baseline:</div>
+                  <div className="text-[11px] text-espresso-600">{selectedPreset.notes}</div>
                   <div className="flex flex-wrap gap-1.5 pt-1">
-                    <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-semibold text-[10px]">
+                    <span className="px-2 py-0.5 rounded bg-espresso-100 text-espresso-700 font-semibold text-[10px]">
                       Threshold: {selectedPreset.defaults.lowStockThreshold}
                     </span>
-                    <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-semibold text-[10px]">
+                    <span className="px-2 py-0.5 rounded bg-espresso-100 text-espresso-700 font-semibold text-[10px]">
                       Transfer Approval: {selectedPreset.defaults.requireTransferApproval ? 'Required' : 'Optional'}
                     </span>
                     {selectedPreset.recommendedTrackingModes.map((m) => {
@@ -227,7 +227,7 @@ const Settings = () => {
             </div>
 
             <div>
-              <label className="block text-xs font-bold uppercase tracking-wider text-gray-700 mb-2">
+              <label className="block text-xs font-bold uppercase tracking-wider text-espresso-700 mb-2">
                 Registered Company Name
               </label>
               <input
@@ -235,26 +235,26 @@ const Settings = () => {
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 disabled={!isCompanyAdmin}
-                className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500 text-gray-900 font-medium text-sm disabled:opacity-60 disabled:cursor-not-allowed"
+                className="w-full px-4 py-2.5 bg-espresso-50 border border-espresso-200 rounded-xl focus:bg-[#FFFDF9] focus:outline-none focus:ring-2 focus:ring-brand-500 text-espresso-900 font-medium text-sm disabled:opacity-60 disabled:cursor-not-allowed"
                 required
               />
             </div>
 
             <div>
-              <label className="block text-xs font-bold uppercase tracking-wider text-gray-700 mb-2">
+              <label className="block text-xs font-bold uppercase tracking-wider text-espresso-700 mb-2">
                 Company Identifier Code
               </label>
               <input
                 type="text"
                 value={code}
                 disabled
-                className="w-full px-4 py-2.5 bg-gray-100 border border-gray-200 rounded-xl font-mono text-gray-600 text-sm font-semibold cursor-not-allowed"
+                className="w-full px-4 py-2.5 bg-espresso-100 border border-espresso-200 rounded-xl font-mono text-espresso-600 text-sm font-semibold cursor-not-allowed"
               />
-              <span className="text-[11px] text-gray-400 mt-1 block">Assigned during tenant organization setup.</span>
+              <span className="text-[11px] text-espresso-400 mt-1 block">Assigned during tenant organization setup.</span>
             </div>
 
             <div>
-              <label className="block text-xs font-bold uppercase tracking-wider text-gray-700 mb-2">
+              <label className="block text-xs font-bold uppercase tracking-wider text-espresso-700 mb-2">
                 GSTIN (Goods and Services Tax ID)
               </label>
               <input
@@ -264,9 +264,9 @@ const Settings = () => {
                 disabled={!isCompanyAdmin}
                 placeholder="e.g. 27ABCDE1234F1Z5"
                 maxLength={15}
-                className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500 text-gray-900 font-mono font-semibold text-sm disabled:opacity-60"
+                className="w-full px-4 py-2.5 bg-espresso-50 border border-espresso-200 rounded-xl focus:bg-[#FFFDF9] focus:outline-none focus:ring-2 focus:ring-brand-500 text-espresso-900 font-mono font-semibold text-sm disabled:opacity-60"
               />
-              <span className="text-[11px] text-gray-400 mt-1 block">15-digit PAN-based Indian GST identifier.</span>
+              <span className="text-[11px] text-espresso-400 mt-1 block">15-digit PAN-based Indian GST identifier.</span>
             </div>
 
             <div>
@@ -351,14 +351,14 @@ const Settings = () => {
         </div>
 
         {/* Section 2: Supply Chain Policies & Inventory Governance */}
-        <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6 sm:p-8 space-y-6">
-          <div className="flex items-center gap-3 pb-4 border-b border-gray-100">
-            <div className="p-2.5 rounded-xl bg-purple-50 text-purple-600">
+        <div className="bg-[#FFFDF9] rounded-2xl shadow-editorial border border-espresso-200/80 p-6 sm:p-8 space-y-6">
+          <div className="flex items-center gap-3 pb-4 border-b border-espresso-200/70">
+            <div className="p-2.5 rounded-xl bg-brand-50 text-brand-600 border border-brand-200/60">
               <Sliders size={22} />
             </div>
             <div>
-              <h2 className="text-lg font-bold text-gray-900">Operational Policies & Guardrails</h2>
-              <p className="text-xs text-gray-500">Governance policies for multi-warehouse transfers and valuation models</p>
+              <h2 className="text-lg font-bold text-espresso-900">Operational Policies & Guardrails</h2>
+              <p className="text-xs text-espresso-500">Governance policies for multi-warehouse transfers and valuation models</p>
             </div>
           </div>
 
@@ -393,7 +393,7 @@ const Settings = () => {
                   value={industryPreset}
                   onChange={(e) => setIndustryPreset(e.target.value)}
                   disabled={!isCompanyAdmin}
-                  className="w-full px-4 py-2.5 bg-white border border-gray-200 rounded-xl text-sm font-semibold text-gray-800 disabled:opacity-60"
+                  className="w-full px-4 py-2.5 bg-[#FFFDF9] border border-espresso-200 rounded-xl text-sm font-semibold text-espresso-900 disabled:opacity-60"
                 >
                   {INDUSTRY_PRESET_LIST.map((p) => (
                     <option key={p.code} value={p.code}>
@@ -402,14 +402,14 @@ const Settings = () => {
                   ))}
                 </select>
 
-                <div className="bg-white rounded-xl border border-slate-200 p-3 text-xs space-y-1.5">
-                  <div className="font-bold text-slate-800">{selectedPreset.label} Recommended Baseline:</div>
-                  <div className="text-[11px] text-slate-600">{selectedPreset.notes}</div>
+                <div className="bg-[#FFFDF9] rounded-xl border border-espresso-200 p-3 text-xs space-y-1.5">
+                  <div className="font-bold text-espresso-900">{selectedPreset.label} Recommended Baseline:</div>
+                  <div className="text-[11px] text-espresso-600">{selectedPreset.notes}</div>
                   <div className="flex flex-wrap gap-1.5 pt-1">
-                    <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-semibold text-[10px]">
+                    <span className="px-2 py-0.5 rounded bg-espresso-100 text-espresso-700 font-semibold text-[10px]">
                       Threshold: {selectedPreset.defaults.lowStockThreshold}
                     </span>
-                    <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-semibold text-[10px]">
+                    <span className="px-2 py-0.5 rounded bg-espresso-100 text-espresso-700 font-semibold text-[10px]">
                       Transfer Approval: {selectedPreset.defaults.requireTransferApproval ? 'Required' : 'Optional'}
                     </span>
                     {selectedPreset.recommendedTrackingModes.map((m) => {
@@ -518,7 +518,7 @@ const Settings = () => {
                   disabled={!isCompanyAdmin}
                   className="sr-only peer"
                 />
-                <div className="w-11 h-6 bg-gray-300 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-indigo-600"></div>
+                <div className="w-11 h-6 bg-espresso-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-espresso-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-brand-600"></div>
               </label>
             </div>
           </div>
@@ -530,7 +530,7 @@ const Settings = () => {
             <button
               type="submit"
               disabled={saving}
-              className="flex items-center gap-2 px-8 py-3 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl shadow-lg hover:shadow-indigo-500/25 transition-all disabled:opacity-50"
+              className="flex items-center gap-2 px-8 py-3 bg-gradient-to-r from-brand-600 to-brand-700 hover:from-brand-500 hover:to-brand-600 text-cream-50 font-bold rounded-xl shadow-terracotta transition-all disabled:opacity-50"
             >
               <Save size={18} />
               {saving ? 'Saving Changes...' : 'Save Enterprise Settings'}

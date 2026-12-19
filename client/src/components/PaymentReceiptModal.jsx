@@ -55,15 +55,15 @@ const PaymentReceiptModal = ({ isOpen, onClose, payment, invoice, company }) => 
   const invoiceTotal = payment.invoiceTotalAmount || invoice?.totalAmount || 0;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-slate-950/80 backdrop-blur-md overflow-y-auto animate-in fade-in duration-200">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-espresso-950/80 backdrop-blur-md overflow-y-auto animate-in fade-in duration-200">
       
       {/* Modal Container */}
-      <div className="bg-white rounded-3xl shadow-2xl border border-slate-300 w-full max-w-2xl max-h-[95vh] flex flex-col overflow-hidden my-auto print:shadow-none print:border-none print:m-0 print:max-h-none print:w-full print:rounded-none">
+      <div className="bg-[#FFFDF9] rounded-3xl shadow-editorial-lg border border-espresso-200 w-full max-w-2xl max-h-[95vh] flex flex-col overflow-hidden my-auto print:shadow-none print:border-none print:m-0 print:max-h-none print:w-full print:rounded-none">
         
         {/* Top Control Header (Hidden when printed) */}
-        <div className="px-6 py-3.5 bg-slate-950 text-white flex items-center justify-between border-b border-slate-800 print:hidden">
+        <div className="px-6 py-3.5 bg-espresso-950 text-cream flex items-center justify-between border-b border-white/10 print:hidden">
           <div className="flex items-center gap-2.5">
-            <div className="p-2 rounded-xl bg-emerald-500/20 text-emerald-400 border border-emerald-400/30">
+            <div className="p-2 rounded-xl bg-brand-500/20 text-brand-300 border border-brand-400/30">
               <CheckCircle2 size={18} />
             </div>
             <div>
@@ -73,14 +73,14 @@ const PaymentReceiptModal = ({ isOpen, onClose, payment, invoice, company }) => 
                   Verified Payment Receipt
                 </span>
               </div>
-              <p className="text-[11px] text-slate-400">Issued for Invoice {invoiceNo}</p>
+              <p className="text-[11px] text-cream/65">Issued for Invoice {invoiceNo}</p>
             </div>
           </div>
 
           <div className="flex items-center gap-2">
             <button
               onClick={copyReceiptNo}
-              className="px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold flex items-center gap-1 transition-colors border border-slate-700"
+              className="px-2.5 py-1.5 rounded-xl bg-espresso-800 hover:bg-espresso-700 text-cream/85 text-xs font-semibold flex items-center gap-1 transition-colors border border-white/10"
             >
               <Copy size={13} /> Copy Ref
             </button>
@@ -92,7 +92,7 @@ const PaymentReceiptModal = ({ isOpen, onClose, payment, invoice, company }) => 
             </button>
             <button
               onClick={onClose}
-              className="p-1 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
+              className="p-1 rounded-xl text-cream/70 hover:text-cream hover:bg-white/10 transition-colors"
             >
               <X size={20} />
             </button>
@@ -112,7 +112,7 @@ const PaymentReceiptModal = ({ isOpen, onClose, payment, invoice, company }) => 
             <div className="border-b-2 border-slate-900 pb-4 mb-4 flex flex-col sm:flex-row justify-between items-start gap-4">
               <div>
                 <div className="flex items-center gap-2">
-                  <div className="w-7 h-7 rounded bg-slate-900 text-white font-black flex items-center justify-center text-xs">
+                  <div className="w-7 h-7 rounded bg-espresso-900 text-cream-50 font-black flex items-center justify-center text-xs">
                     {companyInitials}
                   </div>
                   <h2 className="text-base font-extrabold uppercase tracking-tight text-slate-900">

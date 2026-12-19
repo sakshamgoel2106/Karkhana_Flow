@@ -275,14 +275,14 @@ const PurchaseOrders = ({ defaultTab = 'orders' }) => {
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-center gap-3">
-          <div className="p-2.5 bg-indigo-50 text-indigo-600 rounded-2xl">
+          <div className="p-2.5 bg-brand-50 text-brand-600 border border-brand-200 rounded-2xl">
             <ClipboardList size={24} />
           </div>
           <div>
-            <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">
+            <h1 className="text-2xl sm:text-3xl font-extrabold text-espresso-900 tracking-tight">
               Suppliers & Purchase Orders
             </h1>
-            <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
+            <p className="text-xs sm:text-sm text-espresso-500 mt-0.5">
               Approve vendor orders, post partial/full receipts into warehouse stock & ledger, or cancel remaining quantities.
             </p>
           </div>
@@ -292,7 +292,7 @@ const PurchaseOrders = ({ defaultTab = 'orders' }) => {
           <button
             type="button"
             onClick={loadAll}
-            className="p-2 px-3 bg-white hover:bg-slate-50 border border-slate-200 text-slate-600 rounded-xl text-xs font-bold flex items-center gap-1.5"
+            className="p-2 px-3 bg-[#FFFDF9] hover:bg-espresso-100 border border-espresso-200 text-espresso-700 rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-2xs"
           >
             <RefreshCw size={14} className={loading ? 'animate-spin' : ''} /> Refresh
           </button>
@@ -301,14 +301,14 @@ const PurchaseOrders = ({ defaultTab = 'orders' }) => {
               <button
                 type="button"
                 onClick={() => setSupplierModalOpen(true)}
-                className="px-3.5 py-2 bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 rounded-xl text-xs font-bold flex items-center gap-1.5"
+                className="px-3.5 py-2 bg-[#FFFDF9] hover:bg-espresso-100 border border-espresso-200 text-espresso-800 rounded-xl text-xs font-bold flex items-center gap-1.5"
               >
                 <Building2 size={15} /> New Supplier
               </button>
               <button
                 type="button"
                 onClick={() => setPoModalOpen(true)}
-                className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-md shadow-indigo-600/20"
+                className="px-4 py-2 bg-brand-600 hover:bg-brand-700 text-cream rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-terracotta"
               >
                 <Plus size={15} /> New Purchase Order
               </button>
@@ -319,12 +319,12 @@ const PurchaseOrders = ({ defaultTab = 'orders' }) => {
 
       {/* Mode Tabs */}
       <div className="flex items-center justify-between flex-wrap gap-3">
-        <div className="inline-flex bg-slate-200/70 p-1 rounded-2xl text-xs font-bold">
+        <div className="inline-flex bg-espresso-200/70 p-1 rounded-2xl text-xs font-bold">
           <button
             type="button"
             onClick={() => setActiveTab('orders')}
             className={`px-4 py-2 rounded-xl transition-all ${
-              activeTab === 'orders' ? 'bg-white text-indigo-700 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+              activeTab === 'orders' ? 'bg-white text-brand-700 shadow-xs' : 'text-espresso-600 hover:text-espresso-900'
             }`}
           >
             Purchase Orders ({orders.length})
@@ -333,7 +333,7 @@ const PurchaseOrders = ({ defaultTab = 'orders' }) => {
             type="button"
             onClick={() => setActiveTab('suppliers')}
             className={`px-4 py-2 rounded-xl transition-all ${
-              activeTab === 'suppliers' ? 'bg-white text-indigo-700 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+              activeTab === 'suppliers' ? 'bg-white text-brand-700 shadow-xs' : 'text-espresso-600 hover:text-espresso-900'
             }`}
           >
             Suppliers ({suppliers.length})
@@ -342,13 +342,13 @@ const PurchaseOrders = ({ defaultTab = 'orders' }) => {
 
         {activeTab === 'orders' && (
           <div className="relative w-full sm:w-72">
-            <Search size={15} className="absolute left-3 top-2.5 text-slate-400" />
+            <Search size={15} className="absolute left-3 top-2.5 text-espresso-400" />
             <input
               type="text"
               placeholder="Search PO#, supplier, warehouse, SKU..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="w-full pl-9 pr-3 py-1.5 text-xs bg-white border border-slate-200 rounded-xl"
+              className="w-full pl-9 pr-3 py-1.5 text-xs bg-[#FFFDF9] border border-espresso-200 rounded-xl text-espresso-900 focus:outline-none focus:border-brand-600"
             />
           </div>
         )}
@@ -363,7 +363,7 @@ const PurchaseOrders = ({ defaultTab = 'orders' }) => {
                 type="button"
                 onClick={() => setStatusFilter(st)}
                 className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
-                  statusFilter === st ? 'bg-indigo-600 text-white' : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'
+                  statusFilter === st ? 'bg-brand-600 text-cream shadow-2xs' : 'bg-[#FFFDF9] border border-espresso-200 text-espresso-600 hover:bg-espresso-100'
                 }`}
               >
                 {st === 'ALL' ? 'All Orders' : st.replace('_', ' ')}
@@ -372,24 +372,24 @@ const PurchaseOrders = ({ defaultTab = 'orders' }) => {
           </div>
 
           {loading ? (
-            <div className="bg-white rounded-3xl p-12 text-center text-xs text-slate-400">Loading purchase orders...</div>
+            <div className="bg-[#FFFDF9] rounded-3xl border border-espresso-200 p-12 text-center text-xs text-espresso-400">Loading purchase orders...</div>
           ) : filteredOrders.length === 0 ? (
-            <div className="bg-white rounded-3xl border border-slate-200 p-12 text-center text-xs text-slate-500">
+            <div className="bg-[#FFFDF9] rounded-3xl border border-espresso-200 p-12 text-center text-xs text-espresso-500">
               No purchase orders match the selected filter.
             </div>
           ) : (
             <div className="space-y-4">
               {filteredOrders.map((po) => (
-                <div key={po._id} className="bg-white rounded-3xl border border-slate-200/80 shadow-xs p-5 space-y-4">
+                <div key={po._id} className="bg-[#FFFDF9] rounded-3xl border border-espresso-200 shadow-editorial p-5 space-y-4">
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div>
                       <div className="flex items-center gap-2.5 flex-wrap">
-                        <span className="text-base font-black font-mono text-slate-900">{po.poNumber}</span>
+                        <span className="text-base font-black font-mono text-espresso-900">{po.poNumber}</span>
                         <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-extrabold border ${PO_STATUS_BADGE[po.status] || ''}`}>
                           {po.status.replace('_', ' ')}
                         </span>
                       </div>
-                      <div className="text-xs text-slate-600 mt-1 flex flex-wrap gap-x-4 gap-y-1">
+                      <div className="text-xs text-espresso-600 mt-1 flex flex-wrap gap-x-4 gap-y-1">
                         <span>Supplier: <b>{po.supplier?.name || '-'}</b></span>
                         <span>Warehouse: <b>{po.destinationWarehouse?.name || '-'}</b></span>
                         <span>
@@ -407,7 +407,7 @@ const PurchaseOrders = ({ defaultTab = 'orders' }) => {
                       <button
                         type="button"
                         onClick={() => openPoDetail(po)}
-                        className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold inline-flex items-center gap-1"
+                        className="px-3 py-1.5 rounded-xl bg-espresso-100 hover:bg-espresso-200 text-espresso-800 text-xs font-bold inline-flex items-center gap-1"
                       >
                         <BookOpen size={13} /> Ledger & Receipts ({po.linkedOperations?.length || 0})
                       </button>
@@ -416,7 +416,7 @@ const PurchaseOrders = ({ defaultTab = 'orders' }) => {
                         <button
                           type="button"
                           onClick={() => handleApprovePo(po)}
-                          className="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold inline-flex items-center gap-1"
+                          className="px-3 py-1.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-cream text-xs font-bold inline-flex items-center gap-1 shadow-2xs"
                         >
                           <CheckCircle2 size={13} /> Approve PO
                         </button>
@@ -482,7 +482,7 @@ const PurchaseOrders = ({ defaultTab = 'orders' }) => {
       )}
 
       {activeTab === 'suppliers' && (
-        <div className="bg-white rounded-3xl border border-slate-200/80 shadow-xs overflow-hidden">
+        <div className="bg-[#FFFDF9] rounded-3xl border border-espresso-200 shadow-editorial overflow-hidden">
           {suppliers.length === 0 ? (
             <div className="p-12 text-center text-xs text-slate-400">No suppliers registered yet for this company.</div>
           ) : (
@@ -540,9 +540,9 @@ const PurchaseOrders = ({ defaultTab = 'orders' }) => {
 
       {/* Modal: New Supplier */}
       {supplierModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl shadow-2xl border border-slate-200 w-full max-w-lg overflow-hidden">
-            <div className="p-5 bg-slate-900 text-white flex items-center justify-between">
+        <div className="fixed inset-0 z-50 bg-espresso-950/70 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-[#FFFDF9] rounded-3xl shadow-editorial-lg border border-espresso-200 w-full max-w-lg overflow-hidden">
+            <div className="p-5 bg-gradient-to-r from-espresso-950 via-espresso-900 to-[#3D1D14] text-cream-50 flex items-center justify-between">
               <h3 className="text-sm font-extrabold">Add Company Supplier</h3>
               <button type="button" onClick={() => setSupplierModalOpen(false)}><X size={16} /></button>
             </div>
@@ -575,7 +575,7 @@ const PurchaseOrders = ({ defaultTab = 'orders' }) => {
               </div>
               <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
                 <button type="button" onClick={() => setSupplierModalOpen(false)} className="px-4 py-2 border border-slate-200 rounded-xl font-bold">Cancel</button>
-                <button type="submit" disabled={supplierSubmitting} className="px-5 py-2 bg-indigo-600 text-white rounded-xl font-bold">
+                <button type="submit" disabled={supplierSubmitting} className="px-5 py-2 bg-brand-600 hover:bg-brand-700 text-cream-50 rounded-xl font-bold shadow-terracotta">
                   {supplierSubmitting ? 'Saving...' : 'Create Supplier'}
                 </button>
               </div>
@@ -586,9 +586,9 @@ const PurchaseOrders = ({ defaultTab = 'orders' }) => {
 
       {/* Modal: New Purchase Order */}
       {poModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl shadow-2xl border border-slate-200 w-full max-w-2xl overflow-hidden">
-            <div className="p-5 bg-indigo-950 text-white flex items-center justify-between">
+        <div className="fixed inset-0 z-50 bg-espresso-950/70 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-[#FFFDF9] rounded-3xl shadow-editorial-lg border border-espresso-200 w-full max-w-2xl overflow-hidden">
+            <div className="p-5 bg-gradient-to-r from-espresso-950 via-espresso-900 to-[#3D1D14] text-cream-50 flex items-center justify-between">
               <h3 className="text-sm font-extrabold">Create Purchase Order (Draft)</h3>
               <button type="button" onClick={() => setPoModalOpen(false)}><X size={16} /></button>
             </div>
@@ -704,8 +704,8 @@ const PurchaseOrders = ({ defaultTab = 'orders' }) => {
 
       {/* Modal: Receive Against Purchase Order */}
       {receiveModalPo && (
-        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl shadow-2xl border border-slate-200 w-full max-w-xl overflow-hidden">
+        <div className="fixed inset-0 z-50 bg-espresso-950/70 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-[#FFFDF9] rounded-3xl shadow-editorial-lg border border-espresso-200 w-full max-w-xl overflow-hidden">
             <div className="p-5 bg-emerald-900 text-white flex items-center justify-between">
               <div>
                 <h3 className="text-sm font-extrabold">Receive Stock Against {receiveModalPo.poNumber}</h3>
@@ -815,9 +815,9 @@ const PurchaseOrders = ({ defaultTab = 'orders' }) => {
 
       {/* Modal: PO Linked Receipts & Stock Ledger Trail */}
       {detailPo && (
-        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl shadow-2xl border border-slate-200 w-full max-w-2xl overflow-hidden">
-            <div className="p-5 bg-slate-900 text-white flex items-center justify-between">
+        <div className="fixed inset-0 z-50 bg-espresso-950/70 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-[#FFFDF9] rounded-3xl shadow-editorial-lg border border-espresso-200 w-full max-w-2xl overflow-hidden">
+            <div className="p-5 bg-gradient-to-r from-espresso-950 via-espresso-900 to-[#3D1D14] text-cream-50 flex items-center justify-between">
               <div>
                 <h3 className="text-sm font-extrabold font-mono">{detailPo.poNumber} — Receipts & Stock Ledger Link</h3>
                 <p className="text-[11px] text-slate-300">Status: {detailPo.status} • Supplier: {detailPo.supplier?.name}</p>

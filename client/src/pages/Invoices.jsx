@@ -207,9 +207,9 @@ const Invoices = () => {
   const getAvatarGradient = (name) => {
     const charCode = (name || 'A').charCodeAt(0);
     const gradients = [
-      'from-indigo-500 to-purple-600',
+      'from-brand-500 to-brand-700',
       'from-emerald-500 to-teal-600',
-      'from-blue-500 to-cyan-600',
+      'from-amber-500 to-orange-600',
       'from-amber-500 to-orange-600',
       'from-rose-500 to-pink-600',
       'from-violet-500 to-fuchsia-600'
@@ -230,45 +230,45 @@ const Invoices = () => {
   return (
     <div className="space-y-7 pb-10">
       
-      {/* ── Executive Hero Banner ── */}
-      <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-slate-950 via-indigo-950 to-slate-900 p-6 sm:p-8 text-white shadow-2xl border border-indigo-900/40">
-        
+      {/* ── Executive Hero Banner (Espresso & Terracotta Editorial) ── */}
+      <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-espresso-950 via-espresso-900 to-[#3D1D14] p-6 sm:p-8 text-cream shadow-editorial-lg border border-white/10">
+
         {/* Ambient background glows */}
-        <div className="absolute top-0 right-0 -mr-20 -mt-20 w-80 h-80 rounded-full bg-indigo-500/15 blur-3xl pointer-events-none" />
-        <div className="absolute bottom-0 left-1/3 -mb-20 w-72 h-72 rounded-full bg-emerald-500/10 blur-3xl pointer-events-none" />
+        <div className="absolute top-0 right-0 -mr-20 -mt-20 w-80 h-80 rounded-full bg-brand-600/20 blur-3xl pointer-events-none" />
+        <div className="absolute bottom-0 left-1/3 -mb-20 w-72 h-72 rounded-full bg-brand-400/10 blur-3xl pointer-events-none" />
 
         <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
-          
-          <div className="space-y-2 max-w-2xl">
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-indigo-500/20 border border-indigo-400/30 text-indigo-300 text-xs font-semibold backdrop-blur-md">
-              <Sparkles size={13} className="text-amber-300" />
+
+          <div className="space-y-2.5 max-w-2xl">
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-brand-500/20 border border-brand-400/30 text-brand-300 text-xs font-semibold backdrop-blur-md">
+              <Sparkles size={13} className="text-brand-300" />
               <span>Commercial Billing & Payment Center</span>
               <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
               <span className="text-emerald-300 font-bold">GST Compliance Ready</span>
             </div>
 
-            <h1 className="text-2xl sm:text-4xl font-black tracking-tight text-white flex items-center gap-3">
+            <h1 className="text-2xl sm:text-4xl font-black tracking-tight text-cream flex items-center gap-3">
               Billing & Payment Records
             </h1>
 
-            <p className="text-xs sm:text-sm text-slate-300 leading-relaxed max-w-xl">
-              Commercial invoicing and payment settlement ledger unified with warehouse fulfillment. 
+            <p className="text-xs sm:text-sm text-cream/75 leading-relaxed max-w-xl">
+              Commercial invoicing and payment settlement ledger unified with warehouse fulfillment.
               Track GST tax invoices, record multi-channel payments, and issue official money receipts.
             </p>
 
             {/* Live Collection Progress Strip */}
             <div className="pt-2 flex flex-wrap items-center gap-4 text-xs">
               <div className="flex items-center gap-2">
-                <span className="text-slate-400">Settlement Velocity:</span>
-                <span className="font-bold text-emerald-400 font-mono text-sm">{collectionRatio}%</span>
+                <span className="text-cream/65">Settlement Velocity:</span>
+                <span className="font-bold text-brand-300 font-mono text-sm">{collectionRatio}%</span>
               </div>
-              <div className="w-36 sm:w-48 h-2 rounded-full bg-slate-800 overflow-hidden p-0.5 border border-slate-700/60">
-                <div 
-                  className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-teal-400 transition-all duration-700 shadow-sm"
+              <div className="w-36 sm:w-48 h-2 rounded-full bg-espresso-800 overflow-hidden p-0.5 border border-white/10">
+                <div
+                  className="h-full rounded-full bg-gradient-to-r from-brand-500 to-brand-400 transition-all duration-700 shadow-sm"
                   style={{ width: `${collectionRatio}%` }}
                 />
               </div>
-              <span className="text-slate-400 hidden sm:inline">
+              <span className="text-cream/65 hidden sm:inline">
                 ₹{(stats.totalPaid || 0).toLocaleString('en-IN')} collected of ₹{(stats.totalBilled || 0).toLocaleString('en-IN')}
               </span>
             </div>
@@ -293,14 +293,14 @@ const Invoices = () => {
 
             <button
               onClick={activeView === 'invoices' ? handleExportInvoicesExcel : handleExportPaymentsExcel}
-              className="px-3.5 py-2.5 rounded-2xl bg-white/10 hover:bg-white/15 text-white text-xs font-bold border border-white/15 backdrop-blur-md shadow-sm transition-all flex items-center gap-2 hover:scale-[1.02]"
+              className="px-3.5 py-2.5 rounded-2xl bg-white/10 hover:bg-white/15 text-cream text-xs font-bold border border-white/15 backdrop-blur-md shadow-sm transition-all flex items-center gap-2"
             >
               <Download size={15} /> Export {activeView === 'invoices' ? 'Invoices' : 'Payments'}
             </button>
 
             <button
               onClick={() => setShowCreateModal(true)}
-              className="px-5 py-2.5 rounded-2xl bg-gradient-to-r from-emerald-500 via-teal-500 to-emerald-600 hover:from-emerald-400 hover:to-teal-500 text-white text-xs sm:text-sm font-extrabold shadow-lg shadow-emerald-950/40 transition-all flex items-center gap-2 hover:scale-[1.02] border border-emerald-400/30"
+              className="px-5 py-2.5 rounded-2xl bg-gradient-to-r from-brand-600 to-brand-500 hover:from-brand-700 hover:to-brand-600 text-cream text-xs sm:text-sm font-extrabold shadow-terracotta transition-all flex items-center gap-2 border border-brand-400/30"
             >
               <Plus size={18} /> New Customer Bill
             </button>
@@ -311,19 +311,19 @@ const Invoices = () => {
       </div>
 
       {/* ── Master Section Switcher Tabs ── */}
-      <div className="flex items-center gap-2 border-b border-slate-200 pb-3">
+      <div className="flex items-center gap-2 border-b border-espresso-200 pb-3">
         <button
           onClick={() => setActiveView('invoices')}
           className={`flex items-center gap-2 px-5 py-2.5 rounded-2xl text-xs sm:text-sm font-extrabold transition-all ${
             activeView === 'invoices'
-              ? 'bg-slate-900 text-white shadow-md'
-              : 'bg-white hover:bg-slate-100 text-slate-600 border border-slate-200'
+              ? 'bg-espresso-900 text-cream shadow-md'
+              : 'bg-[#FFFDF9] hover:bg-espresso-100 text-espresso-600 border border-espresso-200'
           }`}
         >
           <Receipt size={16} />
           <span>Invoices & Bills</span>
           <span className={`px-2 py-0.5 rounded-full text-[10px] font-mono ${
-            activeView === 'invoices' ? 'bg-slate-700 text-white' : 'bg-slate-100 text-slate-600'
+            activeView === 'invoices' ? 'bg-espresso-700 text-cream' : 'bg-espresso-100 text-espresso-700'
           }`}>
             {stats.totalInvoices || 0}
           </span>
@@ -333,14 +333,14 @@ const Invoices = () => {
           onClick={() => setActiveView('payments')}
           className={`flex items-center gap-2 px-5 py-2.5 rounded-2xl text-xs sm:text-sm font-extrabold transition-all ${
             activeView === 'payments'
-              ? 'bg-emerald-600 text-white shadow-md shadow-emerald-600/20'
-              : 'bg-white hover:bg-slate-100 text-slate-600 border border-slate-200'
+              ? 'bg-brand-600 text-cream shadow-terracotta'
+              : 'bg-[#FFFDF9] hover:bg-espresso-100 text-espresso-600 border border-espresso-200'
           }`}
         >
           <CreditCard size={16} />
           <span>Payment Records & Receipts</span>
           <span className={`px-2 py-0.5 rounded-full text-[10px] font-mono ${
-            activeView === 'payments' ? 'bg-emerald-700 text-white' : 'bg-emerald-50 text-emerald-700'
+            activeView === 'payments' ? 'bg-brand-700 text-cream' : 'bg-brand-50 text-brand-700'
           }`}>
             {stats.totalPaymentTransactions || payments.length || 0}
           </span>
@@ -354,32 +354,32 @@ const Invoices = () => {
         <div className="space-y-6">
           {/* Executive Metric KPI Cards */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5">
-            
+
             {/* Total Billed */}
-            <div className="bg-white rounded-3xl p-6 border border-slate-200/80 shadow-sm hover:shadow-xl hover:-translate-y-1 transition-all duration-300">
+            <div className="bg-[#FFFDF9] rounded-3xl p-6 border border-espresso-200 shadow-editorial hover:shadow-editorial-lg hover:-translate-y-1 transition-all duration-300">
               <div className="flex items-center justify-between mb-3">
-                <span className="text-[11px] font-black uppercase tracking-wider text-slate-400">Total Billed Volume</span>
-                <div className="p-2.5 rounded-2xl bg-indigo-50 text-indigo-600">
+                <span className="text-[11px] font-black uppercase tracking-wider text-espresso-500">Total Billed Volume</span>
+                <div className="p-2.5 rounded-2xl bg-brand-50 text-brand-600 border border-brand-200/70">
                   <Receipt size={18} />
                 </div>
               </div>
-              <div className="text-2xl sm:text-3xl font-black text-slate-900 font-mono tracking-tight">
+              <div className="text-2xl sm:text-3xl font-black text-espresso-900 font-mono tracking-tight tabular-nums">
                 ₹{(stats.totalBilled || 0).toLocaleString('en-IN')}
               </div>
-              <div className="mt-2 text-xs text-slate-500">
-                <span className="font-bold text-indigo-600 font-mono">{stats.totalInvoices || 0}</span> tax invoices generated
+              <div className="mt-2 text-xs text-espresso-500">
+                <span className="font-bold text-brand-600 font-mono">{stats.totalInvoices || 0}</span> tax invoices generated
               </div>
             </div>
 
             {/* Collected Revenue */}
-            <div className="bg-white rounded-3xl p-6 border border-emerald-200/60 shadow-sm hover:shadow-xl hover:-translate-y-1 transition-all duration-300">
+            <div className="bg-[#FFFDF9] rounded-3xl p-6 border border-emerald-200/70 shadow-editorial hover:shadow-editorial-lg hover:-translate-y-1 transition-all duration-300">
               <div className="flex items-center justify-between mb-3">
-                <span className="text-[11px] font-black uppercase tracking-wider text-emerald-600">Collected Revenue</span>
+                <span className="text-[11px] font-black uppercase tracking-wider text-emerald-700">Collected Revenue</span>
                 <div className="p-2.5 rounded-2xl bg-emerald-50 text-emerald-600">
                   <CheckCircle2 size={18} />
                 </div>
               </div>
-              <div className="text-2xl sm:text-3xl font-black text-emerald-600 font-mono tracking-tight">
+              <div className="text-2xl sm:text-3xl font-black text-emerald-700 font-mono tracking-tight tabular-nums">
                 ₹{(stats.totalPaid || 0).toLocaleString('en-IN')}
               </div>
               <div className="mt-2 text-xs text-emerald-700">
@@ -388,34 +388,34 @@ const Invoices = () => {
             </div>
 
             {/* Outstanding Receivables */}
-            <div className="bg-white rounded-3xl p-6 border border-amber-200/60 shadow-sm hover:shadow-xl hover:-translate-y-1 transition-all duration-300">
+            <div className="bg-[#FFFDF9] rounded-3xl p-6 border border-amber-200/80 shadow-editorial hover:shadow-editorial-lg hover:-translate-y-0.5 transition-all duration-300">
               <div className="flex items-center justify-between mb-3">
-                <span className="text-[11px] font-black uppercase tracking-wider text-amber-600">Receivables Pending</span>
-                <div className="p-2.5 rounded-2xl bg-amber-50 text-amber-600">
+                <span className="text-[11px] font-black uppercase tracking-wider text-amber-700">Receivables Pending</span>
+                <div className="p-2.5 rounded-2xl bg-amber-50 text-amber-700 border border-amber-100">
                   <Clock size={18} />
                 </div>
               </div>
-              <div className="text-2xl sm:text-3xl font-black text-amber-600 font-mono tracking-tight">
+              <div className="text-2xl sm:text-3xl font-black text-amber-700 font-mono tracking-tight tabular-nums">
                 ₹{(stats.totalOutstanding || 0).toLocaleString('en-IN')}
               </div>
-              <div className="mt-2 text-xs text-amber-700">
+              <div className="mt-2 text-xs text-amber-800">
                 <span className="font-bold font-mono">{stats.pendingCount || 0}</span> awaiting clearance
               </div>
             </div>
 
             {/* Overdue Risk */}
-            <div className="bg-white rounded-3xl p-6 border border-red-200/60 shadow-sm hover:shadow-xl hover:-translate-y-1 transition-all duration-300">
+            <div className="bg-[#FFFDF9] rounded-3xl p-6 border border-rose-200/80 shadow-editorial hover:shadow-editorial-lg hover:-translate-y-0.5 transition-all duration-300">
               <div className="flex items-center justify-between mb-3">
-                <span className="text-[11px] font-black uppercase tracking-wider text-red-600">Overdue Invoices</span>
-                <div className="p-2.5 rounded-2xl bg-red-50 text-red-600">
+                <span className="text-[11px] font-black uppercase tracking-wider text-rose-700">Overdue Invoices</span>
+                <div className="p-2.5 rounded-2xl bg-rose-50 text-rose-700 border border-rose-100">
                   <AlertTriangle size={18} />
                 </div>
               </div>
-              <div className="text-2xl sm:text-3xl font-black text-red-600 font-mono tracking-tight">
+              <div className="text-2xl sm:text-3xl font-black text-rose-700 font-mono tracking-tight tabular-nums">
                 {stats.overdueCount || 0}
               </div>
-              <div className="mt-2 text-xs text-red-700 flex items-center gap-1">
-                <span className="w-2 h-2 rounded-full bg-red-500 animate-ping"></span>
+              <div className="mt-2 text-xs text-rose-700 flex items-center gap-1">
+                <span className="w-2 h-2 rounded-full bg-rose-500 animate-ping"></span>
                 <span>deadline passed • follow-up required</span>
               </div>
             </div>
@@ -423,11 +423,11 @@ const Invoices = () => {
           </div>
 
           {/* Search, Hub Filter & Tab Hub */}
-          <div className="bg-white p-4 sm:p-5 rounded-3xl border border-slate-200 shadow-sm space-y-4">
+          <div className="bg-[#FFFDF9] p-4 sm:p-5 rounded-3xl border border-espresso-200 shadow-editorial space-y-4">
             <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
               
               {/* Status Tabs */}
-              <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-2xl overflow-x-auto no-scrollbar">
+              <div className="flex items-center gap-1 p-1 bg-espresso-100/80 rounded-2xl overflow-x-auto no-scrollbar border border-espresso-200/70">
                 {[
                   { id: 'ALL', label: 'All Invoices', count: stats.totalInvoices },
                   { id: 'SENT', label: 'Unpaid / Sent', count: stats.pendingCount },
@@ -440,14 +440,14 @@ const Invoices = () => {
                     onClick={() => setStatusFilter(tab.id)}
                     className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap flex items-center gap-1.5 ${
                       statusFilter === tab.id
-                        ? 'bg-white text-indigo-700 shadow-sm'
-                        : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/50'
+                        ? 'bg-[#FFFDF9] text-brand-700 shadow-editorial border border-espresso-200'
+                        : 'text-espresso-600 hover:text-espresso-900 hover:bg-espresso-200/50'
                     }`}
                   >
                     <span>{tab.label}</span>
                     {tab.count !== null && tab.count !== undefined && (
                       <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-mono ${
-                        statusFilter === tab.id ? 'bg-indigo-100 text-indigo-800' : 'bg-slate-200 text-slate-600'
+                        statusFilter === tab.id ? 'bg-brand-100 text-brand-800' : 'bg-espresso-200 text-espresso-700'
                       }`}>
                         {tab.count}
                       </span>
@@ -458,12 +458,12 @@ const Invoices = () => {
 
               {/* Search & Warehouse Filter */}
               <div className="flex flex-wrap items-center gap-3">
-                <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-200 rounded-2xl px-3 py-1.5 text-xs">
-                  <span className="text-slate-400 font-semibold">Hub:</span>
+                <div className="flex items-center gap-1.5 bg-espresso-50 border border-espresso-200 rounded-2xl px-3 py-1.5 text-xs">
+                  <span className="text-espresso-500 font-semibold">Hub:</span>
                   <select
                     value={warehouseFilter}
                     onChange={(e) => setWarehouseFilter(e.target.value)}
-                    className="bg-transparent text-slate-800 font-bold text-xs focus:outline-none cursor-pointer"
+                    className="bg-transparent text-espresso-900 font-bold text-xs focus:outline-none cursor-pointer"
                   >
                     <option value="ALL">All Regional Hubs</option>
                     {warehouses.map(w => (
@@ -474,18 +474,18 @@ const Invoices = () => {
 
                 <form onSubmit={handleSearchSubmit} className="flex items-center gap-2">
                   <div className="relative">
-                    <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                    <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-espresso-400" />
                     <input
                       type="text"
                       placeholder="Invoice #, Customer, GSTIN..."
                       value={search}
                       onChange={(e) => setSearch(e.target.value)}
-                      className="pl-9 pr-3 py-2 text-xs border border-slate-200 rounded-2xl bg-slate-50 focus:bg-white focus:ring-2 focus:ring-indigo-500 w-52 sm:w-64 font-medium transition-colors"
+                      className="pl-9 pr-3 py-2 text-xs border border-espresso-200 rounded-2xl bg-espresso-50 focus:bg-[#FFFDF9] focus:ring-2 focus:ring-brand-500 w-52 sm:w-64 font-medium text-espresso-900 transition-colors"
                     />
                   </div>
                   <button
                     type="submit"
-                    className="px-3.5 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-2xl text-xs font-bold transition-all shadow-sm"
+                    className="px-3.5 py-2 bg-espresso-900 hover:bg-espresso-800 text-cream rounded-2xl text-xs font-bold transition-all shadow-sm"
                   >
                     Search
                   </button>
@@ -497,29 +497,29 @@ const Invoices = () => {
 
           {/* Invoices Table */}
           {loading ? (
-            <div className="bg-white rounded-3xl shadow-sm border border-slate-200 p-20 flex flex-col items-center justify-center text-slate-500 space-y-3">
-              <div className="p-4 rounded-3xl bg-indigo-50 text-indigo-600 animate-spin">
+            <div className="bg-[#FFFDF9] rounded-3xl shadow-editorial border border-espresso-200 p-20 flex flex-col items-center justify-center text-espresso-500 space-y-3">
+              <div className="p-4 rounded-3xl bg-brand-50 text-brand-600 animate-spin">
                 <RefreshCw size={28} />
               </div>
-              <p className="text-sm font-bold text-slate-800">Refreshing billing ledger...</p>
+              <p className="text-sm font-bold text-espresso-900">Refreshing billing ledger...</p>
             </div>
           ) : invoices.length === 0 ? (
-            <div className="bg-white rounded-3xl shadow-sm border border-slate-200 p-16 flex flex-col items-center justify-center text-center space-y-4">
-              <div className="p-5 rounded-3xl bg-slate-100 text-slate-400">
+            <div className="bg-[#FFFDF9] rounded-3xl shadow-editorial border border-espresso-200 p-16 flex flex-col items-center justify-center text-center space-y-4">
+              <div className="p-5 rounded-3xl bg-espresso-100 text-espresso-400">
                 <Receipt size={48} />
               </div>
               <div>
-                <h3 className="text-lg font-bold text-slate-900">No Invoices Match Current Filter</h3>
-                <p className="text-xs text-slate-500 max-w-md mx-auto mt-1">
+                <h3 className="text-lg font-bold text-espresso-900">No Invoices Match Current Filter</h3>
+                <p className="text-xs text-espresso-500 max-w-md mx-auto mt-1">
                   Create a direct customer tax bill or dispatch a verified delivery order from the warehouse.
                 </p>
               </div>
             </div>
           ) : (
-            <div className="bg-white rounded-3xl shadow-sm border border-slate-200 overflow-hidden">
+            <div className="bg-[#FFFDF9] rounded-3xl shadow-editorial border border-espresso-200 overflow-hidden">
               <div className="overflow-x-auto">
-                <table className="min-w-full divide-y divide-slate-100 text-xs">
-                  <thead className="bg-slate-50/80 text-slate-500 font-black uppercase tracking-wider">
+                <table className="min-w-full divide-y divide-espresso-100 text-xs">
+                  <thead className="bg-espresso-50/70 text-espresso-500 font-black uppercase tracking-wider">
                     <tr>
                       <th className="py-4 px-5 text-left">Invoice No / Date</th>
                       <th className="py-4 px-5 text-left">Customer / Consignee</th>
@@ -530,7 +530,7 @@ const Invoices = () => {
                       <th className="py-4 px-5 text-right">Actions</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-100 bg-white">
+                  <tbody className="divide-y divide-espresso-100 bg-[#FFFDF9]">
                     {invoices.map((inv) => {
                       const isPaid = inv.status === 'PAID';
                       const isPartiallyPaid = inv.status === 'PARTIALLY_PAID';
@@ -539,14 +539,14 @@ const Invoices = () => {
                       const avatarGrad = getAvatarGradient(inv.customer?.name);
 
                       return (
-                        <tr key={inv._id} className="hover:bg-indigo-50/30 transition-colors group">
+                        <tr key={inv._id} className="hover:bg-brand-50/30 transition-colors group">
                           {/* Invoice # */}
                           <td className="py-4 px-5">
                             <button
                               onClick={() => handleOpenDetail(inv)}
-                              className="font-black text-indigo-600 hover:text-indigo-800 font-mono tracking-wide text-xs text-left flex items-center gap-1.5"
+                              className="font-black text-brand-600 hover:text-brand-800 font-mono tracking-wide text-xs text-left flex items-center gap-1.5"
                             >
-                              <Receipt size={14} className="text-indigo-500 shrink-0" />
+                              <Receipt size={14} className="text-brand-500 shrink-0" />
                               <span>{inv.invoiceNumber}</span>
                             </button>
                             <div className="text-[11px] text-slate-400 mt-1 flex items-center gap-1.5">
@@ -689,42 +689,42 @@ const Invoices = () => {
           
           {/* Payment Metrics Cards */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5">
-            <div className="bg-white rounded-3xl p-6 border border-emerald-200/80 shadow-sm">
-              <span className="text-[11px] font-black uppercase tracking-wider text-emerald-600 block">Total Collections</span>
-              <div className="text-2xl sm:text-3xl font-black text-emerald-700 font-mono tracking-tight mt-1">
+            <div className="bg-[#FFFDF9] rounded-3xl p-6 border border-emerald-200/80 shadow-editorial">
+              <span className="text-[11px] font-black uppercase tracking-wider text-emerald-700 block">Total Collections</span>
+              <div className="text-2xl sm:text-3xl font-black text-emerald-700 font-mono tracking-tight tabular-nums mt-1">
                 ₹{totalPaymentsAmount.toLocaleString('en-IN')}
               </div>
-              <p className="text-[11px] text-slate-500 mt-1">Verified funds received across all channels</p>
+              <p className="text-[11px] text-espresso-500 mt-1">Verified funds received across all channels</p>
             </div>
 
-            <div className="bg-white rounded-3xl p-6 border border-indigo-200/80 shadow-sm">
-              <span className="text-[11px] font-black uppercase tracking-wider text-indigo-600 block">Payment Receipts</span>
-              <div className="text-2xl sm:text-3xl font-black text-slate-900 font-mono tracking-tight mt-1">
+            <div className="bg-[#FFFDF9] rounded-3xl p-6 border border-brand-200/80 shadow-editorial">
+              <span className="text-[11px] font-black uppercase tracking-wider text-brand-700 block">Payment Receipts</span>
+              <div className="text-2xl sm:text-3xl font-black text-espresso-900 font-mono tracking-tight tabular-nums mt-1">
                 {payments.length}
               </div>
-              <p className="text-[11px] text-slate-500 mt-1">Individual authenticated receipts issued</p>
+              <p className="text-[11px] text-espresso-500 mt-1">Individual authenticated receipts issued</p>
             </div>
 
-            <div className="bg-white rounded-3xl p-6 border border-blue-200/80 shadow-sm">
-              <span className="text-[11px] font-black uppercase tracking-wider text-blue-600 block">UPI / QR Collections</span>
-              <div className="text-2xl sm:text-3xl font-black text-blue-700 font-mono tracking-tight mt-1">
+            <div className="bg-[#FFFDF9] rounded-3xl p-6 border border-amber-200/80 shadow-editorial">
+              <span className="text-[11px] font-black uppercase tracking-wider text-amber-700 block">UPI / QR Collections</span>
+              <div className="text-2xl sm:text-3xl font-black text-amber-700 font-mono tracking-tight tabular-nums mt-1">
                 ₹{upiPaymentsAmount.toLocaleString('en-IN')}
               </div>
-              <p className="text-[11px] text-slate-500 mt-1">Instant real-time mobile settlements</p>
+              <p className="text-[11px] text-espresso-500 mt-1">Instant real-time mobile settlements</p>
             </div>
 
-            <div className="bg-white rounded-3xl p-6 border border-purple-200/80 shadow-sm">
-              <span className="text-[11px] font-black uppercase tracking-wider text-purple-600 block">NEFT / RTGS Wire</span>
-              <div className="text-2xl sm:text-3xl font-black text-purple-700 font-mono tracking-tight mt-1">
+            <div className="bg-[#FFFDF9] rounded-3xl p-6 border border-espresso-200 shadow-editorial">
+              <span className="text-[11px] font-black uppercase tracking-wider text-espresso-600 block">NEFT / RTGS Wire</span>
+              <div className="text-2xl sm:text-3xl font-black text-espresso-900 font-mono tracking-tight tabular-nums mt-1">
                 ₹{bankPaymentsAmount.toLocaleString('en-IN')}
               </div>
-              <p className="text-[11px] text-slate-500 mt-1">Corporate bank-to-bank transfers</p>
+              <p className="text-[11px] text-espresso-500 mt-1">Corporate bank-to-bank transfers</p>
             </div>
           </div>
 
           {/* Payment Search & Filter Controls */}
-          <div className="bg-white p-4 sm:p-5 rounded-3xl border border-slate-200 shadow-sm flex flex-col md:flex-row items-center justify-between gap-3">
-            <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-2xl overflow-x-auto no-scrollbar w-full md:w-auto">
+          <div className="bg-[#FFFDF9] p-4 sm:p-5 rounded-3xl border border-espresso-200 shadow-editorial flex flex-col md:flex-row items-center justify-between gap-3">
+            <div className="flex items-center gap-1 p-1 bg-espresso-100/70 rounded-2xl overflow-x-auto no-scrollbar w-full md:w-auto">
               {['ALL', 'UPI', 'BANK_TRANSFER', 'NET_BANKING', 'CREDIT_CARD', 'CHEQUE', 'CASH'].map(m => (
                 <button
                   key={m}
@@ -748,12 +748,12 @@ const Invoices = () => {
                   placeholder="Receipt #, UTR, Customer, Bank..."
                   value={paymentSearch}
                   onChange={(e) => setPaymentSearch(e.target.value)}
-                  className="pl-9 pr-3 py-2 text-xs border border-slate-200 rounded-2xl bg-slate-50 focus:bg-white focus:ring-2 focus:ring-emerald-500 w-full font-medium"
+                  className="pl-9 pr-3 py-2 text-xs border border-espresso-200 rounded-2xl bg-espresso-50 focus:bg-[#FFFDF9] focus:ring-2 focus:ring-emerald-500 w-full font-medium text-espresso-900"
                 />
               </div>
               <button
                 type="submit"
-                className="px-3.5 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-2xl text-xs font-bold transition-all shadow-sm"
+                className="px-3.5 py-2 bg-espresso-900 hover:bg-espresso-800 text-cream-50 rounded-2xl text-xs font-bold transition-all shadow-sm"
               >
                 Search
               </button>
@@ -762,27 +762,27 @@ const Invoices = () => {
 
           {/* Payments Records Table */}
           {loadingPayments ? (
-            <div className="bg-white rounded-3xl shadow-sm border border-slate-200 p-20 flex flex-col items-center justify-center text-slate-500 space-y-3">
+            <div className="bg-[#FFFDF9] rounded-3xl shadow-editorial border border-espresso-200 p-20 flex flex-col items-center justify-center text-espresso-500 space-y-3">
               <div className="p-4 rounded-3xl bg-emerald-50 text-emerald-600 animate-spin">
                 <RefreshCw size={28} />
               </div>
-              <p className="text-sm font-bold text-slate-800">Loading payment transactions...</p>
+              <p className="text-sm font-bold text-espresso-900">Loading payment transactions...</p>
             </div>
           ) : payments.length === 0 ? (
-            <div className="bg-white rounded-3xl shadow-sm border border-slate-200 p-16 flex flex-col items-center justify-center text-center space-y-3">
-              <div className="p-4 rounded-3xl bg-slate-100 text-slate-400">
+            <div className="bg-[#FFFDF9] rounded-3xl shadow-editorial border border-espresso-200 p-16 flex flex-col items-center justify-center text-center space-y-3">
+              <div className="p-4 rounded-3xl bg-espresso-100 text-espresso-400">
                 <CreditCard size={40} />
               </div>
-              <h3 className="text-base font-bold text-slate-900">No Payment Records Found</h3>
-              <p className="text-xs text-slate-500 max-w-sm">
+              <h3 className="text-base font-bold text-espresso-900">No Payment Records Found</h3>
+              <p className="text-xs text-espresso-500 max-w-sm">
                 Record customer payments from any invoice to generate verifiable receipts in this ledger.
               </p>
             </div>
           ) : (
-            <div className="bg-white rounded-3xl shadow-sm border border-slate-200 overflow-hidden">
+            <div className="bg-[#FFFDF9] rounded-3xl shadow-editorial border border-espresso-200 overflow-hidden">
               <div className="overflow-x-auto">
-                <table className="min-w-full divide-y divide-slate-100 text-xs">
-                  <thead className="bg-slate-50/80 text-slate-500 font-black uppercase tracking-wider">
+                <table className="min-w-full divide-y divide-espresso-100 text-xs">
+                  <thead className="bg-espresso-50/70 text-espresso-500 font-black uppercase tracking-wider">
                     <tr>
                       <th className="py-4 px-5 text-left">Receipt No / Date</th>
                       <th className="py-4 px-5 text-left">Customer / Consignee</th>
@@ -794,7 +794,7 @@ const Invoices = () => {
                       <th className="py-4 px-5 text-right">Receipt Voucher</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-100 bg-white">
+                  <tbody className="divide-y divide-espresso-100 bg-[#FFFDF9]">
                     {payments.map((p) => (
                       <tr key={p._id} className="hover:bg-emerald-50/25 transition-colors">
                         

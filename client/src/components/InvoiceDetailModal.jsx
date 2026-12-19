@@ -207,22 +207,22 @@ const InvoiceDetailModal = ({ isOpen, onClose, invoice: initialInvoice, onPaymen
   const paymentList = invoice.payments || [];
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-950/80 backdrop-blur-md overflow-y-auto animate-in fade-in duration-200">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-espresso-950/80 backdrop-blur-md overflow-y-auto animate-in fade-in duration-200">
       
       {/* Container */}
-      <div className="bg-white rounded-3xl shadow-2xl border border-slate-300 w-full max-w-4xl max-h-[96vh] flex flex-col overflow-hidden my-auto print:shadow-none print:border-none print:m-0 print:max-h-none print:w-full print:rounded-none">
+      <div className="bg-[#FFFDF9] rounded-3xl shadow-editorial-lg border border-espresso-200 w-full max-w-4xl max-h-[96vh] flex flex-col overflow-hidden my-auto print:shadow-none print:border-none print:m-0 print:max-h-none print:w-full print:rounded-none">
         
         {/* ── Top Executive Action Bar (Hidden when printed) ── */}
-        <div className="px-6 py-3.5 bg-slate-950 text-white flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 print:hidden">
+        <div className="px-6 py-3.5 bg-espresso-950 text-cream flex flex-wrap items-center justify-between gap-3 border-b border-white/10 print:hidden">
           
           <div className="flex items-center gap-3">
-            <div className="p-2 rounded-xl bg-indigo-500/20 text-indigo-400 border border-indigo-400/30">
+            <div className="p-2 rounded-xl bg-brand-500/20 text-brand-300 border border-brand-400/30">
               <Receipt size={18} />
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h2 className="text-sm font-black text-white font-mono tracking-wider">{invoice.invoiceNumber}</h2>
-                <span className="text-[10px] px-2 py-0.5 rounded-full bg-slate-800 border border-slate-700 text-slate-300 font-semibold uppercase">
+                <h2 className="text-sm font-black text-cream font-mono tracking-wider">{invoice.invoiceNumber}</h2>
+                <span className="text-[10px] px-2 py-0.5 rounded-full bg-espresso-800 border border-white/15 text-cream/80 font-semibold uppercase">
                   Rule 46 Compliant
                 </span>
                 {isPaid ? (
@@ -235,23 +235,23 @@ const InvoiceDetailModal = ({ isOpen, onClose, invoice: initialInvoice, onPaymen
                   </span>
                 ) : null}
               </div>
-              <p className="text-xs text-slate-400">{invoice.customer?.name} • Issued {new Date(invoice.invoiceDate).toLocaleDateString('en-IN')}</p>
+              <p className="text-xs text-cream/65">{invoice.customer?.name} • Issued {new Date(invoice.invoiceDate).toLocaleDateString('en-IN')}</p>
             </div>
           </div>
 
           <div className="flex items-center gap-2">
             
             {/* Copy Type Selector */}
-            <div className="flex items-center p-0.5 bg-slate-800 rounded-lg border border-slate-700 text-[11px] font-bold">
+            <div className="flex items-center p-0.5 bg-espresso-800 rounded-lg border border-white/10 text-[11px] font-bold">
               <button 
                 onClick={() => setCopyType('ORIGINAL')}
-                className={`px-2 py-1 rounded ${copyType === 'ORIGINAL' ? 'bg-indigo-600 text-white' : 'text-slate-400 hover:text-white'}`}
+                className={`px-2 py-1 rounded ${copyType === 'ORIGINAL' ? 'bg-brand-600 text-cream' : 'text-cream/60 hover:text-cream'}`}
               >
                 Original
               </button>
               <button 
                 onClick={() => setCopyType('DUPLICATE')}
-                className={`px-2 py-1 rounded ${copyType === 'DUPLICATE' ? 'bg-indigo-600 text-white' : 'text-slate-400 hover:text-white'}`}
+                className={`px-2 py-1 rounded ${copyType === 'DUPLICATE' ? 'bg-brand-600 text-cream' : 'text-cream/60 hover:text-cream'}`}
               >
                 Duplicate
               </button>
@@ -483,7 +483,7 @@ const InvoiceDetailModal = ({ isOpen, onClose, invoice: initialInvoice, onPaymen
                 {/* Seller Legal Details */}
                 <div className="flex-1">
                   <div className="flex items-center gap-2.5 mb-1">
-                    <div className="w-8 h-8 rounded bg-slate-900 text-white font-black flex items-center justify-center text-sm">
+                    <div className="w-8 h-8 rounded bg-espresso-900 text-cream-50 font-black flex items-center justify-center text-sm">
                       {companyInitials}
                     </div>
                     <div>

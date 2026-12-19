@@ -115,7 +115,7 @@ const Layout = () => {
 
   const navLinks = [
     { to: "/", icon: <LayoutDashboard size={18} />, label: "Dashboard" },
-    { to: "/intelligence", icon: <Brain size={18} className="text-indigo-600" />, label: "AI Intelligence", badge: "AI" },
+    { to: "/intelligence", icon: <Brain size={18} className="text-brand-400" />, label: "AI Intelligence", badge: "AI" },
     ...(isManager ? [{ to: "/team", icon: <Users size={18} />, label: "Team & Access" }] : []),
     { to: "/products", icon: <Package size={18} />, label: "Products Master" },
     { to: "/warehouses", icon: <MapPin size={18} />, label: "Warehouses" },
@@ -131,7 +131,7 @@ const Layout = () => {
     { to: "/service-jobs", icon: <Wrench size={18} />, label: "Service Jobs" },
     { to: "/receipts", icon: <ArrowDownToLine size={18} />, label: "Receipts" },
     { to: "/deliveries", icon: <ArrowUpFromLine size={18} />, label: "Deliveries" },
-    { to: "/invoices", icon: <Receipt size={18} className="text-emerald-600" />, label: "Billing & Invoices", badge: "GST" },
+    { to: "/invoices", icon: <Receipt size={18} className="text-emerald-400" />, label: "Billing & Invoices", badge: "GST" },
     { to: "/transfers", icon: <ArrowRightLeft size={18} />, label: "Transfers" },
     { to: "/adjustments", icon: <Sliders size={18} />, label: "Adjustments" },
   ];
@@ -182,29 +182,29 @@ const Layout = () => {
   const NavItem = ({ to, icon, label, badge }) => {
     const isActive = location.pathname === to || (to !== '/' && location.pathname.startsWith(to));
     return (
-      <Link 
-        to={to} 
+      <Link
+        to={to}
         title={sidebarCollapsed ? label : undefined}
         onClick={() => setMobileMenuOpen(false)}
         className={`group relative flex items-center ${sidebarCollapsed ? 'md:justify-center md:px-2.5' : 'justify-between'} justify-between px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold transition-all duration-200 ${
-          isActive 
-            ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/25 font-bold' 
-            : 'text-slate-600 hover:bg-slate-100/90 hover:text-slate-900'
+          isActive
+            ? 'bg-gradient-to-r from-brand-600 to-brand-500 text-cream shadow-terracotta font-bold'
+            : 'text-cream/75 hover:bg-white/[0.07] hover:text-cream'
         }`}
       >
         <div className="flex items-center gap-3 min-w-0">
-          <span className={`shrink-0 transition-transform duration-200 ${isActive ? 'text-white' : 'text-slate-400 group-hover:text-indigo-600 group-hover:scale-110'}`}>
+          <span className={`shrink-0 transition-transform duration-200 ${isActive ? 'text-cream' : 'text-cream/55 group-hover:text-brand-400 group-hover:scale-110'}`}>
             {icon}
           </span>
           <span className={`truncate ${sidebarCollapsed ? 'md:hidden' : ''}`}>{label}</span>
         </div>
         {badge && (
           <span className={`${sidebarCollapsed ? 'md:hidden' : ''} text-[10px] font-extrabold px-1.5 py-0.5 rounded-md uppercase tracking-wider ${
-            isActive 
-              ? 'bg-white/20 text-white' 
-              : badge === 'AI' 
-                ? 'bg-indigo-100 text-indigo-700' 
-                : 'bg-emerald-100 text-emerald-700'
+            isActive
+              ? 'bg-white/20 text-cream'
+              : badge === 'AI'
+                ? 'bg-brand-500/20 text-brand-300 border border-brand-400/25'
+                : 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/25'
           }`}>
             {badge}
           </span>
@@ -216,22 +216,22 @@ const Layout = () => {
   const unreadCount = notifications.filter(n => n.unread).length;
 
   return (
-    <div className="flex h-screen bg-[#f8fafc] overflow-hidden">
+    <div className="flex h-screen bg-espresso-50 overflow-hidden">
       {/* Mobile Backdrop */}
       {mobileMenuOpen && (
-        <div 
-          className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-30 md:hidden transition-opacity duration-300"
+        <div
+          className="fixed inset-0 bg-espresso-950/70 backdrop-blur-sm z-30 md:hidden transition-opacity duration-300"
           onClick={() => setMobileMenuOpen(false)}
         />
       )}
 
-      {/* Sidebar */}
+      {/* Espresso Brand Sidebar */}
       <aside className={`fixed inset-y-0 left-0 transform ${
         mobileMenuOpen ? 'translate-x-0' : '-translate-x-full'
-      } md:relative md:translate-x-0 ${sidebarCollapsed ? 'w-64 md:w-20' : 'w-64 lg:w-70'} bg-white border-r border-slate-200/80 flex flex-col z-40 transition-all duration-300 ease-in-out shadow-2xl md:shadow-none`}>
-        
-        {/* Brand Header */}
-        <div className={`h-16 flex items-center ${sidebarCollapsed ? 'justify-between md:justify-center md:px-2' : 'justify-between px-4'} px-4 border-b border-slate-100 bg-white gap-2`}>
+      } md:relative md:translate-x-0 ${sidebarCollapsed ? 'w-64 md:w-20' : 'w-64 lg:w-72'} bg-espresso-900 border-r border-white/10 flex flex-col z-40 transition-all duration-300 ease-in-out shadow-2xl md:shadow-none`}>
+
+        {/* Brand Header (Dark Espresso -> Light-Text Cream + Coral Squirrel Logo) */}
+        <div className={`h-16 flex items-center ${sidebarCollapsed ? 'justify-between md:justify-center md:px-2' : 'justify-between px-4'} px-4 border-b border-white/10 bg-espresso-950/40 gap-2`}>
           <Link to="/" aria-label="KarkhanaFlow Home" onClick={() => setMobileMenuOpen(false)} className="flex items-center min-w-0">
             <img
               src="/brand/karkhanaflow-logo.png"
@@ -251,12 +251,12 @@ const Layout = () => {
               type="button"
               aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
               onClick={() => setSidebarCollapsed((c) => !c)}
-              className="hidden md:inline-flex text-slate-400 hover:text-slate-700 p-1.5 rounded-lg hover:bg-slate-100 transition-colors"
+              className="hidden md:inline-flex text-cream/55 hover:text-cream p-1.5 rounded-lg hover:bg-white/10 transition-colors"
             >
               {sidebarCollapsed ? <ChevronRight size={16} /> : <ChevronLeft size={16} />}
             </button>
-            <button 
-              className="md:hidden text-slate-400 hover:text-slate-700 p-1.5 rounded-lg hover:bg-slate-100 transition-colors" 
+            <button
+              className="md:hidden text-cream/60 hover:text-cream p-1.5 rounded-lg hover:bg-white/10 transition-colors"
               onClick={() => setMobileMenuOpen(false)}
               aria-label="Close menu"
             >
@@ -264,25 +264,25 @@ const Layout = () => {
             </button>
           </div>
         </div>
-        
+
         {/* Navigation Section */}
         <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto custom-scrollbar">
-          <div className={`px-3 pb-1 pt-1 ${sidebarCollapsed ? 'md:hidden' : ''}`}>
-            <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Core Network</span>
+          <div className={`px-3 pb-1.5 pt-1 ${sidebarCollapsed ? 'md:hidden' : ''}`}>
+            <span className="text-[10px] font-extrabold uppercase tracking-widest text-espresso-400">Core Network</span>
           </div>
           {navLinks.map(link => (
             <NavItem key={link.to} {...link} />
           ))}
 
-          <div className={`pt-5 pb-1 px-3 ${sidebarCollapsed ? 'md:hidden' : ''}`}>
-            <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Operations &amp; Logistics</span>
+          <div className={`pt-5 pb-1.5 px-3 ${sidebarCollapsed ? 'md:hidden' : ''}`}>
+            <span className="text-[10px] font-extrabold uppercase tracking-widest text-espresso-400">Operations &amp; Logistics</span>
           </div>
           {operationLinks.map(link => (
             <NavItem key={link.to} {...link} />
           ))}
 
-          <div className={`pt-5 pb-1 px-3 ${sidebarCollapsed ? 'md:hidden' : ''}`}>
-            <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Analytics &amp; Governance</span>
+          <div className={`pt-5 pb-1.5 px-3 ${sidebarCollapsed ? 'md:hidden' : ''}`}>
+            <span className="text-[10px] font-extrabold uppercase tracking-widest text-espresso-400">Analytics &amp; Governance</span>
           </div>
           {advancedLinks.map(link => (
             <NavItem key={link.to} {...link} />
@@ -290,28 +290,28 @@ const Layout = () => {
         </nav>
 
         {/* User Mini Bar in Sidebar */}
-        <div className="p-3.5 border-t border-slate-100 bg-slate-50/75 space-y-2">
+        <div className="p-3.5 border-t border-white/10 bg-espresso-950/60 space-y-2.5">
           {company && (
-            <div className="md:hidden flex items-center justify-between gap-2 bg-white border border-slate-200/80 px-2.5 py-1.5 rounded-lg text-[11px] font-bold text-slate-700">
+            <div className="md:hidden flex items-center justify-between gap-2 bg-espresso-800/90 border border-white/10 px-2.5 py-1.5 rounded-xl text-[11px] font-bold text-cream">
               <span className="truncate">{company.name}</span>
-              <span className="font-mono text-[10px] text-indigo-700 bg-indigo-50 px-1.5 rounded">{company.code}</span>
+              <span className="font-mono text-[10px] text-brand-300 bg-brand-500/20 px-1.5 py-0.5 rounded">{company.code}</span>
             </div>
           )}
           <div className="flex items-center gap-3">
-            <div className="relative">
-              <div className="h-9 w-9 rounded-xl bg-gradient-to-tr from-indigo-500 to-indigo-700 text-white font-bold text-sm flex items-center justify-center shadow-sm overflow-hidden">
+            <div className="relative shrink-0">
+              <div className="h-9 w-9 rounded-xl bg-gradient-to-tr from-brand-600 to-brand-400 text-cream font-bold text-sm flex items-center justify-center shadow-sm overflow-hidden">
                 {user?.avatar ? (
                   <img src={user.avatar} alt={user?.name} className="h-full w-full object-cover" />
                 ) : (
                   <span>{user?.name?.charAt(0)?.toUpperCase() || 'U'}</span>
                 )}
               </div>
-              <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 bg-emerald-500 rounded-full border-2 border-white"></span>
+              <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 bg-emerald-400 rounded-full border-2 border-espresso-950"></span>
             </div>
-            <div className="flex-1 min-w-0">
-              <p className="text-xs font-bold text-slate-900 truncate">{user?.name}</p>
+            <div className={`flex-1 min-w-0 ${sidebarCollapsed ? 'md:hidden' : ''}`}>
+              <p className="text-xs font-bold text-cream truncate">{user?.name}</p>
               <div className="flex items-center gap-1.5 mt-0.5">
-                <span className="text-[10px] font-semibold text-indigo-700 bg-indigo-50 px-1.5 py-0.2 rounded-md truncate max-w-[110px]">
+                <span className="text-[10px] font-semibold text-brand-300 bg-brand-500/20 border border-brand-400/25 px-1.5 py-0.2 rounded-md truncate max-w-[110px]">
                   {displayRoleLabel}
                 </span>
               </div>
@@ -323,12 +323,12 @@ const Layout = () => {
       {/* Main Content Area */}
       <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
         {/* Top Header Bar */}
-        <header className="sticky top-0 z-20 flex h-16 shrink-0 items-center justify-between border-b border-slate-200/80 bg-white/90 backdrop-blur-md px-4 sm:px-6">
+        <header className="sticky top-0 z-20 flex h-16 shrink-0 items-center justify-between border-b border-espresso-200 bg-[#FFFDF9]/90 backdrop-blur-md px-4 sm:px-6">
           <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
-            <button 
-              onClick={() => setMobileMenuOpen(true)} 
+            <button
+              onClick={() => setMobileMenuOpen(true)}
               aria-label="Open menu"
-              className="md:hidden text-slate-600 p-2 hover:bg-slate-100 rounded-xl transition-colors shrink-0"
+              className="md:hidden text-espresso-700 p-2 hover:bg-espresso-100 rounded-xl transition-colors shrink-0"
             >
               <Menu size={20} />
             </button>
@@ -343,11 +343,11 @@ const Layout = () => {
 
             {/* Breadcrumb / Screen Title */}
             <div className="flex items-center gap-2 min-w-0">
-              <div className="hidden sm:flex items-center gap-1.5 text-xs text-slate-400 font-medium">
+              <div className="hidden sm:flex items-center gap-1.5 text-xs text-espresso-400 font-semibold">
                 <span>KarkhanaFlow</span>
-                <ChevronRight size={14} className="text-slate-300" />
+                <ChevronRight size={14} className="text-espresso-300" />
               </div>
-              <h2 className="text-sm sm:text-base font-extrabold text-slate-900 truncate tracking-tight">
+              <h2 className="text-sm sm:text-base font-extrabold text-espresso-900 truncate tracking-tight">
                 {getCurrentPageTitle()}
               </h2>
             </div>
@@ -357,10 +357,10 @@ const Layout = () => {
           <div className="flex items-center gap-2 sm:gap-3">
             {/* Active Company Pill */}
             {company && (
-              <div className="hidden md:flex items-center gap-1.5 bg-slate-100 hover:bg-slate-200/70 border border-slate-200/80 text-slate-700 px-3 py-1.5 rounded-xl text-xs font-bold transition-colors">
-                <Building2 size={13} className="text-indigo-600" />
-                <span className="truncate max-w-[120px]">{company.name}</span>
-                <span className="text-[10px] bg-white border border-slate-200 text-slate-700 px-1.5 py-0.2 rounded font-mono ml-0.5">
+              <div className="hidden md:flex items-center gap-1.5 bg-espresso-100/80 hover:bg-espresso-100 border border-espresso-200 text-espresso-800 px-3 py-1.5 rounded-xl text-xs font-bold transition-colors">
+                <Building2 size={13} className="text-brand-600" />
+                <span className="truncate max-w-[130px]">{company.name}</span>
+                <span className="text-[10px] bg-white border border-espresso-200 text-espresso-700 px-1.5 py-0.2 rounded font-mono ml-0.5">
                   {company.code}
                 </span>
               </div>
@@ -371,45 +371,45 @@ const Layout = () => {
               <div className="relative" ref={quickAddRef}>
                 <button
                   onClick={() => setIsQuickAddOpen(!isQuickAddOpen)}
-                  className="hidden sm:flex items-center gap-1.5 bg-indigo-50 hover:bg-indigo-100/80 text-indigo-700 border border-indigo-200/80 px-3 py-1.5 rounded-xl text-xs font-bold transition-all shadow-2xs hover:shadow-xs"
+                  className="hidden sm:flex items-center gap-1.5 bg-brand-600 hover:bg-brand-700 text-cream px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all shadow-sm hover:shadow-terracotta"
                 >
-                  <Plus size={14} className="text-indigo-600" />
+                  <Plus size={14} />
                   <span>Quick Action</span>
                 </button>
 
                 {isQuickAddOpen && (
-                  <div className="absolute right-0 mt-2 w-52 bg-white rounded-2xl shadow-xl border border-slate-100 py-1.5 z-50 animate-in fade-in zoom-in-95 duration-150">
-                    <div className="px-3 py-1 text-[10px] font-extrabold uppercase text-slate-400 tracking-wider">
+                  <div className="absolute right-0 mt-2 w-56 bg-[#FFFDF9] rounded-2xl shadow-editorial-lg border border-espresso-200 py-1.5 z-50 animate-in fade-in zoom-in-95 duration-150">
+                    <div className="px-3.5 py-1.5 text-[10px] font-extrabold uppercase text-espresso-400 tracking-wider">
                       Create Operation
                     </div>
                     <Link
                       to="/receipts/new"
                       onClick={() => setIsQuickAddOpen(false)}
-                      className="flex items-center gap-2.5 px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-indigo-50 hover:text-indigo-700 transition-colors"
+                      className="flex items-center gap-2.5 px-3.5 py-2 text-xs font-semibold text-espresso-800 hover:bg-brand-50 hover:text-brand-700 transition-colors"
                     >
-                      <ArrowDownToLine size={15} className="text-indigo-600" /> Inbound Receipt
+                      <ArrowDownToLine size={15} className="text-brand-600" /> Inbound Receipt
                     </Link>
                     <Link
                       to="/deliveries/new"
                       onClick={() => setIsQuickAddOpen(false)}
-                      className="flex items-center gap-2.5 px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-indigo-50 hover:text-indigo-700 transition-colors"
+                      className="flex items-center gap-2.5 px-3.5 py-2 text-xs font-semibold text-espresso-800 hover:bg-brand-50 hover:text-brand-700 transition-colors"
                     >
-                      <ArrowUpFromLine size={15} className="text-blue-600" /> Customer Delivery
+                      <ArrowUpFromLine size={15} className="text-emerald-600" /> Customer Delivery
                     </Link>
                     <Link
                       to="/transfers/new"
                       onClick={() => setIsQuickAddOpen(false)}
-                      className="flex items-center gap-2.5 px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-indigo-50 hover:text-indigo-700 transition-colors"
+                      className="flex items-center gap-2.5 px-3.5 py-2 text-xs font-semibold text-espresso-800 hover:bg-brand-50 hover:text-brand-700 transition-colors"
                     >
-                      <ArrowRightLeft size={15} className="text-purple-600" /> Hub Transfer
+                      <ArrowRightLeft size={15} className="text-amber-600" /> Hub Transfer
                     </Link>
-                    <div className="my-1 border-t border-slate-100" />
+                    <div className="my-1 border-t border-espresso-100" />
                     <Link
                       to="/products/new"
                       onClick={() => setIsQuickAddOpen(false)}
-                      className="flex items-center gap-2.5 px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-indigo-50 hover:text-indigo-700 transition-colors"
+                      className="flex items-center gap-2.5 px-3.5 py-2 text-xs font-semibold text-espresso-800 hover:bg-brand-50 hover:text-brand-700 transition-colors"
                     >
-                      <Package size={15} className="text-slate-600" /> Add New SKU
+                      <Package size={15} className="text-espresso-600" /> Add New SKU
                     </Link>
                   </div>
                 )}
@@ -426,29 +426,29 @@ const Layout = () => {
                     ref={searchInputRef}
                     type="text"
                     placeholder="Search products by name or SKU..."
-                    className="w-full pl-3.5 pr-8 py-1.5 text-xs bg-slate-100 border border-transparent rounded-xl focus:bg-white focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 outline-none transition-all placeholder:text-slate-400 font-medium"
+                    className="w-full pl-3.5 pr-8 py-1.5 text-xs bg-espresso-100/80 border border-espresso-200 rounded-xl focus:bg-white focus:border-brand-600 focus:ring-2 focus:ring-brand-100 outline-none transition-all placeholder:text-espresso-400 font-medium text-espresso-900"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                   />
                   {searchQuery && (
-                    <button type="button" onClick={() => setSearchQuery('')} className="absolute right-2.5 top-2 text-slate-400 hover:text-slate-600">
+                    <button type="button" onClick={() => setSearchQuery('')} className="absolute right-2.5 top-2 text-espresso-400 hover:text-espresso-700">
                       <X size={12} />
                     </button>
                   )}
                 </form>
               </div>
-              <button 
+              <button
                 onClick={() => {
                   setIsSearchOpen(!isSearchOpen);
                   if (!isSearchOpen) setTimeout(() => searchInputRef.current?.focus(), 50);
                 }}
                 className={`p-2 rounded-xl transition-all flex items-center gap-1.5 ${
-                  isSearchOpen ? 'bg-indigo-100 text-indigo-700' : 'text-slate-500 hover:bg-slate-100 hover:text-slate-800'
+                  isSearchOpen ? 'bg-brand-100 text-brand-700' : 'text-espresso-600 hover:bg-espresso-100 hover:text-espresso-900'
                 }`}
                 title="Search (Ctrl + K)"
               >
                 <Search size={18} />
-                <span className="hidden lg:inline text-[10px] font-mono font-semibold bg-slate-100 border border-slate-200/80 text-slate-500 px-1.5 py-0.5 rounded-md">
+                <span className="hidden lg:inline text-[10px] font-mono font-semibold bg-espresso-100 border border-espresso-200 text-espresso-500 px-1.5 py-0.5 rounded-md">
                   ⌘K
                 </span>
               </button>
@@ -456,62 +456,62 @@ const Layout = () => {
 
             {/* Notifications Popover */}
             <div className="relative" ref={notifRef}>
-              <button 
+              <button
                 onClick={() => setIsNotifOpen(!isNotifOpen)}
                 className={`p-2 rounded-xl transition-colors relative ${
-                  isNotifOpen ? 'bg-indigo-100 text-indigo-700' : 'text-slate-500 hover:bg-slate-100 hover:text-slate-800'
+                  isNotifOpen ? 'bg-brand-100 text-brand-700' : 'text-espresso-600 hover:bg-espresso-100 hover:text-espresso-900'
                 }`}
                 title="Notifications"
               >
                 <Bell size={18} />
                 {unreadCount > 0 && (
-                  <span className="absolute top-1.5 right-1.5 w-2 h-2 bg-rose-500 rounded-full ring-2 ring-white animate-pulse"></span>
+                  <span className="absolute top-1.5 right-1.5 w-2 h-2 bg-brand-600 rounded-full ring-2 ring-[#FFFDF9] animate-pulse"></span>
                 )}
               </button>
-              
+
               {isNotifOpen && (
-                <div className="absolute right-0 mt-2 w-84 sm:w-96 bg-white rounded-2xl shadow-2xl border border-slate-100 py-2 z-50 animate-in fade-in zoom-in-95 duration-150">
-                  <div className="px-4 py-2.5 border-b border-slate-100 flex justify-between items-center">
+                <div className="absolute right-0 mt-2 w-84 sm:w-96 bg-[#FFFDF9] rounded-2xl shadow-editorial-lg border border-espresso-200 py-2 z-50 animate-in fade-in zoom-in-95 duration-150">
+                  <div className="px-4 py-2.5 border-b border-espresso-100 flex justify-between items-center">
                     <div className="flex items-center gap-2">
-                      <h3 className="font-extrabold text-sm text-slate-900">Telemetry Notifications</h3>
+                      <h3 className="font-extrabold text-sm text-espresso-900">Telemetry Notifications</h3>
                       {unreadCount > 0 && (
-                        <span className="text-[10px] font-extrabold bg-indigo-100 text-indigo-700 px-2 py-0.2 rounded-full">
+                        <span className="text-[10px] font-extrabold bg-brand-100 text-brand-700 px-2 py-0.2 rounded-full">
                           {unreadCount} Unread
                         </span>
                       )}
                     </div>
                     {unreadCount > 0 && (
-                      <button 
-                        onClick={markAllRead} 
-                        className="text-xs text-indigo-600 font-bold hover:text-indigo-800 transition-colors"
+                      <button
+                        onClick={markAllRead}
+                        className="text-xs text-brand-600 font-bold hover:text-brand-700 transition-colors"
                       >
                         Mark all read
                       </button>
                     )}
                   </div>
-                  
-                  <div className="max-h-80 overflow-y-auto divide-y divide-slate-50 custom-scrollbar">
+
+                  <div className="max-h-80 overflow-y-auto divide-y divide-espresso-100 custom-scrollbar">
                     {notifications.map((notif) => (
-                      <div 
-                        key={notif.id} 
-                        className={`px-4 py-3 hover:bg-slate-50/80 transition-colors cursor-pointer ${
-                          notif.unread ? 'bg-indigo-50/30' : ''
+                      <div
+                        key={notif.id}
+                        className={`px-4 py-3 hover:bg-espresso-50 transition-colors cursor-pointer ${
+                          notif.unread ? 'bg-brand-50/40' : ''
                         }`}
                       >
                         <div className="flex items-start justify-between gap-2">
-                          <p className="text-xs font-bold text-slate-900 leading-tight">{notif.title}</p>
-                          <span className="text-[10px] text-slate-400 shrink-0">{notif.time}</span>
+                          <p className="text-xs font-bold text-espresso-900 leading-tight">{notif.title}</p>
+                          <span className="text-[10px] text-espresso-400 shrink-0">{notif.time}</span>
                         </div>
-                        <p className="text-xs text-slate-600 mt-1 leading-snug">{notif.message}</p>
+                        <p className="text-xs text-espresso-600 mt-1 leading-snug">{notif.message}</p>
                       </div>
                     ))}
                   </div>
 
-                  <div className="px-4 py-2 border-t border-slate-100 bg-slate-50/50 text-center">
-                    <Link 
-                      to="/intelligence" 
+                  <div className="px-4 py-2 border-t border-espresso-100 bg-espresso-50/70 text-center">
+                    <Link
+                      to="/intelligence"
                       onClick={() => setIsNotifOpen(false)}
-                      className="text-xs font-bold text-indigo-600 hover:text-indigo-800 inline-flex items-center gap-1"
+                      className="text-xs font-bold text-brand-600 hover:text-brand-700 inline-flex items-center gap-1"
                     >
                       <Brain size={13} /> View AI Supply Chain Forecasts
                     </Link>
@@ -519,13 +519,13 @@ const Layout = () => {
                 </div>
               )}
             </div>
-            
+
             {/* User Profile Dropdown */}
             <div className="relative" ref={profileRef}>
-              <button 
+              <button
                 onClick={() => setIsProfileOpen(!isProfileOpen)}
-                className={`h-9 w-9 rounded-xl bg-gradient-to-tr from-indigo-50 to-indigo-100 border border-indigo-200 text-indigo-700 flex items-center justify-center font-bold text-sm transition-all hover:ring-2 hover:ring-indigo-300 ${
-                  isProfileOpen ? 'ring-2 ring-indigo-400' : ''
+                className={`h-9 w-9 rounded-xl bg-gradient-to-tr from-brand-50 to-brand-100 border border-brand-200 text-brand-700 flex items-center justify-center font-bold text-sm transition-all hover:ring-2 hover:ring-brand-300 ${
+                  isProfileOpen ? 'ring-2 ring-brand-500' : ''
                 }`}
               >
                 {user?.avatar ? (
@@ -534,42 +534,42 @@ const Layout = () => {
                   <span>{user?.name?.charAt(0)?.toUpperCase() || 'U'}</span>
                 )}
               </button>
-              
+
               {isProfileOpen && (
-                <div className="absolute right-0 mt-2 w-60 bg-white rounded-2xl shadow-2xl border border-slate-100 py-1.5 z-50 animate-in fade-in zoom-in-95 duration-150">
-                  <div className="px-4 py-3 border-b border-slate-100">
-                    <p className="text-xs font-extrabold text-slate-900 truncate">{user?.name}</p>
-                    <p className="text-[11px] text-slate-500 truncate">{user?.email}</p>
-                    <div className="mt-1.5 inline-block text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 border border-indigo-100">
+                <div className="absolute right-0 mt-2 w-60 bg-[#FFFDF9] rounded-2xl shadow-editorial-lg border border-espresso-200 py-1.5 z-50 animate-in fade-in zoom-in-95 duration-150">
+                  <div className="px-4 py-3 border-b border-espresso-100">
+                    <p className="text-xs font-extrabold text-espresso-900 truncate">{user?.name}</p>
+                    <p className="text-[11px] text-espresso-500 truncate">{user?.email}</p>
+                    <div className="mt-1.5 inline-block text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-md bg-brand-50 text-brand-700 border border-brand-200">
                       {displayRoleLabel}
                     </div>
                   </div>
                   <div className="py-1">
-                    <button 
-                      onClick={() => { setIsProfileOpen(false); navigate('/profile'); }} 
-                      className="w-full flex items-center gap-2.5 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors"
+                    <button
+                      onClick={() => { setIsProfileOpen(false); navigate('/profile'); }}
+                      className="w-full flex items-center gap-2.5 px-4 py-2 text-xs font-semibold text-espresso-700 hover:bg-espresso-50 transition-colors"
                     >
-                      <UserCircle size={15} className="text-slate-500" /> Account Settings
+                      <UserCircle size={15} className="text-espresso-500" /> Account Settings
                     </button>
-                    <button 
-                      onClick={() => { setIsProfileOpen(false); navigate('/settings'); }} 
-                      className="w-full flex items-center gap-2.5 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors"
+                    <button
+                      onClick={() => { setIsProfileOpen(false); navigate('/settings'); }}
+                      className="w-full flex items-center gap-2.5 px-4 py-2 text-xs font-semibold text-espresso-700 hover:bg-espresso-50 transition-colors"
                     >
-                      <Settings size={15} className="text-slate-500" /> Company Policy
+                      <Settings size={15} className="text-espresso-500" /> Company Policy
                     </button>
                     {isManager && (
-                      <button 
-                        onClick={() => { setIsProfileOpen(false); navigate('/team'); }} 
-                        className="w-full flex items-center gap-2.5 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors"
+                      <button
+                        onClick={() => { setIsProfileOpen(false); navigate('/team'); }}
+                        className="w-full flex items-center gap-2.5 px-4 py-2 text-xs font-semibold text-espresso-700 hover:bg-espresso-50 transition-colors"
                       >
-                        <Users size={15} className="text-slate-500" /> Manage Team
+                        <Users size={15} className="text-espresso-500" /> Manage Team
                       </button>
                     )}
                   </div>
-                  <div className="py-1 border-t border-slate-100">
-                    <button 
+                  <div className="py-1 border-t border-espresso-100">
+                    <button
                       onClick={handleLogout}
-                      className="w-full flex items-center gap-2.5 px-4 py-2 text-xs font-bold text-rose-600 hover:bg-rose-50 transition-colors"
+                      className="w-full flex items-center gap-2.5 px-4 py-2 text-xs font-bold text-red-600 hover:bg-red-50 transition-colors"
                     >
                       <LogOut size={15} /> Sign Out
                     </button>
@@ -583,7 +583,9 @@ const Layout = () => {
 
         {/* Scrollable Viewport */}
         <main className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8 custom-scrollbar">
-          <Outlet />
+          <div className="max-w-[1440px] mx-auto">
+            <Outlet />
+          </div>
         </main>
 
         {/* Global Floating AI Copilot Chatbot */}

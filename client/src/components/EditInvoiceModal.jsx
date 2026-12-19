@@ -235,23 +235,23 @@ const EditInvoiceModal = ({ isOpen, onClose, invoice, onSuccess }) => {
   if (!isOpen || !invoice) return null;
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5">
-      <div className="bg-white rounded-3xl shadow-2xl border border-slate-200/80 w-full max-w-5xl h-[92vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+    <div className="fixed inset-0 z-50 bg-espresso-950/70 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5">
+      <div className="bg-[#FFFDF9] rounded-3xl shadow-editorial-lg border border-espresso-200 w-full max-w-5xl h-[92vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150">
         
         {/* Header */}
-        <div className="bg-gradient-to-r from-indigo-900 via-indigo-800 to-slate-900 text-white p-5 px-6 flex items-center justify-between border-b border-indigo-700/50 shrink-0">
+        <div className="bg-gradient-to-br from-espresso-950 via-espresso-900 to-[#3D1D14] text-cream p-5 px-6 flex items-center justify-between border-b border-white/10 shrink-0">
           <div className="flex items-center gap-3">
-            <div className="p-2.5 rounded-2xl bg-white/10 backdrop-blur-md">
-              <Receipt size={22} className="text-indigo-300" />
+            <div className="p-2.5 rounded-2xl bg-brand-500/20 border border-brand-400/30 backdrop-blur-md">
+              <Receipt size={22} className="text-brand-300" />
             </div>
             <div>
               <div className="flex items-center gap-2">
                 <h2 className="text-base sm:text-lg font-black tracking-tight">Edit Tax Invoice</h2>
-                <span className="text-xs font-mono font-bold bg-indigo-500/30 text-indigo-200 px-2.5 py-0.5 rounded-full border border-indigo-400/30">
+                <span className="text-xs font-mono font-bold bg-brand-500/30 text-brand-200 px-2.5 py-0.5 rounded-full border border-brand-400/30">
                   {invoice.invoiceNumber}
                 </span>
               </div>
-              <p className="text-[11px] text-indigo-200/80 mt-0.5">
+              <p className="text-[11px] text-cream/75 mt-0.5">
                 Update client company, GST rates, line items, and financial terms
               </p>
             </div>
@@ -447,7 +447,7 @@ const EditInvoiceModal = ({ isOpen, onClose, invoice, onSuccess }) => {
           </div>
 
           {/* Section 3: Line Items Table */}
-          <div className="bg-white rounded-3xl border border-slate-200/80 shadow-sm overflow-hidden">
+          <div className="bg-[#FFFDF9] rounded-3xl border border-espresso-200 shadow-editorial overflow-hidden">
             <div className="p-4 px-6 bg-slate-50/80 border-b border-slate-200/80 flex items-center justify-between">
               <h3 className="text-xs font-black uppercase tracking-wider text-slate-700 flex items-center gap-2">
                 <Package size={15} className="text-indigo-600" /> Billed Items & GST Slabs

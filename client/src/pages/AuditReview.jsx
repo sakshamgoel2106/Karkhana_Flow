@@ -144,7 +144,7 @@ const AuditReview = () => {
 
   if (loading) {
     return (
-      <div className="bg-white rounded-3xl p-16 text-center text-slate-400 border border-slate-200/80 animate-pulse text-xs font-semibold max-w-6xl mx-auto">
+      <div className="bg-[#FFFDF9] rounded-3xl p-16 text-center text-espresso-400 border border-espresso-200 animate-pulse text-xs font-semibold max-w-6xl mx-auto">
         Loading smart audit details & reconciliation ledger...
       </div>
     );
@@ -166,30 +166,30 @@ const AuditReview = () => {
       {/* Header bar */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-center gap-3">
-          <button 
-            onClick={() => navigate('/audits')} 
-            className="p-2 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-xl transition-colors"
+          <button
+            onClick={() => navigate('/audits')}
+            className="p-2 text-espresso-400 hover:text-espresso-800 hover:bg-espresso-100 rounded-xl transition-colors"
             title="Back to Audits"
           >
             <ArrowLeft size={20} />
           </button>
           <div>
             <div className="flex items-center gap-2.5">
-              <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">
+              <h1 className="text-2xl sm:text-3xl font-extrabold text-espresso-900 tracking-tight">
                 Audit Review: AUD-{audit?._id?.slice(-6).toUpperCase()}
               </h1>
               <span className={`px-2.5 py-1 rounded-full text-xs font-extrabold border ${getStatusBadge(audit?.status)}`}>
                 {audit?.status}
               </span>
             </div>
-            <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
+            <p className="text-xs sm:text-sm text-espresso-500 mt-0.5">
               Physical inventory variance analysis and ledger reconciliation dashboard.
             </p>
           </div>
         </div>
 
         {hasApprovalAuthority && isPending && (
-          <div className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-indigo-50 border border-indigo-200 text-indigo-700 rounded-xl text-xs font-bold shrink-0">
+          <div className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-brand-50 border border-brand-200 text-brand-700 rounded-xl text-xs font-bold shrink-0">
             <ShieldCheck size={16} />
             <span>{isCompanyAdmin ? 'Company Admin Approval Gate' : 'Manager Review Gate'}</span>
           </div>
@@ -252,55 +252,55 @@ const AuditReview = () => {
       )}
 
       {/* Metadata Cards */}
-      <div className="bg-white rounded-3xl shadow-sm border border-slate-200/80 p-6 space-y-6">
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-4 p-4 bg-slate-50/70 rounded-2xl border border-slate-100">
+      <div className="bg-[#FFFDF9] rounded-3xl shadow-editorial border border-espresso-200 p-6 space-y-6">
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-4 p-4 bg-espresso-50/75 rounded-2xl border border-espresso-200/70">
           <div>
-            <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1">
+            <div className="text-[11px] font-bold uppercase tracking-wider text-espresso-500 flex items-center gap-1">
               <Building2 size={12} /> Target Facility
             </div>
-            <div className="font-extrabold text-xs sm:text-sm text-slate-900 mt-1">
+            <div className="font-extrabold text-xs sm:text-sm text-espresso-900 mt-1">
               {audit?.warehouse?.name || 'All Facilities'}
             </div>
             {audit?.warehouse?.code && (
-              <div className="text-[10px] font-mono text-slate-400 mt-0.5">
+              <div className="text-[10px] font-mono text-espresso-400 mt-0.5">
                 Code: {audit.warehouse.code}
               </div>
             )}
           </div>
 
           <div>
-            <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1">
+            <div className="text-[11px] font-bold uppercase tracking-wider text-espresso-500 flex items-center gap-1">
               <User size={12} /> Counted By
             </div>
-            <div className="font-extrabold text-xs sm:text-sm text-slate-900 mt-1">
+            <div className="font-extrabold text-xs sm:text-sm text-espresso-900 mt-1">
               {audit?.countedBy?.name || 'Unassigned'}
             </div>
             {audit?.countedBy?.email && (
-              <div className="text-[10px] text-slate-400 mt-0.5">
+              <div className="text-[10px] text-espresso-400 mt-0.5">
                 {audit.countedBy.email}
               </div>
             )}
           </div>
 
           <div>
-            <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1">
+            <div className="text-[11px] font-bold uppercase tracking-wider text-espresso-500 flex items-center gap-1">
               <Calendar size={12} /> Submitted At
             </div>
-            <div className="font-extrabold text-xs sm:text-sm text-slate-900 mt-1">
+            <div className="font-extrabold text-xs sm:text-sm text-espresso-900 mt-1">
               {audit?.submittedAt ? new Date(audit.submittedAt).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' }) : 'In Draft'}
             </div>
             {audit?.submittedAt && (
-              <div className="text-[10px] text-slate-400 font-mono mt-0.5">
+              <div className="text-[10px] text-espresso-400 font-mono mt-0.5">
                 {new Date(audit.submittedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
               </div>
             )}
           </div>
 
           <div>
-            <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1">
+            <div className="text-[11px] font-bold uppercase tracking-wider text-espresso-500 flex items-center gap-1">
               <ShieldCheck size={12} /> Reviewed By
             </div>
-            <div className="font-extrabold text-xs sm:text-sm text-slate-900 mt-1">
+            <div className="font-extrabold text-xs sm:text-sm text-espresso-900 mt-1">
               {audit?.reviewedBy?.name || 'Pending Review'}
             </div>
             {audit?.approvedAt && (
@@ -321,13 +321,13 @@ const AuditReview = () => {
 
         {/* Linked stock ledger entry if approved */}
         {audit?.operationRef && (
-          <div className="bg-indigo-50/70 border border-indigo-200/80 p-3.5 rounded-2xl flex items-center justify-between text-xs">
-            <span className="text-indigo-900 font-bold">
+          <div className="bg-brand-50/70 border border-brand-200/80 p-3.5 rounded-2xl flex items-center justify-between text-xs">
+            <span className="text-espresso-900 font-bold">
               Adjustments reconciled to immutable stock ledger
             </span>
             <Link 
               to="/inventory/ledger" 
-              className="text-indigo-600 hover:text-indigo-800 font-bold flex items-center gap-1 hover:underline"
+              className="text-brand-600 hover:text-brand-700 font-bold flex items-center gap-1 hover:underline"
             >
               <span>View Stock Ledger</span>
               <ExternalLink size={13} />
@@ -336,9 +336,9 @@ const AuditReview = () => {
         )}
 
         {/* Variances Table */}
-        <div className="overflow-x-auto border border-slate-100 rounded-2xl">
-          <table className="w-full text-left text-xs divide-y divide-slate-100">
-            <thead className="bg-slate-50/80 text-slate-400 font-extrabold uppercase tracking-wider text-[11px]">
+        <div className="overflow-x-auto border border-espresso-200 rounded-2xl bg-[#FFFDF9] shadow-editorial">
+          <table className="w-full text-left text-xs divide-y divide-espresso-100">
+            <thead className="bg-espresso-50/70 text-espresso-500 font-extrabold uppercase tracking-wider text-[11px]">
               <tr>
                 <th className="px-5 py-3.5">Product SKU</th>
                 {isManager && <th className="px-5 py-3.5 text-right w-28">System Qty</th>}
@@ -354,17 +354,17 @@ const AuditReview = () => {
                 const isLoss = (item.variance || 0) < 0;
 
                 return (
-                  <tr key={item._id} className="hover:bg-slate-50/70 transition-colors">
+                  <tr key={item._id} className="hover:bg-espresso-50/60 transition-colors">
                     <td className="px-5 py-3.5">
-                      <div className="font-extrabold text-slate-900 text-xs sm:text-sm">
+                      <div className="font-extrabold text-espresso-900 text-xs sm:text-sm">
                         {item.product?.name || 'Unspecified SKU'}
                       </div>
                       <div className="flex items-center gap-2 mt-0.5">
-                        <span className="text-[11px] font-mono font-bold text-indigo-600 bg-indigo-50 px-1.5 py-0.2 rounded">
+                        <span className="text-[11px] font-mono font-bold text-brand-700 bg-brand-50 px-1.5 py-0.2 rounded">
                           {item.product?.sku || '-'}
                         </span>
                         {item.product?.unitOfMeasure && (
-                          <span className="text-[10px] text-slate-400">
+                          <span className="text-[10px] text-espresso-400">
                             ({item.product.unitOfMeasure})
                           </span>
                         )}
@@ -372,12 +372,12 @@ const AuditReview = () => {
                     </td>
 
                     {isManager && (
-                      <td className="px-5 py-3.5 text-right font-mono text-slate-500 font-bold text-xs">
+                      <td className="px-5 py-3.5 text-right font-mono text-espresso-500 font-bold text-xs">
                         {item.systemQuantitySnapshot !== undefined ? item.systemQuantitySnapshot.toLocaleString() : '?'}
                       </td>
                     )}
 
-                    <td className="px-5 py-3.5 text-right font-mono font-black text-slate-900 text-sm">
+                    <td className="px-5 py-3.5 text-right font-mono font-black text-espresso-900 text-sm">
                       {item.countedQuantity !== undefined ? item.countedQuantity.toLocaleString() : '-'}
                     </td>
 
@@ -407,7 +407,7 @@ const AuditReview = () => {
                           isPending ? (
                             <div className="space-y-1.5">
                               <select
-                                className="w-full text-xs font-semibold bg-slate-50 border border-slate-200 rounded-xl p-2 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-100"
+                                className="w-full text-xs font-semibold bg-[#FFFDF9] border border-espresso-200 rounded-xl p-2 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500/20"
                                 value={reasons[item._id]?.reason || ''}
                                 onChange={(e) => handleReasonChange(item._id, 'reason', e.target.value)}
                               >
@@ -425,7 +425,7 @@ const AuditReview = () => {
                                   placeholder="Provide statutory explanation..."
                                   value={reasons[item._id]?.explanation || ''}
                                   onChange={(e) => handleReasonChange(item._id, 'explanation', e.target.value)}
-                                  className="w-full text-xs bg-slate-50 border border-slate-200 rounded-xl p-2 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-100"
+                                  className="w-full text-xs bg-[#FFFDF9] border border-espresso-200 rounded-xl p-2 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500/20"
                                 />
                               )}
                             </div>
@@ -470,11 +470,11 @@ const AuditReview = () => {
         )}
 
         {isStale && (
-          <div className="flex justify-end pt-4 border-t border-slate-100">
+          <div className="flex justify-end pt-4 border-t border-espresso-200/70">
             <button
               onClick={handleRecount}
               disabled={saving}
-              className="bg-orange-600 hover:bg-orange-700 text-white px-6 py-2.5 rounded-xl font-bold text-xs sm:text-sm shadow-md flex items-center gap-2 transition-colors disabled:opacity-50"
+              className="bg-brand-600 hover:bg-brand-700 text-cream-50 px-6 py-2.5 rounded-xl font-bold text-xs sm:text-sm shadow-terracotta flex items-center gap-2 transition-colors disabled:opacity-50"
             >
               <RotateCw size={16} /> Restart Recount Session
             </button>

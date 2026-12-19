@@ -114,14 +114,14 @@ const SerialLookup = () => {
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-center gap-3">
-          <div className="p-2.5 bg-indigo-50 text-indigo-600 rounded-2xl">
+          <div className="p-2.5 bg-brand-50 text-brand-600 border border-brand-200 rounded-2xl">
             <Hash size={24} />
           </div>
           <div>
-            <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">
+            <h1 className="text-2xl sm:text-3xl font-extrabold text-espresso-900 tracking-tight">
               Serial Number Traceability
             </h1>
-            <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
+            <p className="text-xs sm:text-sm text-espresso-500 mt-0.5">
               Look up any serial number to inspect its product, current warehouse/status, and full movement history.
             </p>
           </div>
@@ -131,7 +131,7 @@ const SerialLookup = () => {
           type="button"
           onClick={() => fetchSerials(search)}
           disabled={loading}
-          className="p-2 px-3 bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 rounded-xl text-xs font-bold flex items-center gap-1.5 self-start"
+          className="p-2 px-3 bg-[#FFFDF9] hover:bg-espresso-100 border border-espresso-200 text-espresso-700 rounded-xl text-xs font-bold flex items-center gap-1.5 self-start shadow-2xs"
         >
           <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
           Refresh
@@ -139,21 +139,21 @@ const SerialLookup = () => {
       </div>
 
       {/* Filters */}
-      <div className="bg-white p-4 rounded-3xl shadow-sm border border-slate-200/80 grid grid-cols-1 md:grid-cols-12 gap-3 items-center">
+      <div className="bg-[#FFFDF9] p-4 rounded-3xl shadow-editorial border border-espresso-200 grid grid-cols-1 md:grid-cols-12 gap-3 items-center">
         <div className="relative md:col-span-6">
-          <Search size={16} className="absolute left-3.5 top-2.5 text-slate-400" />
+          <Search size={16} className="absolute left-3.5 top-2.5 text-espresso-400" />
           <input
             type="text"
             placeholder="Search by serial number (e.g. PHN-001)..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className="w-full pl-10 pr-8 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-200/80 rounded-2xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-100 font-mono"
+            className="w-full pl-10 pr-8 py-2 text-xs sm:text-sm bg-espresso-50/70 border border-espresso-200 rounded-2xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-100 focus:border-brand-600 font-mono text-espresso-900"
           />
           {search && (
             <button
               type="button"
               onClick={() => setSearch('')}
-              className="absolute right-3 top-2.5 text-slate-400 hover:text-slate-600"
+              className="absolute right-3 top-2.5 text-espresso-400 hover:text-espresso-700"
             >
               <X size={14} />
             </button>
@@ -164,7 +164,7 @@ const SerialLookup = () => {
           <select
             value={warehouseFilter}
             onChange={(e) => setWarehouseFilter(e.target.value)}
-            className="w-full py-2 px-3 text-xs font-bold bg-slate-50 border border-slate-200/80 rounded-2xl text-slate-700"
+            className="w-full py-2 px-3 text-xs font-bold bg-espresso-50/70 border border-espresso-200 rounded-2xl text-espresso-800 focus:outline-none focus:border-brand-600"
           >
             <option value="">All Permitted Warehouses</option>
             {warehouses.map((w) => (
@@ -197,19 +197,19 @@ const SerialLookup = () => {
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Serial List */}
-        <div className="lg:col-span-5 bg-white rounded-3xl shadow-sm border border-slate-200/80 overflow-hidden">
-          <div className="px-5 py-3.5 border-b border-slate-100 bg-slate-50/75 text-xs font-bold text-slate-500">
+        <div className="lg:col-span-5 bg-[#FFFDF9] rounded-3xl shadow-editorial border border-espresso-200 overflow-hidden">
+          <div className="px-5 py-3.5 border-b border-espresso-100 bg-espresso-50/75 text-xs font-bold text-espresso-500">
             Matching Serial Units ({serials.length})
           </div>
 
           {loading ? (
-            <div className="p-8 text-center text-xs text-slate-400">Searching serial registry...</div>
+            <div className="p-8 text-center text-xs text-espresso-400">Searching serial registry...</div>
           ) : serials.length === 0 ? (
-            <div className="p-10 text-center text-xs text-slate-400">
+            <div className="p-10 text-center text-xs text-espresso-400">
               No serial numbers match your current filter within your permitted warehouses.
             </div>
           ) : (
-            <div className="divide-y divide-slate-100 max-h-[540px] overflow-y-auto">
+            <div className="divide-y divide-espresso-100 max-h-[540px] overflow-y-auto">
               {serials.map((unit) => {
                 const badge = STATUS_BADGE[unit.status] || STATUS_BADGE.IN_STOCK;
                 const Icon = badge.icon;
@@ -220,15 +220,15 @@ const SerialLookup = () => {
                     type="button"
                     onClick={() => handleSelectSerial(unit)}
                     className={`w-full text-left px-5 py-3.5 transition-colors flex items-start justify-between gap-3 ${
-                      isSelected ? 'bg-indigo-50/80' : 'hover:bg-slate-50'
+                      isSelected ? 'bg-brand-50/80' : 'hover:bg-espresso-50'
                     }`}
                   >
                     <div>
-                      <div className="font-mono font-extrabold text-sm text-slate-900">{unit.serialNumber}</div>
-                      <div className="text-xs font-semibold text-slate-600 mt-0.5">
+                      <div className="font-mono font-extrabold text-sm text-espresso-900">{unit.serialNumber}</div>
+                      <div className="text-xs font-semibold text-espresso-600 mt-0.5">
                         {unit.product?.name || 'Product'} ({unit.product?.sku || '-'})
                       </div>
-                      <div className="text-[11px] text-slate-400 mt-1 flex items-center gap-1">
+                      <div className="text-[11px] text-espresso-400 mt-1 flex items-center gap-1">
                         <MapPin size={11} />
                         {unit.currentWarehouse
                           ? `${unit.currentWarehouse.name} (${unit.currentWarehouse.code})`
@@ -248,20 +248,20 @@ const SerialLookup = () => {
         </div>
 
         {/* Serial Detail & Movement History */}
-        <div className="lg:col-span-7 bg-white rounded-3xl shadow-sm border border-slate-200/80 p-6">
+        <div className="lg:col-span-7 bg-[#FFFDF9] rounded-3xl shadow-editorial border border-espresso-200 p-6">
           {!selectedSerial ? (
-            <div className="h-full min-h-[260px] flex flex-col items-center justify-center text-slate-400 text-xs">
+            <div className="h-full min-h-[260px] flex flex-col items-center justify-center text-espresso-400 text-xs">
               <Hash size={36} className="mb-2 opacity-40" />
               Select a serial unit on the left to inspect its location and movement history.
             </div>
           ) : (
             <div className="space-y-6">
-              <div className="flex flex-wrap items-start justify-between gap-4 pb-4 border-b border-slate-100">
+              <div className="flex flex-wrap items-start justify-between gap-4 pb-4 border-b border-espresso-100">
                 <div>
-                  <span className="text-[11px] uppercase tracking-wider font-bold text-slate-400">Serial Identity</span>
-                  <h2 className="text-2xl font-black font-mono text-slate-900 mt-0.5">{selectedSerial.serialNumber}</h2>
-                  <div className="flex items-center gap-2 text-xs text-slate-600 mt-1">
-                    <Package size={14} className="text-indigo-600" />
+                  <span className="text-[11px] uppercase tracking-wider font-bold text-espresso-400">Serial Identity</span>
+                  <h2 className="text-2xl font-black font-mono text-espresso-900 mt-0.5">{selectedSerial.serialNumber}</h2>
+                  <div className="flex items-center gap-2 text-xs text-espresso-600 mt-1">
+                    <Package size={14} className="text-brand-600" />
                     <span className="font-bold">{selectedSerial.product?.name}</span>
                     <span className="font-mono bg-slate-100 px-1.5 py-0.5 rounded text-[11px]">{selectedSerial.product?.sku}</span>
                   </div>

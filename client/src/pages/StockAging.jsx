@@ -46,14 +46,14 @@ const StockAging = () => {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2.5">
-            <div className="p-2 bg-indigo-50 text-indigo-600 rounded-2xl">
+            <div className="p-2.5 bg-brand-50 text-brand-600 border border-brand-200 rounded-2xl">
               <Clock size={22} />
             </div>
-            <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">
+            <h1 className="text-2xl sm:text-3xl font-extrabold text-espresso-900 tracking-tight">
               Stock Aging Analysis
             </h1>
           </div>
-          <p className="text-xs sm:text-sm text-slate-500 mt-1">
+          <p className="text-xs sm:text-sm text-espresso-500 mt-1">
             Perpetual FIFO batch layer age classification and dead-stock depreciation risk alerts.
           </p>
         </div>
@@ -84,16 +84,16 @@ const StockAging = () => {
               onClick={() => setSelectedTier(isSelected ? 'ALL' : tier)}
               className={`p-4 rounded-3xl border text-left transition-all duration-200 ${
                 isSelected
-                  ? 'bg-indigo-600 text-white border-indigo-600 shadow-md shadow-indigo-600/20'
-                  : 'bg-white hover:bg-slate-50 border-slate-200/80 text-slate-900'
+                  ? 'bg-brand-600 text-cream border-brand-600 shadow-terracotta'
+                  : 'bg-[#FFFDF9] hover:bg-espresso-50 border-espresso-200 text-espresso-900 shadow-editorial'
               }`}
             >
               <span className={`text-[11px] font-extrabold uppercase tracking-wider block ${
-                isSelected ? 'text-indigo-200' : 'text-slate-400'
+                isSelected ? 'text-cream/80' : 'text-espresso-500'
               }`}>
                 {tier}
               </span>
-              <p className="text-xl font-extrabold mt-1">
+              <p className="text-xl font-extrabold mt-1 tabular-nums">
                 {qty.toLocaleString()} <span className="text-xs font-normal opacity-80">units</span>
               </p>
             </button>
@@ -102,70 +102,70 @@ const StockAging = () => {
       </div>
 
       {error && (
-        <div className="bg-rose-50 text-rose-700 p-4 rounded-2xl border border-rose-200 text-xs font-bold">
+        <div className="bg-red-50 text-red-700 p-4 rounded-2xl border border-red-200 text-xs font-bold">
           {error}
         </div>
       )}
 
       {loading ? (
-        <div className="bg-white rounded-3xl p-12 text-center text-slate-400 border border-slate-200/80 animate-pulse text-xs">
+        <div className="bg-[#FFFDF9] rounded-3xl p-12 text-center text-espresso-400 border border-espresso-200 animate-pulse text-xs">
           Calculating FIFO layer batch durations...
         </div>
       ) : filteredData.length === 0 ? (
-        <div className="bg-white rounded-3xl border border-slate-200/80 p-12 text-center flex flex-col items-center justify-center">
-          <div className="h-12 w-12 rounded-2xl bg-slate-100 flex items-center justify-center text-slate-400 mb-3">
+        <div className="bg-[#FFFDF9] rounded-3xl border border-espresso-200 shadow-editorial p-12 text-center flex flex-col items-center justify-center">
+          <div className="h-12 w-12 rounded-2xl bg-espresso-100 flex items-center justify-center text-espresso-400 mb-3">
             <Box size={24} />
           </div>
-          <p className="text-sm font-bold text-slate-800">No aging batches recorded</p>
-          <p className="text-xs text-slate-400 mt-1 max-w-sm">
+          <p className="text-sm font-bold text-espresso-900">No aging batches recorded</p>
+          <p className="text-xs text-espresso-500 mt-1 max-w-sm">
             {selectedTier !== 'ALL' ? `No inventory positions match tier '${selectedTier}'.` : 'Inventory is fully fresh and recently acquired.'}
           </p>
         </div>
       ) : (
-        <div className="bg-white rounded-3xl shadow-sm border border-slate-200/80 overflow-hidden">
-          <div className="px-5 py-3 border-b border-slate-100 flex items-center justify-between text-xs text-slate-500 font-semibold bg-slate-50/50">
-            <span>Showing <strong className="text-slate-900">{filteredData.length}</strong> active batch layers</span>
+        <div className="bg-[#FFFDF9] rounded-3xl shadow-editorial border border-espresso-200 overflow-hidden">
+          <div className="px-5 py-3 border-b border-espresso-100 flex items-center justify-between text-xs text-espresso-500 font-semibold bg-espresso-50/60">
+            <span>Showing <strong className="text-espresso-900">{filteredData.length}</strong> active batch layers</span>
             {selectedTier !== 'ALL' && (
-              <button onClick={() => setSelectedTier('ALL')} className="text-indigo-600 hover:text-indigo-800 font-bold">
+              <button onClick={() => setSelectedTier('ALL')} className="text-brand-600 hover:text-brand-700 font-bold">
                 Clear Tier Filter
               </button>
             )}
           </div>
 
           <div className="overflow-x-auto">
-            <table className="min-w-full divide-y divide-slate-100 text-xs">
-              <thead className="bg-slate-50/75">
-                <tr className="text-slate-400 uppercase tracking-wider font-extrabold text-left">
+            <table className="min-w-full divide-y divide-espresso-100 text-xs">
+              <thead className="bg-espresso-50/80">
+                <tr className="text-espresso-500 uppercase tracking-wider font-extrabold text-left">
                   <th className="px-6 py-3.5">Product Item</th>
                   <th className="px-6 py-3.5">Warehouse Location</th>
                   <th className="px-6 py-3.5">FIFO Aging Tier</th>
                   <th className="px-6 py-3.5 text-right">Physical Quantity</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-50">
+              <tbody className="divide-y divide-espresso-100/70">
                 {filteredData.map((item, index) => (
-                  <tr key={index} className="hover:bg-slate-50/70 transition-colors">
+                  <tr key={index} className="hover:bg-espresso-50/70 transition-colors">
                     <td className="px-6 py-3.5 whitespace-nowrap">
-                      <div className="font-extrabold text-slate-900">{item.product?.name}</div>
-                      <div className="text-[11px] font-mono text-slate-400 mt-0.5">{item.product?.sku}</div>
+                      <div className="font-extrabold text-espresso-900">{item.product?.name}</div>
+                      <div className="text-[11px] font-mono text-espresso-400 mt-0.5">{item.product?.sku}</div>
                     </td>
 
-                    <td className="px-6 py-3.5 whitespace-nowrap text-slate-700 font-semibold">
+                    <td className="px-6 py-3.5 whitespace-nowrap text-espresso-700 font-semibold">
                       {item.warehouse?.name}
                     </td>
 
                     <td className="px-6 py-3.5 whitespace-nowrap">
                       <span className={`px-2.5 py-1 inline-flex text-[11px] font-extrabold rounded-full ${
                         item.category === '0-30 days' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' :
-                        item.category === '31-60 days' ? 'bg-blue-50 text-blue-700 border border-blue-200' :
-                        item.category === '61-90 days' ? 'bg-amber-50 text-amber-700 border border-amber-200' :
-                        'bg-rose-50 text-rose-700 border border-rose-200'
+                        item.category === '31-60 days' ? 'bg-brand-50 text-brand-700 border border-brand-200' :
+                        item.category === '61-90 days' ? 'bg-amber-50 text-amber-800 border border-amber-200' :
+                        'bg-red-50 text-red-700 border border-red-200'
                       }`}>
                         {item.category}
                       </span>
                     </td>
 
-                    <td className="px-6 py-3.5 whitespace-nowrap text-right font-extrabold text-slate-900 text-sm">
+                    <td className="px-6 py-3.5 whitespace-nowrap text-right font-extrabold text-espresso-900 text-sm tabular-nums">
                       {item.quantity?.toLocaleString()}
                     </td>
                   </tr>

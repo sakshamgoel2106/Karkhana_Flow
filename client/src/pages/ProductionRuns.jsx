@@ -242,14 +242,14 @@ const ProductionRuns = () => {
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-center gap-3">
-          <div className="p-2.5 bg-indigo-50 text-indigo-600 rounded-2xl">
+          <div className="p-2.5 bg-brand-50 text-brand-600 border border-brand-200 rounded-2xl">
             <Factory size={24} />
           </div>
           <div>
-            <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">
+            <h1 className="text-2xl sm:text-3xl font-extrabold text-espresso-900 tracking-tight">
               Production &amp; Bills of Materials
             </h1>
-            <p className="text-xs sm:text-sm text-slate-500 font-medium">
+            <p className="text-xs sm:text-sm text-espresso-500 font-medium">
               Consume raw materials, record production wastage, and receive finished goods in one atomic transaction.
             </p>
           </div>
@@ -259,7 +259,7 @@ const ProductionRuns = () => {
           {isManager && (
             <button
               onClick={() => setShowBomModal(true)}
-              className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 font-bold text-xs shadow-2xs transition-colors"
+              className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#FFFDF9] border border-espresso-200 text-espresso-800 hover:bg-espresso-100 font-bold text-xs shadow-2xs transition-colors"
             >
               <Layers size={16} />
               <span>New BOM</span>
@@ -282,7 +282,7 @@ const ProductionRuns = () => {
               });
               setShowRunModal(true);
             }}
-            className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs shadow-md shadow-indigo-600/20 transition-all"
+            className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-cream font-bold text-xs shadow-terracotta transition-all"
           >
             <Plus size={16} />
             <span>New Production Run</span>
@@ -291,11 +291,11 @@ const ProductionRuns = () => {
       </div>
 
       {/* Tabs */}
-      <div className="flex items-center gap-2 border-b border-slate-200 pb-3">
+      <div className="flex items-center gap-2 border-b border-espresso-200 pb-3">
         <button
           onClick={() => setActiveTab('runs')}
           className={`px-4 py-2 rounded-xl text-xs font-extrabold transition-colors ${
-            activeTab === 'runs' ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+            activeTab === 'runs' ? 'bg-brand-600 text-cream shadow-2xs' : 'bg-espresso-100 text-espresso-700 hover:bg-espresso-200'
           }`}
         >
           Production Runs ({runs.length})
@@ -303,7 +303,7 @@ const ProductionRuns = () => {
         <button
           onClick={() => setActiveTab('boms')}
           className={`px-4 py-2 rounded-xl text-xs font-extrabold transition-colors ${
-            activeTab === 'boms' ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+            activeTab === 'boms' ? 'bg-brand-600 text-cream shadow-2xs' : 'bg-espresso-100 text-espresso-700 hover:bg-espresso-200'
           }`}
         >
           Bills of Materials ({boms.length})
@@ -311,21 +311,21 @@ const ProductionRuns = () => {
       </div>
 
       {loading ? (
-        <div className="bg-white rounded-3xl p-12 text-center text-slate-400 border border-slate-200/80 text-xs font-semibold">
+        <div className="bg-[#FFFDF9] rounded-3xl p-12 text-center text-espresso-400 border border-espresso-200 text-xs font-semibold">
           Loading production workspace...
         </div>
       ) : activeTab === 'runs' ? (
-        <div className="bg-white rounded-3xl shadow-sm border border-slate-200/80 overflow-hidden">
+        <div className="bg-[#FFFDF9] rounded-3xl shadow-editorial border border-espresso-200 overflow-hidden">
           {runs.length === 0 ? (
             <div className="p-14 text-center">
-              <Factory size={40} className="mx-auto text-slate-300 mb-3" />
-              <p className="text-sm font-bold text-slate-800">No production runs recorded yet</p>
-              <p className="text-xs text-slate-400 mt-1">Create a BOM and run a batch to convert raw materials into finished goods.</p>
+              <Factory size={40} className="mx-auto text-espresso-300 mb-3" />
+              <p className="text-sm font-bold text-espresso-900">No production runs recorded yet</p>
+              <p className="text-xs text-espresso-500 mt-1">Create a BOM and run a batch to convert raw materials into finished goods.</p>
             </div>
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs min-w-[960px]">
-                <thead className="bg-slate-50 border-b border-slate-100 text-[11px] uppercase text-slate-400 font-extrabold">
+                <thead className="bg-espresso-50/80 border-b border-espresso-100 text-[11px] uppercase text-espresso-500 font-extrabold">
                   <tr>
                     <th className="px-5 py-3.5">Run #</th>
                     <th className="px-5 py-3.5">Finished Good</th>
@@ -336,10 +336,10 @@ const ProductionRuns = () => {
                     <th className="px-5 py-3.5 text-right">Actions</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100 font-medium">
+                <tbody className="divide-y divide-espresso-100 font-medium">
                   {runs.map((run) => (
-                    <tr key={run._id} className="hover:bg-slate-50/80">
-                      <td className="px-5 py-3.5 font-mono font-extrabold text-indigo-700">
+                    <tr key={run._id} className="hover:bg-espresso-50/80">
+                      <td className="px-5 py-3.5 font-mono font-extrabold text-brand-700">
                         {run.runNumber}
                         <div className="text-[10px] font-sans text-slate-400 font-semibold">{run.bom?.code || ''}</div>
                       </td>
@@ -403,7 +403,7 @@ const ProductionRuns = () => {
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {boms.length === 0 ? (
-            <div className="col-span-full bg-white rounded-3xl p-12 text-center border border-slate-200/80">
+            <div className="col-span-full bg-[#FFFDF9] rounded-3xl p-12 text-center border border-espresso-200 shadow-editorial">
               <Layers size={36} className="mx-auto text-slate-300 mb-2" />
               <p className="text-sm font-bold text-slate-800">No Bills of Materials defined</p>
             </div>
@@ -445,8 +445,8 @@ const ProductionRuns = () => {
 
       {/* Create BOM Modal */}
       {showBomModal && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-2xl w-full max-h-[90vh] overflow-y-auto p-6 space-y-4 shadow-xl">
+        <div className="fixed inset-0 z-50 bg-espresso-950/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-[#FFFDF9] rounded-3xl border border-espresso-200 max-w-2xl w-full max-h-[90vh] overflow-y-auto p-6 space-y-4 shadow-editorial-lg">
             <div className="flex items-center justify-between">
               <h2 className="text-lg font-extrabold text-slate-900">Create Bill of Materials</h2>
               <button onClick={() => setShowBomModal(false)} className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-500">
@@ -592,8 +592,8 @@ const ProductionRuns = () => {
 
       {/* Create Run Modal */}
       {showRunModal && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-2xl w-full max-h-[90vh] overflow-y-auto p-6 space-y-4 shadow-xl">
+        <div className="fixed inset-0 z-50 bg-espresso-950/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-[#FFFDF9] rounded-3xl border border-espresso-200 max-w-2xl w-full max-h-[90vh] overflow-y-auto p-6 space-y-4 shadow-editorial-lg">
             <div className="flex items-center justify-between">
               <h2 className="text-lg font-extrabold text-slate-900">New Production Run</h2>
               <button onClick={() => setShowRunModal(false)} className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-500">
@@ -774,8 +774,8 @@ const ProductionRuns = () => {
 
       {/* Detail Modal */}
       {detailRun && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-2xl w-full max-h-[90vh] overflow-y-auto p-6 space-y-4 shadow-xl">
+        <div className="fixed inset-0 z-50 bg-espresso-950/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-[#FFFDF9] rounded-3xl border border-espresso-200 max-w-2xl w-full max-h-[90vh] overflow-y-auto p-6 space-y-4 shadow-editorial-lg">
             <div className="flex items-center justify-between">
               <div>
                 <h2 className="text-lg font-extrabold text-slate-900">{detailRun.runNumber}</h2>

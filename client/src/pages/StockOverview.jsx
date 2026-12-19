@@ -97,14 +97,14 @@ const StockOverview = () => {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2.5">
-            <div className="p-2 bg-indigo-50 text-indigo-600 rounded-2xl">
+            <div className="p-2.5 bg-brand-50 text-brand-600 border border-brand-200 rounded-2xl">
               <Layers size={22} />
             </div>
-            <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900">
+            <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-espresso-900">
               Multi-Hub Inventory Matrix
             </h1>
           </div>
-          <p className="text-xs sm:text-sm text-slate-500 mt-1">
+          <p className="text-xs sm:text-sm text-espresso-500 mt-1">
             Real-time On-Hand, Reserved, and Available-To-Promise (ATP) stock balances across India.
           </p>
         </div>
@@ -126,87 +126,87 @@ const StockOverview = () => {
 
       {/* KPI Stats Grid */}
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <div className="rounded-3xl border border-slate-200/80 bg-white p-5 shadow-sm hover:shadow-md transition-shadow">
+        <div className="rounded-3xl border border-espresso-200 bg-[#FFFDF9] p-5 shadow-editorial hover:shadow-editorial-lg transition-shadow">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-bold uppercase tracking-wider text-slate-500">Position Records</span>
-            <div className="p-2 bg-indigo-50 text-indigo-600 rounded-xl">
+            <span className="text-xs font-bold uppercase tracking-wider text-espresso-500">Position Records</span>
+            <div className="p-2 bg-brand-50 text-brand-600 border border-brand-200/70 rounded-xl">
               <Package size={18} />
             </div>
           </div>
           <div className="mt-3">
-            <div className="text-2xl font-extrabold text-slate-900">{totalItems}</div>
-            <p className="text-[11px] font-medium text-slate-400 mt-0.5">Unique SKU Hub Locations</p>
+            <div className="text-2xl font-extrabold text-espresso-900 tabular-nums">{totalItems}</div>
+            <p className="text-[11px] font-medium text-espresso-400 mt-0.5">Unique SKU Hub Locations</p>
           </div>
         </div>
-        
-        <div className="rounded-3xl border border-slate-200/80 bg-white p-5 shadow-sm hover:shadow-md transition-shadow">
+
+        <div className="rounded-3xl border border-espresso-200 bg-[#FFFDF9] p-5 shadow-editorial hover:shadow-editorial-lg transition-shadow">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-bold uppercase tracking-wider text-slate-500">Total Physical Units</span>
-            <div className="p-2 bg-blue-50 text-blue-600 rounded-xl">
+            <span className="text-xs font-bold uppercase tracking-wider text-espresso-500">Total Physical Units</span>
+            <div className="p-2 bg-espresso-100 text-espresso-800 border border-espresso-200 rounded-xl">
               <Database size={18} />
             </div>
           </div>
           <div className="mt-3">
-            <div className="text-2xl font-extrabold text-slate-900">{totalQuantity.toLocaleString()}</div>
-            <p className="text-[11px] font-medium text-slate-400 mt-0.5">Aggregate On-Hand Count</p>
+            <div className="text-2xl font-extrabold text-espresso-900 tabular-nums">{totalQuantity.toLocaleString()}</div>
+            <p className="text-[11px] font-medium text-espresso-400 mt-0.5">Aggregate On-Hand Count</p>
           </div>
         </div>
-        
-        <div className="rounded-3xl border border-slate-200/80 bg-white p-5 shadow-sm hover:shadow-md transition-shadow">
+
+        <div className="rounded-3xl border border-espresso-200 bg-[#FFFDF9] p-5 shadow-editorial hover:shadow-editorial-lg transition-shadow">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-bold uppercase tracking-wider text-slate-500">Below Safety Buffer</span>
-            <div className="p-2 bg-amber-50 text-amber-600 rounded-xl">
+            <span className="text-xs font-bold uppercase tracking-wider text-espresso-500">Below Safety Buffer</span>
+            <div className="p-2 bg-amber-50 text-amber-700 border border-amber-200/70 rounded-xl">
               <AlertTriangle size={18} />
             </div>
           </div>
           <div className="mt-3">
-            <div className={`text-2xl font-extrabold ${lowStockCount > 0 ? 'text-amber-600' : 'text-slate-900'}`}>
+            <div className={`text-2xl font-extrabold tabular-nums ${lowStockCount > 0 ? 'text-amber-700' : 'text-espresso-900'}`}>
               {lowStockCount}
             </div>
-            <p className="text-[11px] font-medium text-slate-400 mt-0.5">Items needing replenishment</p>
+            <p className="text-[11px] font-medium text-espresso-400 mt-0.5">Items needing replenishment</p>
           </div>
         </div>
-        
-        <div className="rounded-3xl border border-slate-200/80 bg-white p-5 shadow-sm hover:shadow-md transition-shadow">
+
+        <div className="rounded-3xl border border-espresso-200 bg-[#FFFDF9] p-5 shadow-editorial hover:shadow-editorial-lg transition-shadow">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-bold uppercase tracking-wider text-slate-500">Stockout Positions</span>
-            <div className="p-2 bg-rose-50 text-rose-600 rounded-xl">
+            <span className="text-xs font-bold uppercase tracking-wider text-espresso-500">Stockout Positions</span>
+            <div className="p-2 bg-red-50 text-red-600 border border-red-200/70 rounded-xl">
               <AlertCircle size={18} />
             </div>
           </div>
           <div className="mt-3">
-            <div className={`text-2xl font-extrabold ${outOfStockCount > 0 ? 'text-rose-600' : 'text-slate-900'}`}>
+            <div className={`text-2xl font-extrabold tabular-nums ${outOfStockCount > 0 ? 'text-red-600' : 'text-espresso-900'}`}>
               {outOfStockCount}
             </div>
-            <p className="text-[11px] font-medium text-slate-400 mt-0.5">Zero balance items</p>
+            <p className="text-[11px] font-medium text-espresso-400 mt-0.5">Zero balance items</p>
           </div>
         </div>
       </div>
 
       {/* Filter and Matrix Table */}
-      <div className="rounded-3xl border border-slate-200/80 bg-white shadow-sm overflow-hidden flex flex-col">
+      <div className="rounded-3xl border border-espresso-200 bg-[#FFFDF9] shadow-editorial overflow-hidden flex flex-col">
         {/* Filter bar */}
-        <div className="p-4 border-b border-slate-100 flex flex-col md:flex-row gap-3 bg-slate-50/50">
+        <div className="p-4 border-b border-espresso-100 flex flex-col md:flex-row gap-3 bg-espresso-50/60">
           <div className="relative flex-1">
-            <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
+            <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-espresso-400">
               <Search size={16} />
             </div>
             <input
               type="text"
-              className="w-full pl-10 pr-8 py-2 text-xs sm:text-sm bg-white border border-slate-200 rounded-2xl focus:outline-none focus:ring-2 focus:ring-indigo-100 focus:border-indigo-500 font-medium"
+              className="w-full pl-10 pr-8 py-2 text-xs sm:text-sm bg-white border border-espresso-200 rounded-2xl focus:outline-none focus:ring-2 focus:ring-brand-100 focus:border-brand-600 font-medium text-espresso-900"
               placeholder="Filter by product name, SKU, or barcode..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
             {search && (
-              <button onClick={() => setSearch('')} className="absolute right-3 top-2.5 text-slate-400 hover:text-slate-600">
+              <button onClick={() => setSearch('')} className="absolute right-3 top-2.5 text-espresso-400 hover:text-espresso-700">
                 <X size={14} />
               </button>
             )}
           </div>
 
           <select
-            className="block w-full md:w-72 border border-slate-200 rounded-2xl text-xs font-bold p-2 bg-white text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-100"
+            className="block w-full md:w-72 border border-espresso-200 rounded-2xl text-xs font-bold p-2 bg-white text-espresso-800 focus:outline-none focus:ring-2 focus:ring-brand-100 focus:border-brand-600"
             value={selectedWarehouse}
             onChange={(e) => setSelectedWarehouse(e.target.value)}
           >
@@ -229,19 +229,19 @@ const StockOverview = () => {
         {/* Matrix Table */}
         <div className="flex-1 overflow-x-auto">
           {loading ? (
-            <div className="flex justify-center items-center h-48 text-slate-400 text-xs animate-pulse">
+            <div className="flex justify-center items-center h-48 text-espresso-400 text-xs animate-pulse">
               Loading inventory balance positions...
             </div>
           ) : stockLevels.length === 0 ? (
             <div className="flex flex-col items-center justify-center p-12 text-center">
-              <Package className="h-10 w-10 text-slate-300 mb-2" />
-              <p className="text-sm font-bold text-slate-800">No stock records found</p>
-              <p className="text-xs text-slate-400 mt-1">Adjust your filters to see active warehouse balances.</p>
+              <Package className="h-10 w-10 text-espresso-300 mb-2" />
+              <p className="text-sm font-bold text-espresso-900">No stock records found</p>
+              <p className="text-xs text-espresso-500 mt-1">Adjust your filters to see active warehouse balances.</p>
             </div>
           ) : (
             <table className="w-full text-xs text-left">
-              <thead className="bg-slate-50/75 border-b border-slate-100">
-                <tr className="text-slate-400 uppercase tracking-wider font-extrabold">
+              <thead className="bg-espresso-50/80 border-b border-espresso-100">
+                <tr className="text-espresso-500 uppercase tracking-wider font-extrabold">
                   <th className="px-6 py-3.5">Product & SKU</th>
                   <th className="px-6 py-3.5">Warehouse Location</th>
                   <th className="px-6 py-3.5 text-right">Physical On-Hand</th>
@@ -250,29 +250,29 @@ const StockOverview = () => {
                   <th className="px-6 py-3.5 text-center">Status</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-50">
+              <tbody className="divide-y divide-espresso-100/70">
                 {stockLevels.map((record) => {
                   const product = record.product || {};
                   const warehouse = record.warehouse || {};
                   const status = getStockStatus(record.quantity, product.reorderLevel);
-                  
+
                   return (
-                    <tr key={record._id} className="hover:bg-slate-50/70 transition-colors">
+                    <tr key={record._id} className="hover:bg-espresso-50/70 transition-colors">
                       <td className="px-6 py-3.5">
                         <div className="flex items-center gap-3">
-                          <div className="h-9 w-9 rounded-xl bg-indigo-50 border border-indigo-100 flex items-center justify-center text-indigo-700 font-extrabold text-xs shrink-0">
+                          <div className="h-9 w-9 rounded-xl bg-brand-50 border border-brand-200 flex items-center justify-center text-brand-700 font-extrabold text-xs shrink-0">
                             {product.name?.substring(0, 2).toUpperCase() || 'SK'}
                           </div>
                           <div>
-                            <div className="font-extrabold text-slate-900">{product.name || 'Unknown Item'}</div>
-                            <div className="text-[11px] font-mono text-slate-400 mt-0.5">
+                            <div className="font-extrabold text-espresso-900">{product.name || 'Unknown Item'}</div>
+                            <div className="text-[11px] font-mono text-espresso-400 mt-0.5">
                               {product.sku || 'N/A'}
-                              {product.barcode && <span className="ml-2 text-slate-500">Barcode: {product.barcode}</span>}
+                              {product.barcode && <span className="ml-2 text-espresso-500">Barcode: {product.barcode}</span>}
                             </div>
                             {Array.isArray(product.variantAttributes) && product.variantAttributes.length > 0 && (
                               <div className="flex flex-wrap gap-1 mt-1">
                                 {product.variantAttributes.map((attr, idx) => (
-                                  <span key={idx} className="text-[10px] bg-indigo-50 text-indigo-700 px-1.5 py-0.5 rounded font-semibold">
+                                  <span key={idx} className="text-[10px] bg-brand-50 text-brand-700 border border-brand-200/70 px-1.5 py-0.5 rounded font-semibold">
                                     {attr.name}: {attr.value}
                                   </span>
                                 ))}
@@ -283,17 +283,17 @@ const StockOverview = () => {
                       </td>
 
                       <td className="px-6 py-3.5">
-                        <div className="text-slate-900 font-bold">{warehouse.name || 'Unknown Hub'}</div>
-                        <div className="text-[11px] text-slate-400 truncate max-w-[180px]">{warehouse.location || 'India'}</div>
+                        <div className="text-espresso-900 font-bold">{warehouse.name || 'Unknown Hub'}</div>
+                        <div className="text-[11px] text-espresso-400 truncate max-w-[180px]">{warehouse.location || 'India'}</div>
                       </td>
 
-                      <td className="px-6 py-3.5 text-right">
-                        <div className="font-extrabold text-slate-900 text-sm">
+                      <td className="px-6 py-3.5 text-right tabular-nums">
+                        <div className="font-extrabold text-espresso-900 text-sm">
                           {record.quantity}
                         </div>
-                        <div className="text-[10px] text-slate-400 font-medium">{product.unitOfMeasure || 'Units'}</div>
+                        <div className="text-[10px] text-espresso-400 font-medium">{product.unitOfMeasure || 'Units'}</div>
                         {record.reservedQuantity > 0 && (
-                          <div className="text-[10px] font-bold text-indigo-600 mt-0.5">
+                          <div className="text-[10px] font-bold text-brand-600 mt-0.5">
                             {record.reservedQuantity} reserved
                           </div>
                         )}
@@ -304,14 +304,14 @@ const StockOverview = () => {
                         )}
                       </td>
 
-                      <td className="px-6 py-3.5 text-right text-slate-500 font-bold">
+                      <td className="px-6 py-3.5 text-right text-espresso-500 font-bold tabular-nums">
                         {product.reorderLevel || 10}
                       </td>
 
                       <td className="px-6 py-3.5 min-w-[140px]">
-                        <div className="w-full bg-slate-100 rounded-full h-2 overflow-hidden">
-                          <div 
-                            className={`h-2 rounded-full ${status.progressColor}`} 
+                        <div className="w-full bg-espresso-100 rounded-full h-2 overflow-hidden">
+                          <div
+                            className={`h-2 rounded-full ${status.progressColor}`}
                             style={{ width: `${Math.min(100, Math.max(8, (record.quantity / (product.reorderLevel || 10)) * 50))}%` }}
                           />
                         </div>

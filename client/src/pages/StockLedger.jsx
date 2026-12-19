@@ -127,14 +127,14 @@ const StockLedger = () => {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2.5">
-            <div className="p-2.5 bg-indigo-50 text-indigo-600 rounded-2xl">
+            <div className="p-2.5 bg-brand-50 text-brand-600 border border-brand-200 rounded-2xl">
               <BookOpen size={24} />
             </div>
             <div>
-              <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">
+              <h1 className="text-2xl sm:text-3xl font-extrabold text-espresso-900 tracking-tight">
                 Immutable Stock Ledger
               </h1>
-              <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
+              <p className="text-xs sm:text-sm text-espresso-500 mt-0.5">
                 Complete double-entry transactional audit trail for every physical unit entering, leaving, or moving between facilities.
               </p>
             </div>
@@ -145,7 +145,7 @@ const StockLedger = () => {
           <button
             onClick={fetchLedger}
             disabled={loading}
-            className="p-2 bg-white hover:bg-slate-50 border border-slate-200 text-slate-600 rounded-xl text-xs font-bold transition-all shadow-2xs flex items-center gap-1.5"
+            className="p-2 bg-[#FFFDF9] hover:bg-espresso-100 border border-espresso-200 text-espresso-700 rounded-xl text-xs font-bold transition-all shadow-2xs flex items-center gap-1.5"
             title="Refresh Ledger"
           >
             <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
@@ -170,68 +170,68 @@ const StockLedger = () => {
 
       {/* Overview Stat Badges */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4">
-        <div className="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-2xs">
+        <div className="bg-[#FFFDF9] p-4 rounded-2xl border border-espresso-200 shadow-editorial">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-slate-400 uppercase tracking-wider">Total Records</span>
-            <span className="p-1.5 bg-indigo-50 text-indigo-600 rounded-lg"><Hash size={14} /></span>
+            <span className="text-xs font-bold text-espresso-500 uppercase tracking-wider">Total Records</span>
+            <span className="p-1.5 bg-brand-50 text-brand-600 rounded-lg"><Hash size={14} /></span>
           </div>
-          <div className="text-xl sm:text-2xl font-black text-slate-900 mt-2 font-mono">
+          <div className="text-xl sm:text-2xl font-black text-espresso-900 mt-2 font-mono tabular-nums">
             {stats.totalTransactions.toLocaleString()}
           </div>
-          <div className="text-[11px] text-slate-400 mt-0.5">Immutable ledger logs</div>
+          <div className="text-[11px] text-espresso-400 mt-0.5">Immutable ledger logs</div>
         </div>
 
-        <div className="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-2xs">
+        <div className="bg-[#FFFDF9] p-4 rounded-2xl border border-espresso-200 shadow-editorial">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-emerald-600 uppercase tracking-wider">Total Inward</span>
+            <span className="text-xs font-bold text-emerald-700 uppercase tracking-wider">Total Inward</span>
             <span className="p-1.5 bg-emerald-50 text-emerald-600 rounded-lg"><ArrowDownToLine size={14} /></span>
           </div>
-          <div className="text-xl sm:text-2xl font-black text-emerald-600 mt-2 font-mono">
+          <div className="text-xl sm:text-2xl font-black text-emerald-700 mt-2 font-mono tabular-nums">
             +{stats.totalInflow.toLocaleString()}
           </div>
-          <div className="text-[11px] text-slate-400 mt-0.5">{stats.receiptsCount} receipt actions</div>
+          <div className="text-[11px] text-espresso-400 mt-0.5">{stats.receiptsCount} receipt actions</div>
         </div>
 
-        <div className="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-2xs">
+        <div className="bg-[#FFFDF9] p-4 rounded-2xl border border-espresso-200 shadow-editorial">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-rose-600 uppercase tracking-wider">Total Outward</span>
-            <span className="p-1.5 bg-rose-50 text-rose-600 rounded-lg"><ArrowUpFromLine size={14} /></span>
+            <span className="text-xs font-bold text-brand-700 uppercase tracking-wider">Total Outward</span>
+            <span className="p-1.5 bg-brand-50 text-brand-600 rounded-lg"><ArrowUpFromLine size={14} /></span>
           </div>
-          <div className="text-xl sm:text-2xl font-black text-rose-600 mt-2 font-mono">
+          <div className="text-xl sm:text-2xl font-black text-brand-700 mt-2 font-mono tabular-nums">
             -{stats.totalOutflow.toLocaleString()}
           </div>
-          <div className="text-[11px] text-slate-400 mt-0.5">{stats.deliveriesCount} dispatch actions</div>
+          <div className="text-[11px] text-espresso-400 mt-0.5">{stats.deliveriesCount} dispatch actions</div>
         </div>
 
-        <div className="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-2xs">
+        <div className="bg-[#FFFDF9] p-4 rounded-2xl border border-espresso-200 shadow-editorial">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Filtered View</span>
-            <span className="p-1.5 bg-slate-100 text-slate-600 rounded-lg"><Filter size={14} /></span>
+            <span className="text-xs font-bold text-espresso-500 uppercase tracking-wider">Filtered View</span>
+            <span className="p-1.5 bg-espresso-100 text-espresso-700 rounded-lg"><Filter size={14} /></span>
           </div>
-          <div className="text-xl sm:text-2xl font-black text-slate-900 mt-2 font-mono">
+          <div className="text-xl sm:text-2xl font-black text-espresso-900 mt-2 font-mono tabular-nums">
             {filteredLedger.length.toLocaleString()}
           </div>
-          <div className="text-[11px] text-slate-400 mt-0.5">Matching current filters</div>
+          <div className="text-[11px] text-espresso-400 mt-0.5">Matching current filters</div>
         </div>
       </div>
 
       {/* Filter and Search Bar */}
-      <div className="bg-white p-3.5 sm:p-4 rounded-3xl shadow-sm border border-slate-200/80 flex flex-col md:flex-row items-center justify-between gap-3">
+      <div className="bg-[#FFFDF9] p-3.5 sm:p-4 rounded-3xl shadow-editorial border border-espresso-200 flex flex-col md:flex-row items-center justify-between gap-3">
         <div className="relative w-full md:w-96">
-          <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
+          <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-espresso-400">
             <Search size={16} />
           </div>
           <input
             type="text"
-            className="w-full pl-10 pr-8 py-2.5 text-xs sm:text-sm bg-slate-50 border border-slate-200/80 rounded-2xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-100 font-medium transition-all"
+            className="w-full pl-10 pr-8 py-2.5 text-xs sm:text-sm bg-espresso-50/70 border border-espresso-200 rounded-2xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-100 focus:border-brand-600 font-medium text-espresso-900 transition-all"
             placeholder="Search SKU, item, facility, ref, or user..."
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
           />
           {searchTerm && (
-            <button 
-              onClick={() => setSearchTerm('')} 
-              className="absolute right-3 top-3 text-slate-400 hover:text-slate-600"
+            <button
+              onClick={() => setSearchTerm('')}
+              className="absolute right-3 top-3 text-espresso-400 hover:text-espresso-700"
             >
               <X size={14} />
             </button>
@@ -257,9 +257,9 @@ const StockLedger = () => {
               key={op.id}
               onClick={() => setOpFilter(op.id)}
               className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all shrink-0 ${
-                opFilter === op.id 
-                  ? 'bg-indigo-600 text-white shadow-2xs' 
-                  : 'bg-slate-100 hover:bg-slate-200 text-slate-600'
+                opFilter === op.id
+                  ? 'bg-brand-600 text-cream shadow-2xs'
+                  : 'bg-espresso-100 hover:bg-espresso-200 text-espresso-700'
               }`}
             >
               {op.label}
@@ -269,39 +269,39 @@ const StockLedger = () => {
       </div>
 
       {error && (
-        <div className="bg-rose-50 text-rose-700 p-4 rounded-2xl border border-rose-200 text-xs font-bold">
+        <div className="bg-red-50 text-red-700 p-4 rounded-2xl border border-red-200 text-xs font-bold">
           {error}
         </div>
       )}
 
       {loading ? (
-        <div className="bg-white rounded-3xl p-16 text-center text-slate-400 border border-slate-200/80 animate-pulse text-xs font-semibold">
+        <div className="bg-[#FFFDF9] rounded-3xl p-16 text-center text-espresso-400 border border-espresso-200 animate-pulse text-xs font-semibold">
           Loading immutable stock ledger audit logs...
         </div>
       ) : filteredLedger.length === 0 ? (
-        <div className="bg-white rounded-3xl border border-slate-200/80 p-16 text-center flex flex-col items-center justify-center">
-          <BookOpen size={40} className="text-slate-300 mb-2" />
-          <p className="text-sm font-bold text-slate-800">No ledger transactions found</p>
-          <p className="text-xs text-slate-400 mt-1 max-w-sm">
-            {searchTerm || opFilter !== 'ALL' 
-              ? 'Try clearing search terms or switching operation filter to view entries.' 
+        <div className="bg-[#FFFDF9] rounded-3xl border border-espresso-200 shadow-editorial p-16 text-center flex flex-col items-center justify-center">
+          <BookOpen size={40} className="text-espresso-300 mb-2" />
+          <p className="text-sm font-bold text-espresso-900">No ledger transactions found</p>
+          <p className="text-xs text-espresso-500 mt-1 max-w-sm">
+            {searchTerm || opFilter !== 'ALL'
+              ? 'Try clearing search terms or switching operation filter to view entries.'
               : 'All inventory movements automatically write permanent ledger transactions.'}
           </p>
           {(searchTerm || opFilter !== 'ALL') && (
             <button
               onClick={() => { setSearchTerm(''); setOpFilter('ALL'); }}
-              className="mt-4 px-4 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold transition-colors"
+              className="mt-4 px-4 py-1.5 bg-espresso-100 hover:bg-espresso-200 text-espresso-800 rounded-xl text-xs font-bold transition-colors"
             >
               Clear All Filters
             </button>
           )}
         </div>
       ) : (
-        <div className="bg-white rounded-3xl shadow-sm border border-slate-200/80 overflow-hidden">
+        <div className="bg-[#FFFDF9] rounded-3xl shadow-editorial border border-espresso-200 overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs min-w-[1050px]">
-              <thead className="bg-slate-50/90 border-b border-slate-100">
-                <tr className="text-slate-400 uppercase tracking-wider font-extrabold text-[11px]">
+              <thead className="bg-espresso-50/90 border-b border-espresso-200">
+                <tr className="text-espresso-500 uppercase tracking-wider font-extrabold text-[11px]">
                   <th className="px-5 py-4 w-44">Timestamp</th>
                   <th className="px-5 py-4 w-32">Txn Ref</th>
                   <th className="px-5 py-4 min-w-[200px]">Product / SKU</th>
@@ -313,7 +313,7 @@ const StockLedger = () => {
                   <th className="px-5 py-4 w-32 text-right">Closing Qty</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 font-medium">
+              <tbody className="divide-y divide-espresso-100/70 font-medium">
                 {filteredLedger.map((entry) => {
                   const isPositive = Number(entry.quantityChange) > 0;
                   const isNegative = Number(entry.quantityChange) < 0;

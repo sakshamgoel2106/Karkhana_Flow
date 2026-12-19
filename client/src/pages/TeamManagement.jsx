@@ -263,15 +263,15 @@ const TeamManagement = () => {
       {/* Top Banner */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <div className="flex items-center gap-3">
-            <h1 className="text-2xl sm:text-3xl font-extrabold text-gray-900 tracking-tight">
+          <div className="flex items-center gap-3 flex-wrap">
+            <h1 className="text-2xl sm:text-3xl font-extrabold text-espresso-900 tracking-tight">
               Team & Organization Management
             </h1>
-            <span className="bg-indigo-50 text-indigo-700 border border-indigo-200 text-xs font-bold px-3 py-1 rounded-full uppercase tracking-wider">
+            <span className="bg-brand-50 text-brand-700 border border-brand-200 text-xs font-bold px-3 py-1 rounded-full uppercase tracking-wider font-mono">
               {company?.code || 'KF-INDIA'}
             </span>
           </div>
-          <p className="text-gray-500 text-sm mt-1">
+          <p className="text-espresso-500 text-sm mt-1">
             Manage multi-tenant roles, regional warehouse scopes, and enforce strict admin-approved employee offboarding.
           </p>
         </div>
@@ -282,7 +282,7 @@ const TeamManagement = () => {
               setGeneratedInvite(null);
               setShowAddModal(true);
             }}
-            className="flex items-center gap-2 px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl shadow-md transition-all self-start sm:self-center"
+            className="flex items-center gap-2 px-5 py-2.5 bg-brand-600 hover:bg-brand-700 text-cream font-bold rounded-xl shadow-terracotta transition-all self-start sm:self-center"
           >
             <UserPlus size={18} />
             Add Team Member
@@ -291,28 +291,28 @@ const TeamManagement = () => {
       </div>
 
       {/* Feature Guide Accordion / Card */}
-      <div className="bg-white rounded-2xl border border-indigo-100 shadow-sm overflow-hidden">
-        <div 
+      <div className="bg-[#FFFDF9] rounded-3xl border border-espresso-200 shadow-editorial overflow-hidden">
+        <div
           onClick={() => setShowGuide(!showGuide)}
-          className="p-4 bg-gradient-to-r from-indigo-50/60 via-purple-50/40 to-white flex items-center justify-between cursor-pointer select-none hover:bg-indigo-50/80 transition-colors"
+          className="p-4 bg-gradient-to-r from-brand-50/70 via-[#FFF8F2] to-[#FFFDF9] flex items-center justify-between cursor-pointer select-none hover:bg-brand-50/80 transition-colors"
         >
           <div className="flex items-center gap-3">
-            <div className="p-2 bg-indigo-600 text-white rounded-xl shadow-sm">
+            <div className="p-2 bg-brand-600 text-cream rounded-xl shadow-sm">
               <Info size={18} />
             </div>
             <div>
-              <h2 className="text-sm font-bold text-indigo-950 flex items-center gap-2">
+              <h2 className="text-sm font-bold text-espresso-900 flex items-center gap-2">
                 How to Use Team Management in KarkhanaFlow
-                <span className="text-[10px] bg-indigo-100 text-indigo-700 px-2 py-0.5 rounded font-extrabold uppercase">
+                <span className="text-[10px] bg-brand-100 text-brand-700 px-2 py-0.5 rounded font-extrabold uppercase">
                   Governance Guide
                 </span>
               </h2>
-              <p className="text-xs text-indigo-800/70">
+              <p className="text-xs text-espresso-600">
                 Learn how RBAC roles, facility access boundaries, and admin-approved removals safeguard operations.
               </p>
             </div>
           </div>
-          <button className="text-indigo-600 p-1 rounded-lg hover:bg-indigo-100/50">
+          <button className="text-brand-600 p-1 rounded-lg hover:bg-brand-100/60">
             {showGuide ? <ChevronUp size={20} /> : <ChevronDown size={20} />}
           </button>
         </div>
@@ -454,10 +454,10 @@ const TeamManagement = () => {
 
       {/* TAB 1: MEMBERS */}
       {activeTab === 'members' && (
-        <div className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
+        <div className="bg-[#FFFDF9] rounded-2xl border border-espresso-200/80 shadow-editorial overflow-hidden">
           {loading ? (
             <div className="p-12 text-center text-gray-500 flex items-center justify-center gap-2">
-              <RefreshCw size={18} className="animate-spin text-indigo-600" /> Loading team roster...
+              <RefreshCw size={18} className="animate-spin text-brand-600" /> Loading team roster...
             </div>
           ) : (
             <div className="overflow-x-auto">
@@ -499,7 +499,7 @@ const TeamManagement = () => {
 
                         <td className="px-6 py-4">
                           <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold ${
-                            m.role === 'COMPANY_ADMIN' ? 'bg-purple-100 text-purple-700' :
+                            m.role === 'COMPANY_ADMIN' ? 'bg-brand-100 text-brand-700' :
                             m.role === 'MANAGER' ? 'bg-blue-100 text-blue-700' :
                             'bg-gray-100 text-gray-700'
                           }`}>
@@ -616,7 +616,7 @@ const TeamManagement = () => {
 
       {/* TAB 2: INVITATIONS */}
       {activeTab === 'invitations' && (
-        <div className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
+        <div className="bg-[#FFFDF9] rounded-2xl border border-espresso-200/80 shadow-editorial overflow-hidden">
           {invitations.length === 0 ? (
             <div className="p-12 text-center text-gray-500">
               No pending or historical invitations found.
@@ -685,11 +685,11 @@ const TeamManagement = () => {
 
       {/* MODAL: ADD TEAM MEMBER (DIRECT OR INVITE) */}
       {showAddModal && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-lg w-full p-6 sm:p-8 shadow-2xl border border-gray-100 animate-in fade-in zoom-in-95 max-h-[90vh] overflow-y-auto">
+        <div className="fixed inset-0 z-50 bg-espresso-950/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-[#FFFDF9] rounded-3xl max-w-lg w-full p-6 sm:p-8 shadow-editorial-lg border border-espresso-200 animate-in fade-in zoom-in-95 max-h-[90vh] overflow-y-auto">
             <div className="flex justify-between items-center mb-6 pb-3 border-b border-gray-100">
               <h3 className="text-lg font-extrabold text-gray-900 flex items-center gap-2">
-                <UserPlus className="text-indigo-600" size={22} />
+                <UserPlus className="text-brand-600" size={22} />
                 Add New Team Member
               </h3>
               <button onClick={() => setShowAddModal(false)} className="text-gray-400 hover:text-gray-600">
@@ -816,7 +816,7 @@ const TeamManagement = () => {
                   <button
                     type="submit"
                     disabled={directSubmitting}
-                    className="flex-1 bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-2.5 rounded-xl text-sm shadow-md transition-all"
+                    className="flex-1 bg-gradient-to-r from-brand-600 to-brand-700 hover:from-brand-500 hover:to-brand-600 text-cream-50 font-bold py-2.5 rounded-xl text-sm shadow-terracotta transition-all"
                   >
                     {directSubmitting ? 'Provisioning...' : 'Provision Member'}
                   </button>
@@ -848,7 +848,7 @@ const TeamManagement = () => {
                       <button
                         type="button"
                         onClick={() => copyToClipboard(generatedInvite.rawToken)}
-                        className="bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-2 rounded-lg shrink-0 flex items-center gap-1.5 text-xs font-bold"
+                        className="bg-brand-600 hover:bg-brand-700 text-cream-50 px-3 py-2 rounded-lg shrink-0 flex items-center gap-1.5 text-xs font-bold"
                         title="Copy Invitation Code"
                       >
                         {copied ? <Check size={15} /> : <Copy size={15} />}
@@ -962,7 +962,7 @@ const TeamManagement = () => {
                     <button
                       type="submit"
                       disabled={inviteSubmitting}
-                      className="flex-1 bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-2.5 rounded-xl text-sm shadow-sm"
+                      className="flex-1 bg-gradient-to-r from-brand-600 to-brand-700 hover:from-brand-500 hover:to-brand-600 text-cream-50 font-bold py-2.5 rounded-xl text-sm shadow-terracotta"
                     >
                       {inviteSubmitting ? 'Creating...' : 'Generate Code'}
                     </button>
@@ -976,8 +976,8 @@ const TeamManagement = () => {
 
       {/* MODAL: REMOVAL REQUEST (WITH ADMIN APPROVAL POLICY) */}
       {removalTarget && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-gray-100 animate-in fade-in zoom-in-95 space-y-4">
+        <div className="fixed inset-0 z-50 bg-espresso-950/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-[#FFFDF9] rounded-3xl max-w-md w-full p-6 shadow-editorial-lg border border-espresso-200 animate-in fade-in zoom-in-95 space-y-4">
             <div className="flex justify-between items-center pb-2 border-b border-gray-100">
               <h3 className="text-lg font-extrabold text-red-600 flex items-center gap-2">
                 <AlertTriangle size={20} />
@@ -1037,7 +1037,7 @@ const TeamManagement = () => {
 
       {/* MODAL: EDIT MEMBER SCOPE */}
       {editingMember && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-espresso-950/60 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-gray-100 animate-in fade-in zoom-in-95">
             <div className="flex justify-between items-center mb-4 pb-2 border-b border-gray-100">
               <h3 className="text-lg font-extrabold text-gray-900">

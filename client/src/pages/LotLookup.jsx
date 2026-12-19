@@ -85,14 +85,14 @@ const LotLookup = () => {
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-center gap-3">
-          <div className="p-2.5 bg-indigo-50 text-indigo-600 rounded-2xl">
+          <div className="p-2.5 bg-brand-50 text-brand-600 border border-brand-200 rounded-2xl">
             <Layers size={24} />
           </div>
           <div>
-            <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">
+            <h1 className="text-2xl sm:text-3xl font-extrabold text-espresso-900 tracking-tight">
               Lots & Expiry Traceability (FEFO)
             </h1>
-            <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
+            <p className="text-xs sm:text-sm text-espresso-500 mt-0.5">
               Track supplier lot numbers, expiry dates, and cross-warehouse balances. Earliest eligible expiry (FEFO) picks stay separate from FIFO cost valuation.
             </p>
           </div>
@@ -102,7 +102,7 @@ const LotLookup = () => {
           type="button"
           onClick={() => fetchLots(search)}
           disabled={loading}
-          className="p-2 px-3 bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 rounded-xl text-xs font-bold flex items-center gap-1.5 self-start"
+          className="p-2 px-3 bg-[#FFFDF9] hover:bg-espresso-100 border border-espresso-200 text-espresso-700 rounded-xl text-xs font-bold flex items-center gap-1.5 self-start shadow-2xs"
         >
           <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
           Refresh
@@ -110,18 +110,18 @@ const LotLookup = () => {
       </div>
 
       {/* Filter Bar */}
-      <div className="bg-white p-4 rounded-3xl shadow-sm border border-slate-200/80 flex flex-col md:flex-row items-center gap-3">
+      <div className="bg-[#FFFDF9] p-4 rounded-3xl shadow-editorial border border-espresso-200 flex flex-col md:flex-row items-center gap-3">
         <div className="relative flex-1 w-full">
-          <Search size={16} className="absolute left-3.5 top-2.5 text-slate-400" />
+          <Search size={16} className="absolute left-3.5 top-2.5 text-espresso-400" />
           <input
             type="text"
             placeholder="Search by supplier lot number..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className="w-full pl-10 pr-8 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-200/80 rounded-2xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-100 font-mono"
+            className="w-full pl-10 pr-8 py-2 text-xs sm:text-sm bg-espresso-50/70 border border-espresso-200 rounded-2xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-100 focus:border-brand-600 font-mono text-espresso-900"
           />
           {search && (
-            <button type="button" onClick={() => setSearch('')} className="absolute right-3 top-2.5 text-slate-400 hover:text-slate-600">
+            <button type="button" onClick={() => setSearch('')} className="absolute right-3 top-2.5 text-espresso-400 hover:text-espresso-700">
               <X size={14} />
             </button>
           )}
@@ -130,7 +130,7 @@ const LotLookup = () => {
         <select
           value={warehouseFilter}
           onChange={(e) => setWarehouseFilter(e.target.value)}
-          className="w-full md:w-64 py-2 px-3 text-xs font-bold bg-slate-50 border border-slate-200/80 rounded-2xl text-slate-700"
+          className="w-full md:w-64 py-2 px-3 text-xs font-bold bg-espresso-50/70 border border-espresso-200 rounded-2xl text-espresso-800 focus:outline-none focus:border-brand-600"
         >
           <option value="">All Permitted Warehouses</option>
           {warehouses.map((w) => (
@@ -140,34 +140,34 @@ const LotLookup = () => {
           ))}
         </select>
 
-        <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-600 cursor-pointer shrink-0">
+        <label className="inline-flex items-center gap-2 text-xs font-semibold text-espresso-700 cursor-pointer shrink-0">
           <input
             type="checkbox"
             checked={includeZero}
             onChange={(e) => setIncludeZero(e.target.checked)}
-            className="rounded border-slate-300 text-indigo-600"
+            className="rounded border-espresso-300 accent-brand-600"
           />
           Show Dispatched (0 qty) Lots
         </label>
       </div>
 
       {error && (
-        <div className="bg-rose-50 text-rose-700 p-4 rounded-2xl border border-rose-200 text-xs font-bold">
+        <div className="bg-red-50 text-red-700 p-4 rounded-2xl border border-red-200 text-xs font-bold">
           {error}
         </div>
       )}
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        <div className="lg:col-span-5 bg-white rounded-3xl shadow-sm border border-slate-200/80 overflow-hidden">
-          <div className="px-5 py-3.5 border-b border-slate-100 bg-slate-50/75 text-xs font-bold text-slate-500">
+        <div className="lg:col-span-5 bg-[#FFFDF9] rounded-3xl shadow-editorial border border-espresso-200 overflow-hidden">
+          <div className="px-5 py-3.5 border-b border-espresso-100 bg-espresso-50/80 text-xs font-bold text-espresso-600">
             Lots Ordered by FEFO Expiry ({lots.length})
           </div>
           {loading ? (
-            <div className="p-8 text-center text-xs text-slate-400">Loading lots...</div>
+            <div className="p-8 text-center text-xs text-espresso-400">Loading lots...</div>
           ) : lots.length === 0 ? (
-            <div className="p-10 text-center text-xs text-slate-400">No lots match the current filter.</div>
+            <div className="p-10 text-center text-xs text-espresso-400">No lots match the current filter.</div>
           ) : (
-            <div className="divide-y divide-slate-100 max-h-[540px] overflow-y-auto">
+            <div className="divide-y divide-espresso-100 max-h-[540px] overflow-y-auto">
               {lots.map((lot) => {
                 const expired = isExpired(lot.expiryDate);
                 const selected = selectedLot?._id === lot._id;
@@ -177,7 +177,7 @@ const LotLookup = () => {
                     type="button"
                     onClick={() => setSelectedLot(lot)}
                     className={`w-full text-left px-5 py-3.5 transition-colors flex items-start justify-between gap-3 ${
-                      selected ? 'bg-indigo-50/80' : 'hover:bg-slate-50'
+                      selected ? 'bg-brand-50/80' : 'hover:bg-espresso-50'
                     }`}
                   >
                     <div>
@@ -212,22 +212,22 @@ const LotLookup = () => {
           )}
         </div>
 
-        <div className="lg:col-span-7 bg-white rounded-3xl shadow-sm border border-slate-200/80 p-6">
+        <div className="lg:col-span-7 bg-[#FFFDF9] rounded-3xl shadow-editorial border border-espresso-200 p-6">
           {!selectedLot ? (
-            <div className="h-full min-h-[260px] flex flex-col items-center justify-center text-slate-400 text-xs">
+            <div className="h-full min-h-[260px] flex flex-col items-center justify-center text-espresso-400 text-xs">
               <Layers size={36} className="mb-2 opacity-40" />
               Select a lot on the left to inspect expiry status and warehouse history.
             </div>
           ) : (
             <div className="space-y-6">
-              <div className="flex flex-wrap items-start justify-between gap-4 pb-4 border-b border-slate-100">
+              <div className="flex flex-wrap items-start justify-between gap-4 pb-4 border-b border-espresso-100">
                 <div>
-                  <span className="text-[11px] uppercase tracking-wider font-bold text-slate-400">Supplier Lot Identity</span>
-                  <h2 className="text-2xl font-black font-mono text-slate-900 mt-0.5">{selectedLot.lotNumber}</h2>
-                  <div className="flex items-center gap-2 text-xs text-slate-600 mt-1">
-                    <Package size={14} className="text-indigo-600" />
+                  <span className="text-[11px] uppercase tracking-wider font-bold text-espresso-400">Supplier Lot Identity</span>
+                  <h2 className="text-2xl font-black font-mono text-espresso-900 mt-0.5">{selectedLot.lotNumber}</h2>
+                  <div className="flex items-center gap-2 text-xs text-espresso-600 mt-1">
+                    <Package size={14} className="text-brand-600" />
                     <span className="font-bold">{selectedLot.product?.name}</span>
-                    <span className="font-mono bg-slate-100 px-1.5 py-0.5 rounded text-[11px]">{selectedLot.product?.sku}</span>
+                    <span className="font-mono bg-espresso-100 px-1.5 py-0.5 rounded text-[11px]">{selectedLot.product?.sku}</span>
                   </div>
                 </div>
 

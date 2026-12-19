@@ -554,26 +554,26 @@ const OperationForm = ({ type, title, backLink }) => {
   return (
     <div className="max-w-4xl mx-auto space-y-6">
       <div className="flex justify-between items-center">
-        <h1 className="text-3xl font-bold text-gray-800 tracking-tight">
+        <h1 className="text-2xl sm:text-3xl font-extrabold text-espresso-900 tracking-tight">
           New {title}
         </h1>
-        <button 
+        <button
           onClick={() => navigate(backLink)}
-          className="text-gray-600 hover:text-gray-900 font-medium"
+          className="text-espresso-600 hover:text-espresso-900 font-semibold text-sm"
         >
           Cancel
         </button>
       </div>
 
       {error && (
-        <div className="bg-red-50 text-red-700 p-4 rounded-xl border border-red-200 space-y-2">
+        <div className="bg-red-50 text-red-700 p-4 rounded-2xl border border-red-200 space-y-2">
           <p className="text-sm font-medium">{error}</p>
           {pendingSubmission && (
             <button
               type="button"
               disabled={checkingStatus}
               onClick={checkPendingSubmissionStatus}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-red-300 text-red-700 text-xs font-bold hover:bg-red-50"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-red-300 text-red-700 text-xs font-bold hover:bg-red-50"
             >
               <RefreshCw size={13} className={checkingStatus ? 'animate-spin' : ''} />
               {checkingStatus ? 'Checking Status...' : 'Check Submission Status'}
@@ -582,16 +582,16 @@ const OperationForm = ({ type, title, backLink }) => {
         </div>
       )}
 
-      <form ref={formRef} noValidate onSubmit={handleSubmit} className="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden">
-        <div className="p-6 space-y-6">
+      <form ref={formRef} noValidate onSubmit={handleSubmit} className="bg-[#FFFDF9] rounded-3xl shadow-editorial border border-espresso-200 overflow-hidden">
+        <div className="p-6 sm:p-8 space-y-6">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
             {(type === 'DELIVERY' || type === 'TRANSFER') && (
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Source Warehouse *</label>
+                <label className="block text-sm font-semibold text-espresso-800 mb-1.5">Source Warehouse *</label>
                 <select
                   name="sourceWarehouse"
                   required
-                  className={`w-full border rounded-lg shadow-sm focus:ring-indigo-500 focus:border-indigo-500 p-2.5 ${fieldErrors.sourceWarehouse ? 'border-red-400' : 'border-gray-300'}`}
+                  className={`w-full border rounded-xl bg-white shadow-2xs focus:outline-none focus:ring-2 p-2.5 text-espresso-900 ${fieldErrors.sourceWarehouse ? 'border-red-400 focus:ring-red-100' : 'border-espresso-200 focus:border-brand-600 focus:ring-brand-100'}`}
                   value={formData.sourceWarehouse}
                   onChange={(e) => { setFieldErrors((p) => ({ ...p, sourceWarehouse: undefined })); setFormData({...formData, sourceWarehouse: e.target.value}); }}
                 >
@@ -603,14 +603,14 @@ const OperationForm = ({ type, title, backLink }) => {
                 {fieldErrors.sourceWarehouse && <p className="mt-1 text-xs font-medium text-red-600">{fieldErrors.sourceWarehouse}</p>}
               </div>
             )}
-            
+
             {(type === 'RECEIPT' || type === 'TRANSFER' || type === 'ADJUSTMENT') && (
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Destination Warehouse *</label>
+                <label className="block text-sm font-semibold text-espresso-800 mb-1.5">Destination Warehouse *</label>
                 <select
                   name="destinationWarehouse"
                   required
-                  className={`w-full border rounded-lg shadow-sm focus:ring-indigo-500 focus:border-indigo-500 p-2.5 ${fieldErrors.destinationWarehouse ? 'border-red-400' : 'border-gray-300'}`}
+                  className={`w-full border rounded-xl bg-white shadow-2xs focus:outline-none focus:ring-2 p-2.5 text-espresso-900 ${fieldErrors.destinationWarehouse ? 'border-red-400 focus:ring-red-100' : 'border-espresso-200 focus:border-brand-600 focus:ring-brand-100'}`}
                   value={formData.destinationWarehouse}
                   onChange={(e) => { setFieldErrors((p) => ({ ...p, destinationWarehouse: undefined })); setFormData({...formData, destinationWarehouse: e.target.value}); }}
                 >
@@ -626,18 +626,18 @@ const OperationForm = ({ type, title, backLink }) => {
 
           {/* Recipient Company Details for Outbound Deliveries */}
           {type === 'DELIVERY' && (
-            <div className="bg-slate-50/90 p-5 rounded-2xl border border-slate-200/80 space-y-4">
+            <div className="bg-espresso-50/80 p-5 rounded-2xl border border-espresso-200 space-y-4">
               <div className="flex items-center justify-between">
-                <h3 className="text-sm font-bold text-slate-800 flex items-center gap-2">
-                  <Building2 size={16} className="text-indigo-600" />
+                <h3 className="text-sm font-bold text-espresso-900 flex items-center gap-2">
+                  <Building2 size={16} className="text-brand-600" />
                   Recipient / Client Company Details (Billed To)
                 </h3>
-                <span className="text-[11px] text-slate-400 font-medium">* Required for GST Bill Generation</span>
+                <span className="text-[11px] text-espresso-500 font-medium">* Required for GST Bill Generation</span>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Client Company Name *</label>
+                  <label className="block text-xs font-semibold text-espresso-700 mb-1">Client Company Name *</label>
                   <input
                     type="text"
                     required
@@ -647,12 +647,12 @@ const OperationForm = ({ type, title, backLink }) => {
                       ...formData,
                       customer: { ...formData.customer, companyName: e.target.value }
                     })}
-                    className="w-full border border-slate-300 rounded-lg p-2 text-xs focus:ring-indigo-500 focus:border-indigo-500 font-semibold text-slate-800"
+                    className="w-full border border-espresso-200 bg-white rounded-xl p-2 text-xs focus:outline-none focus:ring-2 focus:ring-brand-100 focus:border-brand-600 font-semibold text-espresso-900"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Contact Person / Attn</label>
+                  <label className="block text-xs font-semibold text-espresso-700 mb-1">Contact Person / Attn</label>
                   <input
                     type="text"
                     placeholder="e.g. Rajesh Sharma"
@@ -661,12 +661,12 @@ const OperationForm = ({ type, title, backLink }) => {
                       ...formData,
                       customer: { ...formData.customer, name: e.target.value }
                     })}
-                    className="w-full border border-slate-300 rounded-lg p-2 text-xs focus:ring-indigo-500 focus:border-indigo-500"
+                    className="w-full border border-espresso-200 bg-white rounded-xl p-2 text-xs focus:outline-none focus:ring-2 focus:ring-brand-100 focus:border-brand-600"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Company GSTIN</label>
+                  <label className="block text-xs font-semibold text-espresso-700 mb-1">Company GSTIN</label>
                   <input
                     type="text"
                     placeholder="e.g. 27ABCDE1234F1Z5"
@@ -675,7 +675,7 @@ const OperationForm = ({ type, title, backLink }) => {
                       ...formData,
                       customer: { ...formData.customer, gstin: e.target.value.toUpperCase() }
                     })}
-                    className="w-full border border-slate-300 rounded-lg p-2 text-xs font-mono uppercase focus:ring-indigo-500 focus:border-indigo-500 text-indigo-700 font-bold"
+                    className="w-full border border-espresso-200 bg-white rounded-xl p-2 text-xs font-mono uppercase focus:outline-none focus:ring-2 focus:ring-brand-100 focus:border-brand-600 text-brand-700 font-bold"
                   />
                 </div>
 
@@ -1211,28 +1211,28 @@ const OperationForm = ({ type, title, backLink }) => {
             <button
               type="button"
               onClick={addItem}
-              className="mt-4 flex items-center gap-2 text-indigo-600 font-medium hover:text-indigo-800"
+              className="mt-4 flex items-center gap-2 text-brand-600 font-bold hover:text-brand-700"
             >
               <Plus size={20} /> Add Line Item
             </button>
           </div>
         </div>
-        
-        <div className="bg-gray-50 px-6 py-4 flex justify-end gap-3 border-t">
+
+        <div className="bg-espresso-50/70 px-6 sm:px-8 py-4 flex justify-end gap-3 border-t border-espresso-200">
           <button
             type="button"
             onClick={() => navigate(backLink)}
-            className="px-4 py-2 border border-gray-300 rounded-lg text-gray-700 bg-white hover:bg-gray-50 font-medium transition-colors"
+            className="px-4 py-2 border border-espresso-200 rounded-xl text-espresso-700 bg-white hover:bg-espresso-50 font-semibold text-sm transition-colors"
           >
             Cancel
           </button>
           <button
             type="submit"
             disabled={loading}
-            className={`px-6 py-2 rounded-xl text-white font-bold transition-all shadow-md flex items-center gap-2 disabled:opacity-70 ${
+            className={`px-6 py-2 rounded-xl text-cream font-bold text-sm transition-all shadow-sm flex items-center gap-2 disabled:opacity-70 ${
               type === 'DELIVERY' && deliverAndBill
-                ? 'bg-indigo-600 hover:bg-indigo-700 shadow-indigo-600/20'
-                : 'bg-slate-800 hover:bg-slate-900'
+                ? 'bg-brand-600 hover:bg-brand-700 shadow-terracotta'
+                : 'bg-espresso-900 hover:bg-espresso-800'
             }`}
           >
             {loading ? 'Processing...' : (

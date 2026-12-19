@@ -193,14 +193,14 @@ const ServiceJobs = () => {
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-center gap-3">
-          <div className="p-2.5 bg-indigo-50 text-indigo-600 rounded-2xl">
+          <div className="p-2.5 bg-brand-50 text-brand-600 border border-brand-200 rounded-2xl">
             <Wrench size={24} />
           </div>
           <div>
-            <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">
+            <h1 className="text-2xl sm:text-3xl font-extrabold text-espresso-900 tracking-tight">
               Service &amp; Repair Jobs
             </h1>
-            <p className="text-xs sm:text-sm text-slate-500 font-medium">
+            <p className="text-xs sm:text-sm text-espresso-500 font-medium">
               Issue parts to technicians, track consumed spares, and return unused parts back to warehouse stock.
             </p>
           </div>
@@ -211,26 +211,26 @@ const ServiceJobs = () => {
             setCreateForm((prev) => ({ ...prev, warehouse: warehouses[0]?._id || '' }));
             setShowCreateModal(true);
           }}
-          className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs shadow-md shadow-indigo-600/20"
+          className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-cream font-bold text-xs shadow-terracotta"
         >
           <Plus size={16} />
           <span>New Service Job</span>
         </button>
       </div>
 
-      <div className="bg-white rounded-3xl shadow-sm border border-slate-200/80 overflow-hidden">
+      <div className="bg-[#FFFDF9] rounded-3xl shadow-editorial border border-espresso-200 overflow-hidden">
         {loading ? (
-          <div className="p-12 text-center text-slate-400 text-xs font-semibold">Loading service jobs...</div>
+          <div className="p-12 text-center text-espresso-400 text-xs font-semibold">Loading service jobs...</div>
         ) : jobs.length === 0 ? (
           <div className="p-14 text-center">
-            <Wrench size={40} className="mx-auto text-slate-300 mb-3" />
-            <p className="text-sm font-bold text-slate-800">No service jobs yet</p>
-            <p className="text-xs text-slate-400 mt-1">Open a service job to issue repair spares to a technician.</p>
+            <Wrench size={40} className="mx-auto text-espresso-300 mb-3" />
+            <p className="text-sm font-bold text-espresso-900">No service jobs yet</p>
+            <p className="text-xs text-espresso-500 mt-1">Open a service job to issue repair spares to a technician.</p>
           </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs min-w-[1000px]">
-              <thead className="bg-slate-50 border-b border-slate-100 text-[11px] uppercase text-slate-400 font-extrabold">
+              <thead className="bg-espresso-50/80 border-b border-espresso-100 text-[11px] uppercase text-espresso-500 font-extrabold">
                 <tr>
                   <th className="px-5 py-3.5">Job #</th>
                   <th className="px-5 py-3.5">Repair Job / Asset</th>
@@ -241,23 +241,23 @@ const ServiceJobs = () => {
                   <th className="px-5 py-3.5 text-right">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 font-medium">
+              <tbody className="divide-y divide-espresso-100 font-medium">
                 {jobs.map((job) => {
                   const heldCount = (job.parts || []).reduce((s, p) => s + (p.unreconciledQuantity || 0), 0);
                   const isClosed = ['COMPLETED', 'CANCELLED'].includes(job.status);
 
                   return (
-                    <tr key={job._id} className="hover:bg-slate-50/80">
-                      <td className="px-5 py-3.5 font-mono font-extrabold text-indigo-700">{job.jobNumber}</td>
+                    <tr key={job._id} className="hover:bg-espresso-50/70">
+                      <td className="px-5 py-3.5 font-mono font-extrabold text-brand-700">{job.jobNumber}</td>
                       <td className="px-5 py-3.5">
-                        <div className="font-bold text-slate-900">{job.title}</div>
-                        <div className="text-[11px] text-slate-400">
+                        <div className="font-bold text-espresso-900">{job.title}</div>
+                        <div className="text-[11px] text-espresso-400">
                           {job.customerName || 'Walk-in'}{job.assetInfo ? ` · ${job.assetInfo}` : ''}
                         </div>
                       </td>
-                      <td className="px-5 py-3.5 font-semibold text-slate-700">{job.technician?.name}</td>
-                      <td className="px-5 py-3.5 text-slate-600">{job.warehouse?.name}</td>
-                      <td className="px-5 py-3.5 font-mono font-bold text-slate-800">{heldCount}</td>
+                      <td className="px-5 py-3.5 font-semibold text-espresso-700">{job.technician?.name}</td>
+                      <td className="px-5 py-3.5 text-espresso-600">{job.warehouse?.name}</td>
+                      <td className="px-5 py-3.5 font-mono font-bold text-espresso-900 tabular-nums">{heldCount}</td>
                       <td className="px-5 py-3.5">
                         <span className={`px-2.5 py-1 rounded-lg border text-[10px] font-extrabold ${JOB_BADGES[job.status] || ''}`}>
                           {job.status}
@@ -268,7 +268,7 @@ const ServiceJobs = () => {
                           <>
                             <button
                               onClick={() => openActionModal('issue', job)}
-                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold text-[11px]"
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-brand-50 hover:bg-brand-100 text-brand-700 border border-brand-200 font-bold text-[11px]"
                             >
                               <ArrowUpRight size={12} />
                               Issue
@@ -329,8 +329,8 @@ const ServiceJobs = () => {
 
       {/* Create Service Job Modal */}
       {showCreateModal && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-lg w-full p-6 space-y-4 shadow-xl">
+        <div className="fixed inset-0 z-50 bg-espresso-950/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-[#FFFDF9] rounded-3xl border border-espresso-200 max-w-lg w-full p-6 space-y-4 shadow-editorial-lg">
             <div className="flex items-center justify-between">
               <h2 className="text-lg font-extrabold text-slate-900">New Repair / Service Job</h2>
               <button onClick={() => setShowCreateModal(false)} className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-500">
@@ -404,8 +404,8 @@ const ServiceJobs = () => {
 
       {/* Issue / Usage / Return Modal */}
       {actionModal && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-xl w-full max-h-[90vh] overflow-y-auto p-6 space-y-4 shadow-xl">
+        <div className="fixed inset-0 z-50 bg-espresso-950/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-[#FFFDF9] rounded-3xl border border-espresso-200 max-w-xl w-full max-h-[90vh] overflow-y-auto p-6 space-y-4 shadow-editorial-lg">
             <div className="flex items-center justify-between">
               <h2 className="text-lg font-extrabold text-slate-900">
                 {actionModal.mode === 'issue'
@@ -516,8 +516,8 @@ const ServiceJobs = () => {
 
       {/* Detail Modal */}
       {detailJob && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-2xl w-full max-h-[90vh] overflow-y-auto p-6 space-y-4 shadow-xl">
+        <div className="fixed inset-0 z-50 bg-espresso-950/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-[#FFFDF9] rounded-3xl border border-espresso-200 max-w-2xl w-full max-h-[90vh] overflow-y-auto p-6 space-y-4 shadow-editorial-lg">
             <div className="flex items-center justify-between">
               <div>
                 <h2 className="text-lg font-extrabold text-slate-900">{detailJob.jobNumber} · {detailJob.title}</h2>

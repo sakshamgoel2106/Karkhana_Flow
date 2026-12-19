@@ -370,27 +370,27 @@ export default function BulkImportModal({ isOpen, onClose, entityType = 'product
   const invalidCount = parsedRows.length - validCount;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200">
-      <div className="bg-white rounded-3xl shadow-2xl border border-gray-100 w-full max-w-4xl max-h-[92vh] flex flex-col overflow-hidden">
-        
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-espresso-950/65 backdrop-blur-sm animate-in fade-in duration-200">
+      <div className="bg-[#FFFDF9] rounded-3xl shadow-editorial-lg border border-espresso-200 w-full max-w-4xl max-h-[92vh] flex flex-col overflow-hidden">
+
         {/* Header */}
-        <div className="p-6 bg-gradient-to-r from-indigo-900 via-indigo-800 to-indigo-950 text-white flex items-center justify-between">
+        <div className="p-6 bg-gradient-to-r from-espresso-950 via-espresso-900 to-[#3D1D14] text-cream flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <div className="p-2.5 rounded-xl bg-white/10 backdrop-blur border border-white/20">
-              <Layers size={22} className="text-indigo-200" />
+            <div className="p-2.5 rounded-xl bg-white/10 backdrop-blur border border-white/15">
+              <Layers size={22} className="text-brand-300" />
             </div>
             <div>
               <h3 className="text-xl font-extrabold tracking-tight">
                 Bulk Import {isProduct ? 'Products (Catalog)' : 'Warehouses (Facilities)'}
               </h3>
-              <p className="text-xs text-indigo-200 mt-0.5">
+              <p className="text-xs text-cream/75 mt-0.5">
                 Upload Excel spreadsheet (.xlsx), CSV, or paste directly from Google Sheets
               </p>
             </div>
           </div>
           <button
             onClick={onClose}
-            className="text-white/70 hover:text-white p-2 rounded-xl hover:bg-white/10 transition-colors"
+            className="text-cream/70 hover:text-cream p-2 rounded-xl hover:bg-white/10 transition-colors"
           >
             <X size={20} />
           </button>
@@ -452,23 +452,23 @@ export default function BulkImportModal({ isOpen, onClose, entityType = 'product
 
             <button
               onClick={onClose}
-              className="mt-6 bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-2.5 px-8 rounded-xl text-sm shadow-md transition-all"
+              className="mt-6 bg-brand-600 hover:bg-brand-700 text-cream font-bold py-2.5 px-8 rounded-xl text-sm shadow-terracotta transition-all"
             >
               Done & View Catalog
             </button>
           </div>
         ) : (
           <div className="flex-1 flex flex-col overflow-hidden">
-            
+
             {/* Top Toolbar: Tabs & Download Template */}
-            <div className="px-6 py-3 border-b border-gray-200 bg-gray-50/70 flex flex-wrap items-center justify-between gap-3">
-              <div className="flex bg-gray-200/80 p-1 rounded-xl text-xs font-bold">
+            <div className="px-6 py-3 border-b border-espresso-200 bg-espresso-50/75 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex bg-espresso-200/70 p-1 rounded-xl text-xs font-bold">
                 <button
                   onClick={() => setActiveTab('excel')}
                   className={`px-3.5 py-1.5 rounded-lg flex items-center gap-1.5 transition-all ${
                     activeTab === 'excel'
-                      ? 'bg-white text-indigo-700 shadow-sm'
-                      : 'text-gray-600 hover:text-gray-900'
+                      ? 'bg-white text-brand-700 shadow-sm'
+                      : 'text-espresso-600 hover:text-espresso-900'
                   }`}
                 >
                   <FileSpreadsheet size={15} /> Upload Excel / CSV
@@ -477,8 +477,8 @@ export default function BulkImportModal({ isOpen, onClose, entityType = 'product
                   onClick={() => setActiveTab('paste')}
                   className={`px-3.5 py-1.5 rounded-lg flex items-center gap-1.5 transition-all ${
                     activeTab === 'paste'
-                      ? 'bg-white text-indigo-700 shadow-sm'
-                      : 'text-gray-600 hover:text-gray-900'
+                      ? 'bg-white text-brand-700 shadow-sm'
+                      : 'text-espresso-600 hover:text-espresso-900'
                   }`}
                 >
                   <ClipboardCopy size={15} /> Copy-Paste from Sheets
@@ -487,9 +487,9 @@ export default function BulkImportModal({ isOpen, onClose, entityType = 'product
 
               <button
                 onClick={handleDownloadTemplate}
-                className="bg-white hover:bg-gray-100 text-gray-700 border border-gray-200 px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-sm transition-colors"
+                className="bg-white hover:bg-espresso-50 text-espresso-800 border border-espresso-200 px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-2xs transition-colors"
               >
-                <Download size={14} className="text-indigo-600" />
+                <Download size={14} className="text-brand-600" />
                 Download Sample Template (.xlsx)
               </button>
             </div>
@@ -500,7 +500,7 @@ export default function BulkImportModal({ isOpen, onClose, entityType = 'product
                 {activeTab === 'excel' ? (
                   <div
                     onClick={() => fileInputRef.current?.click()}
-                    className="border-2 border-dashed border-indigo-200 hover:border-indigo-500 rounded-3xl p-10 flex flex-col items-center justify-center cursor-pointer bg-indigo-50/30 hover:bg-indigo-50/60 transition-all text-center group"
+                    className="border-2 border-dashed border-brand-300 hover:border-brand-600 rounded-3xl p-10 flex flex-col items-center justify-center cursor-pointer bg-brand-50/35 hover:bg-brand-50/65 transition-all text-center group"
                   >
                     <input
                       ref={fileInputRef}
@@ -509,39 +509,39 @@ export default function BulkImportModal({ isOpen, onClose, entityType = 'product
                       onChange={handleFileUpload}
                       className="hidden"
                     />
-                    <div className="w-16 h-16 rounded-2xl bg-indigo-600/10 text-indigo-600 flex items-center justify-center mb-4 group-hover:scale-110 transition-transform">
+                    <div className="w-16 h-16 rounded-2xl bg-brand-600/10 text-brand-600 flex items-center justify-center mb-4 group-hover:scale-110 transition-transform">
                       <Upload size={32} />
                     </div>
-                    <h4 className="text-base font-bold text-gray-900 mb-1">
+                    <h4 className="text-base font-bold text-espresso-900 mb-1">
                       Choose an Excel (.xlsx / .xls) or CSV file
                     </h4>
-                    <p className="text-xs text-gray-500 max-w-sm mb-4">
+                    <p className="text-xs text-espresso-500 max-w-sm mb-4">
                       Drag and drop your spreadsheet here or click to browse files from your computer.
                     </p>
-                    <span className="bg-indigo-600 text-white text-xs font-bold px-4 py-2 rounded-xl shadow-md group-hover:bg-indigo-700 transition-colors">
+                    <span className="bg-brand-600 text-cream text-xs font-bold px-4 py-2 rounded-xl shadow-terracotta group-hover:bg-brand-700 transition-colors">
                       Browse File
                     </span>
                   </div>
                 ) : (
                   <div className="space-y-3">
-                    <div className="flex items-center justify-between text-xs text-gray-600">
+                    <div className="flex items-center justify-between text-xs text-espresso-600">
                       <span className="font-bold">Paste Tab-Separated Data or JSON:</span>
-                      <span className="text-[11px] text-gray-400">Copy cells in Excel/Google Sheets and Ctrl+V below</span>
+                      <span className="text-[11px] text-espresso-400">Copy cells in Excel/Google Sheets and Ctrl+V below</span>
                     </div>
                     <textarea
                       rows={8}
                       value={pasteText}
                       onChange={(e) => setPasteText(e.target.value)}
-                      placeholder={isProduct 
+                      placeholder={isProduct
                         ? "Name\tSKU\tCategory\tPrice\tCostPrice\tLeadTimeDays\nServo Motor\tENG-SRV-10\tEngineering\t18500\t12000\t5"
                         : "Name\tCode\tLocation\tTransitLeadTimeDays\tTransferCostPerUnit\nPune Hub\tPUN-01\tChakan MIDC\t1\t2.5"
                       }
-                      className="w-full font-mono text-xs p-3.5 bg-gray-50 border border-gray-200 rounded-2xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500 leading-relaxed"
+                      className="w-full font-mono text-xs p-3.5 bg-espresso-50 border border-espresso-200 rounded-2xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-100 focus:border-brand-600 leading-relaxed text-espresso-900"
                     />
                     <div className="flex justify-end">
                       <button
                         onClick={handleParsePaste}
-                        className="bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-2 px-5 rounded-xl text-xs shadow-md transition-all flex items-center gap-1.5"
+                        className="bg-brand-600 hover:bg-brand-700 text-cream font-bold py-2 px-5 rounded-xl text-xs shadow-terracotta transition-all flex items-center gap-1.5"
                       >
                         Parse Pasted Rows <ArrowRight size={14} />
                       </button>
@@ -552,14 +552,14 @@ export default function BulkImportModal({ isOpen, onClose, entityType = 'product
             ) : (
               /* Data Validation & Preview Table */
               <div className="flex-1 flex flex-col overflow-hidden p-6 space-y-4">
-                
+
                 {/* Summary Header */}
-                <div className="flex items-center justify-between bg-gray-50 p-3.5 rounded-2xl border border-gray-200">
+                <div className="flex items-center justify-between bg-espresso-50 p-3.5 rounded-2xl border border-espresso-200">
                   <div className="flex items-center gap-3">
-                    <span className="text-xs font-bold text-gray-800">
-                      File / Source: <b className="text-indigo-600">{fileName}</b>
+                    <span className="text-xs font-bold text-espresso-800">
+                      File / Source: <b className="text-brand-600">{fileName}</b>
                     </span>
-                    <span className="text-xs bg-indigo-100 text-indigo-800 px-2.5 py-0.5 rounded-full font-bold">
+                    <span className="text-xs bg-brand-100 text-brand-800 px-2.5 py-0.5 rounded-full font-bold">
                       {parsedRows.length} Total
                     </span>
                     <span className="text-xs bg-emerald-100 text-emerald-800 px-2.5 py-0.5 rounded-full font-bold flex items-center gap-1">
@@ -581,7 +581,7 @@ export default function BulkImportModal({ isOpen, onClose, entityType = 'product
                         fileInputRef.current.value = '';
                       }
                     }}
-                    className="text-xs text-gray-500 hover:text-indigo-600 flex items-center gap-1 font-semibold"
+                    className="text-xs text-espresso-500 hover:text-brand-600 flex items-center gap-1 font-semibold"
                   >
                     <RefreshCw size={13} /> Upload Different File
                   </button>

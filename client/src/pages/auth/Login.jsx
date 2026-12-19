@@ -117,15 +117,15 @@ export default function Login() {
   };
 
   return (
-    <div className="min-h-screen flex bg-gray-50">
+    <div className="min-h-screen flex bg-espresso-50">
       {/* ── Left panel: form ── */}
-      <div className="flex flex-1 flex-col justify-center px-6 py-12 lg:px-16 xl:px-24 bg-white shadow-xl z-10">
+      <div className="flex flex-1 flex-col justify-center px-6 py-12 lg:px-16 xl:px-24 bg-[#FFFDF9] shadow-editorial z-10 border-r border-espresso-200/70">
         <div ref={formContainerRef} className="mx-auto w-full max-w-sm">
-          {/* Logo */}
+          {/* Logo (Light canvas -> Dark charcoal + terracotta wordmark) */}
           <div className="mb-8">
             <Link to="/" aria-label="KarkhanaFlow Home" className="inline-flex items-center">
               <img
-                src="/brand/karkhanaflow-logo.png"
+                src="/brand/karkhanaflow-logo-on-dark.png"
                 alt="KarkhanaFlow"
                 className="h-8 w-auto object-contain"
               />
@@ -134,25 +134,25 @@ export default function Login() {
 
           {/* Heading */}
           <div className="mb-6">
-            <h1 className="text-2xl font-bold tracking-tight text-gray-900">
+            <h1 className="text-2xl font-extrabold tracking-tight text-espresso-900">
               {authMethod === 'password' ? 'Sign in to your account' : 'Sign in with Single-Use Code'}
             </h1>
-            <p className="mt-1 text-sm text-gray-500">
+            <p className="mt-1.5 text-sm text-espresso-500">
               {authMethod === 'password'
-                ? 'Welcome back — enter your credentials.'
+                ? 'Welcome back — enter your workspace credentials.'
                 : 'No password required — enter your email and admin code.'}
             </p>
           </div>
 
           {/* Auth Method Switcher */}
-          <div className="grid grid-cols-2 gap-1 p-1 bg-gray-100 rounded-xl mb-5">
+          <div className="grid grid-cols-2 gap-1 p-1 bg-espresso-100/90 border border-espresso-200/70 rounded-2xl mb-5">
             <button
               type="button"
               onClick={() => { setAuthMethod('password'); setError(null); }}
-              className={`py-2 text-xs font-bold rounded-lg transition-all flex items-center justify-center gap-1.5 ${
+              className={`py-2 text-xs font-bold rounded-xl transition-all flex items-center justify-center gap-1.5 ${
                 authMethod === 'password'
-                  ? 'bg-white text-indigo-700 shadow-sm'
-                  : 'text-gray-500 hover:text-gray-900'
+                  ? 'bg-white text-brand-700 shadow-sm border border-espresso-200/60'
+                  : 'text-espresso-500 hover:text-espresso-900'
               }`}
             >
               <Lock size={13} /> Password Login
@@ -160,10 +160,10 @@ export default function Login() {
             <button
               type="button"
               onClick={() => { setAuthMethod('invite'); setError(null); }}
-              className={`py-2 text-xs font-bold rounded-lg transition-all flex items-center justify-center gap-1.5 ${
+              className={`py-2 text-xs font-bold rounded-xl transition-all flex items-center justify-center gap-1.5 ${
                 authMethod === 'invite'
-                  ? 'bg-white text-indigo-700 shadow-sm'
-                  : 'text-gray-500 hover:text-gray-900'
+                  ? 'bg-white text-brand-700 shadow-sm border border-espresso-200/60'
+                  : 'text-espresso-500 hover:text-espresso-900'
               }`}
             >
               <Key size={13} /> Single-Use Code
@@ -172,9 +172,9 @@ export default function Login() {
 
           {/* Error */}
           {error && (
-            <div className="mb-4 flex items-start gap-2.5 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+            <div className="mb-4 flex items-start gap-2.5 rounded-2xl border border-red-200 bg-red-50/90 px-4 py-3 text-sm text-red-700">
               <span className="mt-0.5 shrink-0">⚠</span>
-              {error}
+              <span>{error}</span>
             </div>
           )}
 
@@ -196,10 +196,10 @@ export default function Login() {
               {/* Divider */}
               <div className="relative mb-5">
                 <div className="absolute inset-0 flex items-center">
-                  <div className="w-full border-t border-gray-200" />
+                  <div className="w-full border-t border-espresso-200" />
                 </div>
                 <div className="relative flex justify-center">
-                  <span className="bg-white px-3 text-xs text-gray-400">or continue with email</span>
+                  <span className="bg-[#FFFDF9] px-3 text-xs font-medium text-espresso-400">or continue with email</span>
                 </div>
               </div>
 
@@ -227,7 +227,7 @@ export default function Login() {
                 />
 
                 <div className="flex justify-end">
-                  <Link to="/forgot-password" className="text-xs text-indigo-600 hover:text-indigo-500 font-medium">
+                  <Link to="/forgot-password" className="text-xs text-brand-600 hover:text-brand-700 font-semibold">
                     Forgot password?
                   </Link>
                 </div>
@@ -235,7 +235,7 @@ export default function Login() {
                 <button
                   type="submit"
                   disabled={loading}
-                  className="w-full flex h-10 items-center justify-center rounded-lg bg-indigo-600 px-4 text-sm font-semibold text-white shadow-sm transition-all hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2 disabled:opacity-60 disabled:cursor-not-allowed"
+                  className="w-full flex h-11 items-center justify-center rounded-xl bg-brand-600 px-4 text-sm font-bold text-cream shadow-terracotta transition-all hover:bg-brand-700 focus:outline-none focus:ring-2 focus:ring-brand-500 focus:ring-offset-2 disabled:opacity-60 disabled:cursor-not-allowed"
                 >
                   {loading ? (
                     <span className="flex items-center gap-2">
@@ -252,19 +252,19 @@ export default function Login() {
           ) : (
             /* --- METHOD 2: SINGLE-USE INVITATION CODE (NO PASSWORD REQUIRED) --- */
             <form noValidate onSubmit={handleInviteSubmit} className="space-y-4">
-              <InputField 
-                label="Invited Email Address" 
+              <InputField
+                label="Invited Email Address"
                 name="email"
-                type="email" 
-                value={email} 
-                onChange={(v) => { setEmail(v); setFieldErrors((p) => ({ ...p, email: undefined })); }} 
-                placeholder="colleague@example.com" 
+                type="email"
+                value={email}
+                onChange={(v) => { setEmail(v); setFieldErrors((p) => ({ ...p, email: undefined })); }}
+                placeholder="colleague@example.com"
                 error={fieldErrors.email}
-                required 
+                required
               />
 
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1.5">
+                <label className="block text-sm font-semibold text-espresso-800 mb-1.5">
                   Single-Use Invitation Code
                 </label>
                 <div className="relative">
@@ -275,24 +275,24 @@ export default function Login() {
                     onChange={(e) => { setInviteToken(e.target.value); setFieldErrors((p) => ({ ...p, token: undefined })); }}
                     placeholder="Paste 64-character code from admin"
                     required
-                    className={`block w-full font-mono rounded-lg border bg-white px-3.5 py-2.5 text-xs text-gray-900 placeholder:text-gray-400 shadow-sm transition focus:outline-none focus:ring-1 ${
-                      fieldErrors.token ? 'border-red-400 focus:border-red-500 focus:ring-red-500' : 'border-gray-300 focus:border-indigo-500 focus:ring-indigo-500'
+                    className={`block w-full font-mono rounded-xl border bg-white px-3.5 py-2.5 text-xs text-espresso-900 placeholder:text-espresso-400 shadow-2xs transition focus:outline-none focus:ring-2 ${
+                      fieldErrors.token ? 'border-red-400 focus:border-red-500 focus:ring-red-100' : 'border-espresso-200 focus:border-brand-600 focus:ring-brand-100'
                     }`}
                   />
                 </div>
                 {fieldErrors.token && (
                   <p className="text-xs font-medium text-red-600 mt-1">{fieldErrors.token}</p>
                 )}
-                <p className="text-[11px] text-gray-400 mt-1">
+                <p className="text-[11px] text-espresso-400 mt-1">
                   Issued by your Company Admin in Team & Access Management.
                 </p>
               </div>
 
-              <div className="p-3 bg-indigo-50 border border-indigo-100 rounded-xl text-xs text-indigo-900 space-y-1">
-                <p className="font-bold flex items-center gap-1.5 text-indigo-950">
-                  <Key size={13} className="text-indigo-600" /> Passwordless One-Click Access
+              <div className="p-3.5 bg-brand-50/70 border border-brand-200/80 rounded-2xl text-xs text-espresso-800 space-y-1">
+                <p className="font-bold flex items-center gap-1.5 text-espresso-900">
+                  <Key size={13} className="text-brand-600" /> Passwordless One-Click Access
                 </p>
-                <p className="text-gray-600 text-[11px]">
+                <p className="text-espresso-600 text-[11px] leading-relaxed">
                   No password needed. Submitting this code activates your assigned warehouse scope and connects you directly to your company workspace.
                 </p>
               </div>
@@ -300,7 +300,7 @@ export default function Login() {
               <button
                 type="submit"
                 disabled={loading || !email.trim() || !inviteToken.trim()}
-                className="w-full flex h-10 items-center justify-center gap-2 rounded-lg bg-indigo-600 px-4 text-sm font-semibold text-white shadow-sm transition-all hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2 disabled:opacity-60 disabled:cursor-not-allowed"
+                className="w-full flex h-11 items-center justify-center gap-2 rounded-xl bg-brand-600 px-4 text-sm font-bold text-cream shadow-terracotta transition-all hover:bg-brand-700 focus:outline-none focus:ring-2 focus:ring-brand-500 focus:ring-offset-2 disabled:opacity-60 disabled:cursor-not-allowed"
               >
                 {loading ? (
                   <span className="flex items-center gap-2">
@@ -319,20 +319,20 @@ export default function Login() {
             </form>
           )}
 
-          <p className="mt-6 text-center text-sm text-gray-500">
+          <p className="mt-6 text-center text-sm text-espresso-500">
             Don't have an account or code?{' '}
-            <Link to="/register" className="font-semibold text-indigo-600 hover:text-indigo-500">
+            <Link to="/register" className="font-bold text-brand-600 hover:text-brand-700">
               Create one
             </Link>
           </p>
         </div>
       </div>
 
-      {/* ── Right panel: branding ── */}
-      <div className="hidden lg:flex lg:flex-1 flex-col justify-between bg-gradient-to-br from-indigo-900 via-indigo-800 to-violet-900 px-14 py-16 relative overflow-hidden">
-        {/* Background blobs */}
-        <div className="absolute -top-24 -right-24 h-80 w-80 rounded-full bg-violet-700/30 blur-3xl" />
-        <div className="absolute bottom-0 -left-16 h-72 w-72 rounded-full bg-indigo-500/20 blur-3xl" />
+      {/* ── Right panel: Espresso & Terracotta Brand Showcase ── */}
+      <div className="hidden lg:flex lg:flex-1 flex-col justify-between bg-gradient-to-br from-espresso-950 via-espresso-900 to-[#3D1D14] px-14 py-16 relative overflow-hidden">
+        {/* Warm Terracotta Ambient Glows */}
+        <div className="absolute -top-24 -right-24 h-96 w-96 rounded-full bg-brand-600/20 blur-3xl pointer-events-none" />
+        <div className="absolute bottom-0 -left-16 h-80 w-80 rounded-full bg-brand-400/15 blur-3xl pointer-events-none" />
 
         <div className="relative z-10">
           <motion.div
@@ -342,15 +342,15 @@ export default function Login() {
           >
             <div className="mb-10">
               <img
-                src="/brand/karkhanaflow-logo-on-dark.png"
+                src="/brand/karkhanaflow-logo.png"
                 alt="KarkhanaFlow"
-                className="h-8 w-auto object-contain"
+                className="h-9 w-auto object-contain"
               />
             </div>
-            <h2 className="text-3xl font-bold text-white leading-snug">
+            <h2 className="text-3xl font-extrabold text-cream leading-snug tracking-tight">
               Inventory for shops, warehouses,<br />workshops, and factories.
             </h2>
-            <p className="mt-4 text-base text-indigo-200 max-w-md">
+            <p className="mt-4 text-base text-cream/75 max-w-md leading-relaxed">
               From receipts to deliveries, stock aging to smart audits — KarkhanaFlow gives your team total control.
             </p>
           </motion.div>
@@ -364,12 +364,12 @@ export default function Login() {
                 transition={{ duration: 0.5, delay: 0.15 + i * 0.12 }}
                 className="flex items-start gap-4"
               >
-                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-white/10 backdrop-blur">
-                  <f.icon className="h-5 w-5 text-indigo-200" />
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand-500/20 border border-brand-400/25 backdrop-blur">
+                  <f.icon className="h-5 w-5 text-brand-300" />
                 </div>
                 <div>
-                  <p className="text-sm font-semibold text-white">{f.title}</p>
-                  <p className="mt-0.5 text-xs text-indigo-300">{f.desc}</p>
+                  <p className="text-sm font-bold text-cream">{f.title}</p>
+                  <p className="mt-0.5 text-xs text-cream/65">{f.desc}</p>
                 </div>
               </motion.div>
             ))}
@@ -381,20 +381,20 @@ export default function Login() {
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.6, delay: 0.5 }}
-          className="relative z-10 rounded-2xl border border-white/10 bg-white/5 backdrop-blur-sm p-6"
+          className="relative z-10 rounded-3xl border border-white/10 bg-white/[0.04] backdrop-blur-sm p-6"
         >
-          <p className="text-sm text-indigo-100 leading-relaxed">
+          <p className="text-sm text-cream/90 leading-relaxed">
             "Real-time visibility across all our locations, finally in one place. KarkhanaFlow just works."
           </p>
           <div className="mt-4 flex items-center gap-3">
             <img
               src="https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=80&h=80&fit=crop&q=80"
               alt="Marcus Chen"
-              className="h-9 w-9 rounded-full object-cover border border-white/20"
+              className="h-9 w-9 rounded-full object-cover border border-brand-400/30"
             />
             <div>
-              <p className="text-sm font-semibold text-white">Marcus Chen</p>
-              <p className="text-xs text-indigo-300">Supply Chain Director</p>
+              <p className="text-sm font-bold text-cream">Marcus Chen</p>
+              <p className="text-xs text-cream/60">Supply Chain Director</p>
             </div>
           </div>
         </motion.div>
@@ -408,7 +408,7 @@ function InputField({ label, name, placeholder, type = "text", value, onChange, 
 
   return (
     <div>
-      <label className="block text-sm font-medium text-gray-700 mb-1.5">{label}</label>
+      <label className="block text-sm font-semibold text-espresso-800 mb-1.5">{label}</label>
       <div className="relative">
         <input
           name={name}
@@ -418,8 +418,8 @@ function InputField({ label, name, placeholder, type = "text", value, onChange, 
           placeholder={placeholder}
           required={required}
           aria-invalid={Boolean(error)}
-          className={`block w-full rounded-lg border bg-white px-3.5 py-2.5 text-sm text-gray-900 placeholder:text-gray-400 shadow-sm transition focus:outline-none focus:ring-1 ${
-            error ? 'border-red-400 focus:border-red-500 focus:ring-red-500' : 'border-gray-300 focus:border-indigo-500 focus:ring-indigo-500'
+          className={`block w-full rounded-xl border bg-white px-3.5 py-2.5 text-sm text-espresso-900 placeholder:text-espresso-400 shadow-2xs transition focus:outline-none focus:ring-2 ${
+            error ? 'border-red-400 focus:border-red-500 focus:ring-red-100' : 'border-espresso-200 focus:border-brand-600 focus:ring-brand-100'
           }`}
         />
         {type === "password" && (
@@ -427,7 +427,7 @@ function InputField({ label, name, placeholder, type = "text", value, onChange, 
             type="button"
             tabIndex={-1}
             onClick={() => setShowPassword((p) => !p)}
-            className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"
+            className="absolute right-3 top-1/2 -translate-y-1/2 text-espresso-400 hover:text-espresso-700"
           >
             {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
           </button>

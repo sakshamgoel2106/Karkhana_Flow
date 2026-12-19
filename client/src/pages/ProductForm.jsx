@@ -242,22 +242,22 @@ const ProductForm = () => {
   return (
     <div className="max-w-3xl mx-auto space-y-6">
       <div className="flex justify-between items-center gap-3 flex-wrap">
-        <h1 className="text-3xl font-bold text-gray-800 tracking-tight">
+        <h1 className="text-2xl sm:text-3xl font-extrabold text-espresso-900 tracking-tight">
           {isEdit ? 'Edit Product' : prefilledParentId ? 'New Product Variant' : 'New Product'}
         </h1>
         <div className="flex items-center gap-3">
           {isEdit && !formData.parentProduct && (
             <Link
               to={`/products/new?parentProductId=${id}`}
-              className="text-xs font-bold bg-indigo-50 text-indigo-700 border border-indigo-200 px-3 py-1.5 rounded-lg hover:bg-indigo-100 inline-flex items-center gap-1.5"
+              className="text-xs font-bold bg-brand-50 text-brand-700 border border-brand-200 px-3 py-1.5 rounded-xl hover:bg-brand-100 inline-flex items-center gap-1.5"
             >
               <GitBranch size={14} /> Add Variant SKU
             </Link>
           )}
-          <button 
+          <button
             type="button"
             onClick={() => navigate('/products')}
-            className="text-gray-600 hover:text-gray-900 font-medium"
+            className="text-espresso-600 hover:text-espresso-900 font-semibold text-sm"
           >
             Cancel
           </button>
@@ -265,35 +265,35 @@ const ProductForm = () => {
       </div>
 
       {error && (
-        <div className="bg-red-50 text-red-600 p-4 rounded-lg border border-red-200">
+        <div className="bg-red-50 text-red-700 p-4 rounded-2xl border border-red-200 text-sm font-medium">
           {error}
         </div>
       )}
 
-      <form ref={formRef} noValidate onSubmit={handleSubmit} className="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden">
-        <div className="p-6 space-y-6">
+      <form ref={formRef} noValidate onSubmit={handleSubmit} className="bg-[#FFFDF9] rounded-3xl shadow-editorial border border-espresso-200 overflow-hidden">
+        <div className="p-6 sm:p-8 space-y-6">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Product Name *</label>
+              <label className="block text-sm font-semibold text-espresso-800 mb-1.5">Product Name *</label>
               <input
                 type="text"
                 name="name"
                 required
                 aria-invalid={Boolean(fieldErrors.name)}
-                className={`w-full border rounded-lg shadow-sm focus:ring-indigo-500 focus:border-indigo-500 p-2.5 ${fieldErrors.name ? 'border-red-400' : 'border-gray-300'}`}
+                className={`w-full border rounded-xl bg-white shadow-2xs focus:outline-none focus:ring-2 p-2.5 text-espresso-900 ${fieldErrors.name ? 'border-red-400 focus:ring-red-100' : 'border-espresso-200 focus:border-brand-600 focus:ring-brand-100'}`}
                 value={formData.name}
                 onChange={handleChange}
               />
               {fieldErrors.name && <p className="mt-1 text-xs font-medium text-red-600">{fieldErrors.name}</p>}
             </div>
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">SKU *</label>
+              <label className="block text-sm font-semibold text-espresso-800 mb-1.5">SKU *</label>
               <input
                 type="text"
                 name="sku"
                 required
                 aria-invalid={Boolean(fieldErrors.sku)}
-                className={`w-full border rounded-lg shadow-sm focus:ring-indigo-500 focus:border-indigo-500 p-2.5 ${fieldErrors.sku ? 'border-red-400' : 'border-gray-300'}`}
+                className={`w-full border rounded-xl bg-white shadow-2xs focus:outline-none focus:ring-2 p-2.5 font-mono text-espresso-900 ${fieldErrors.sku ? 'border-red-400 focus:ring-red-100' : 'border-espresso-200 focus:border-brand-600 focus:ring-brand-100'}`}
                 value={formData.sku}
                 onChange={handleChange}
               />
@@ -301,45 +301,45 @@ const ProductForm = () => {
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Barcode (Optional EAN / UPC / Code-128)</label>
+              <label className="block text-sm font-semibold text-espresso-800 mb-1.5">Barcode (Optional EAN / UPC / Code-128)</label>
               <input
                 type="text"
                 name="barcode"
                 placeholder="e.g. 890123400001"
                 aria-invalid={Boolean(fieldErrors.barcode)}
-                className={`w-full border rounded-lg shadow-sm focus:ring-indigo-500 focus:border-indigo-500 p-2.5 font-mono ${fieldErrors.barcode ? 'border-red-400' : 'border-gray-300'}`}
+                className={`w-full border rounded-xl bg-white shadow-2xs focus:outline-none focus:ring-2 p-2.5 font-mono text-espresso-900 ${fieldErrors.barcode ? 'border-red-400 focus:ring-red-100' : 'border-espresso-200 focus:border-brand-600 focus:ring-brand-100'}`}
                 value={formData.barcode}
                 onChange={handleChange}
               />
               {fieldErrors.barcode && <p className="mt-1 text-xs font-medium text-red-600">{fieldErrors.barcode}</p>}
             </div>
-            
+
             <div className="md:col-span-2">
-              <label className="block text-sm font-medium text-gray-700 mb-1">Description</label>
+              <label className="block text-sm font-semibold text-espresso-800 mb-1.5">Description</label>
               <textarea
                 name="description"
                 rows={3}
-                className="w-full border border-gray-300 rounded-lg shadow-sm focus:ring-indigo-500 focus:border-indigo-500 p-2.5"
+                className="w-full border border-espresso-200 rounded-xl bg-white shadow-2xs focus:outline-none focus:ring-2 focus:ring-brand-100 focus:border-brand-600 p-2.5 text-espresso-900"
                 value={formData.description}
                 onChange={handleChange}
               />
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Category</label>
+              <label className="block text-sm font-semibold text-espresso-800 mb-1.5">Category</label>
               <input
                 type="text"
                 name="category"
-                className="w-full border border-gray-300 rounded-lg shadow-sm focus:ring-indigo-500 focus:border-indigo-500 p-2.5"
+                className="w-full border border-espresso-200 rounded-xl bg-white shadow-2xs focus:outline-none focus:ring-2 focus:ring-brand-100 focus:border-brand-600 p-2.5 text-espresso-900"
                 value={formData.category}
                 onChange={handleChange}
               />
             </div>
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Status</label>
+              <label className="block text-sm font-semibold text-espresso-800 mb-1.5">Status</label>
               <select
                 name="status"
-                className="w-full border border-gray-300 rounded-lg shadow-sm focus:ring-indigo-500 focus:border-indigo-500 p-2.5"
+                className="w-full border border-espresso-200 rounded-xl bg-white shadow-2xs focus:outline-none focus:ring-2 focus:ring-brand-100 focus:border-brand-600 p-2.5 text-espresso-900"
                 value={formData.status}
                 onChange={handleChange}
               >
@@ -347,25 +347,25 @@ const ProductForm = () => {
                 <option value="ARCHIVED">Archived</option>
               </select>
             </div>
-            
+
             <div className="grid grid-cols-2 gap-4 md:col-span-2">
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Unit of Measure</label>
+                <label className="block text-sm font-semibold text-espresso-800 mb-1.5">Unit of Measure</label>
                 <input
                   type="text"
                   name="unitOfMeasure"
-                  className="w-full border border-gray-300 rounded-lg shadow-sm focus:ring-indigo-500 focus:border-indigo-500 p-2.5"
+                  className="w-full border border-espresso-200 rounded-xl bg-white shadow-2xs focus:outline-none focus:ring-2 focus:ring-brand-100 focus:border-brand-600 p-2.5 text-espresso-900"
                   value={formData.unitOfMeasure}
                   onChange={handleChange}
                 />
               </div>
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Reorder Level</label>
+                <label className="block text-sm font-semibold text-espresso-800 mb-1.5">Reorder Level</label>
                 <input
                   type="number"
                   name="reorderLevel"
                   min="0"
-                  className="w-full border border-gray-300 rounded-lg shadow-sm focus:ring-indigo-500 focus:border-indigo-500 p-2.5"
+                  className="w-full border border-espresso-200 rounded-xl bg-white shadow-2xs focus:outline-none focus:ring-2 focus:ring-brand-100 focus:border-brand-600 p-2.5 text-espresso-900"
                   value={formData.reorderLevel}
                   onChange={handleChange}
                 />
@@ -592,18 +592,18 @@ const ProductForm = () => {
           </div>
         </div>
         
-        <div className="bg-gray-50 px-6 py-4 flex justify-end gap-3 border-t">
+        <div className="bg-espresso-50/70 px-6 sm:px-8 py-4 flex justify-end gap-3 border-t border-espresso-200">
           <button
             type="button"
             onClick={() => navigate('/products')}
-            className="px-4 py-2 border border-gray-300 rounded-lg text-gray-700 bg-white hover:bg-gray-50 font-medium transition-colors"
+            className="px-4 py-2 border border-espresso-200 rounded-xl text-espresso-700 bg-white hover:bg-espresso-50 font-semibold text-sm transition-colors"
           >
             Cancel
           </button>
           <button
             type="submit"
             disabled={loading}
-            className="px-6 py-2 bg-indigo-600 border border-transparent rounded-lg text-white font-medium hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500 transition-colors disabled:opacity-70"
+            className="px-6 py-2 bg-brand-600 border border-transparent rounded-xl text-cream font-bold text-sm hover:bg-brand-700 shadow-terracotta focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-brand-500 transition-all disabled:opacity-70"
           >
             {loading ? 'Saving...' : 'Save Product'}
           </button>

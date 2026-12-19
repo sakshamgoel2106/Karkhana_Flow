@@ -190,13 +190,13 @@ const CreateInvoiceModal = ({ isOpen, onClose, onSuccess }) => {
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-950/75 backdrop-blur-md overflow-y-auto animate-in fade-in duration-200">
-      <div className="bg-white rounded-3xl shadow-2xl border border-slate-200 w-full max-w-5xl max-h-[96vh] flex flex-col overflow-hidden my-auto">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-espresso-950/75 backdrop-blur-md overflow-y-auto animate-in fade-in duration-200">
+      <div className="bg-[#FFFDF9] rounded-3xl shadow-editorial-lg border border-espresso-200 w-full max-w-5xl max-h-[96vh] flex flex-col overflow-hidden my-auto">
         
         {/* ── Modal Header ── */}
-        <div className="p-6 bg-gradient-to-r from-slate-950 via-indigo-950 to-slate-900 text-white flex items-center justify-between border-b border-indigo-900/50">
+        <div className="p-6 bg-gradient-to-br from-espresso-950 via-espresso-900 to-[#3D1D14] text-cream flex items-center justify-between border-b border-white/10">
           <div className="flex items-center gap-3">
-            <div className="p-3 rounded-2xl bg-indigo-500/20 text-indigo-400 border border-indigo-400/30 shadow-inner">
+            <div className="p-3 rounded-2xl bg-brand-500/20 text-brand-300 border border-brand-400/30 shadow-inner">
               <Receipt size={22} />
             </div>
             <div>
@@ -206,7 +206,7 @@ const CreateInvoiceModal = ({ isOpen, onClose, onSuccess }) => {
                   GST Ready
                 </span>
               </div>
-              <p className="text-xs text-indigo-200 mt-0.5">
+              <p className="text-xs text-cream/75 mt-0.5">
                 Generate official GST tax invoices with optional real-time warehouse inventory dispatch.
               </p>
             </div>

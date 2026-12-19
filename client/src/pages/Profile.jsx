@@ -76,33 +76,33 @@ const Profile = () => {
   return (
     <div className="max-w-5xl mx-auto space-y-8 pb-16">
       {/* Page Header */}
-      <div className="bg-gradient-to-r from-indigo-900 via-indigo-800 to-purple-900 rounded-2xl p-6 sm:p-8 text-white shadow-xl relative overflow-hidden">
-        <div className="absolute top-0 right-0 -mt-8 -mr-8 w-64 h-64 rounded-full bg-white/5 blur-2xl pointer-events-none" />
-        
+      <div className="bg-gradient-to-br from-espresso-950 via-espresso-900 to-[#3D1D14] rounded-3xl p-6 sm:p-8 text-cream shadow-editorial-lg border border-white/10 relative overflow-hidden">
+        <div className="absolute top-0 right-0 -mt-8 -mr-8 w-64 h-64 rounded-full bg-brand-500/15 blur-2xl pointer-events-none" />
+
         <div className="flex flex-col sm:flex-row items-start sm:items-center gap-6 relative z-10">
-          <div className="h-20 w-20 rounded-2xl bg-white/10 backdrop-blur-md border border-white/20 flex items-center justify-center text-3xl font-bold shadow-inner">
+          <div className="h-20 w-20 rounded-2xl bg-brand-500/20 backdrop-blur-md border border-brand-400/30 flex items-center justify-center text-3xl font-bold text-cream shadow-inner">
             {user?.name?.charAt(0)?.toUpperCase() || 'U'}
           </div>
           <div className="space-y-1 flex-1">
             <div className="flex flex-wrap items-center gap-3">
-              <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">{user?.name}</h1>
+              <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-cream">{user?.name}</h1>
               <span className={`px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider shadow-sm ${
-                isCompanyAdmin 
-                  ? 'bg-amber-400 text-amber-950 ring-2 ring-amber-300/40' 
-                  : (isManager ? 'bg-purple-300 text-purple-950' : 'bg-emerald-300 text-emerald-950')
+                isCompanyAdmin
+                  ? 'bg-brand-500 text-cream ring-2 ring-brand-300/40'
+                  : (isManager ? 'bg-amber-300 text-espresso-950' : 'bg-emerald-300 text-espresso-950')
               }`}>
                 {roleDisplay}
               </span>
             </div>
-            <p className="text-indigo-200 text-sm flex items-center gap-2">
+            <p className="text-cream/75 text-sm flex items-center gap-2">
               <Mail size={15} /> {user?.email}
             </p>
-            <div className="pt-2 flex flex-wrap gap-4 text-xs text-indigo-200/80">
+            <div className="pt-2 flex flex-wrap gap-4 text-xs text-cream/65">
               <span className="flex items-center gap-1.5">
-                <Building2 size={14} /> {company?.name || 'Active Organization'}
+                <Building2 size={14} className="text-brand-300" /> {company?.name || 'Active Organization'}
               </span>
               <span className="flex items-center gap-1.5">
-                <Globe size={14} /> India Region (INR ₹)
+                <Globe size={14} className="text-brand-300" /> India Region (INR ₹)
               </span>
             </div>
           </div>
@@ -113,33 +113,33 @@ const Profile = () => {
         {/* Left Column: Account & Security */}
         <div className="lg:col-span-2 space-y-8">
           {/* Personal Information */}
-          <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6 sm:p-8">
+          <div className="bg-[#FFFDF9] rounded-3xl shadow-editorial border border-espresso-200 p-6 sm:p-8">
             <div className="flex items-center gap-3 mb-6">
-              <div className="p-2.5 rounded-xl bg-indigo-50 text-indigo-600">
+              <div className="p-2.5 rounded-xl bg-brand-50 text-brand-600 border border-brand-200">
                 <UserCircle size={22} />
               </div>
               <div>
-                <h2 className="text-lg font-bold text-gray-900">Personal Profile</h2>
-                <p className="text-xs text-gray-500">Update your account identity details</p>
+                <h2 className="text-lg font-bold text-espresso-900">Personal Profile</h2>
+                <p className="text-xs text-espresso-500">Update your account identity details</p>
               </div>
             </div>
 
             <form onSubmit={handleUpdateProfile} className="space-y-5">
               <div>
-                <label className="block text-xs font-bold uppercase tracking-wider text-gray-700 mb-2">
+                <label className="block text-xs font-bold uppercase tracking-wider text-espresso-700 mb-2">
                   Full Name
                 </label>
                 <input
                   type="text"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500 text-gray-900 font-medium text-sm transition-all"
+                  className="w-full px-4 py-2.5 bg-espresso-50/70 border border-espresso-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-100 focus:border-brand-600 text-espresso-900 font-medium text-sm transition-all"
                   required
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-bold uppercase tracking-wider text-gray-700 mb-2">
+                <label className="block text-xs font-bold uppercase tracking-wider text-espresso-700 mb-2">
                   Email Address
                 </label>
                 <div className="relative">
@@ -147,7 +147,7 @@ const Profile = () => {
                     type="email"
                     value={user?.email || ''}
                     disabled
-                    className="w-full px-4 py-2.5 bg-gray-100 border border-gray-200 rounded-xl text-gray-500 font-medium text-sm cursor-not-allowed"
+                    className="w-full px-4 py-2.5 bg-espresso-100 border border-espresso-200 rounded-xl text-espresso-500 font-medium text-sm cursor-not-allowed"
                   />
                   <div className="absolute right-3 top-2.5 text-xs text-emerald-600 font-semibold flex items-center gap-1">
                     <CheckCircle size={14} /> Verified
@@ -162,7 +162,7 @@ const Profile = () => {
                 <button
                   type="submit"
                   disabled={profileSaving}
-                  className="flex items-center gap-2 px-6 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold rounded-xl shadow-md transition-all disabled:opacity-50"
+                  className="flex items-center gap-2 px-6 py-2.5 bg-gradient-to-r from-brand-600 to-brand-700 hover:from-brand-500 hover:to-brand-600 text-cream-50 text-sm font-semibold rounded-xl shadow-terracotta transition-all disabled:opacity-50"
                 >
                   <Save size={16} />
                   {profileSaving ? 'Saving...' : 'Save Profile Changes'}
@@ -172,14 +172,14 @@ const Profile = () => {
           </div>
 
           {/* Security & Password */}
-          <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6 sm:p-8">
+          <div className="bg-[#FFFDF9] rounded-2xl shadow-editorial border border-espresso-200/80 p-6 sm:p-8">
             <div className="flex items-center gap-3 mb-6">
-              <div className="p-2.5 rounded-xl bg-purple-50 text-purple-600">
+              <div className="p-2.5 rounded-xl bg-brand-50 text-brand-600 border border-brand-200/60">
                 <Lock size={22} />
               </div>
               <div>
-                <h2 className="text-lg font-bold text-gray-900">Security & Password</h2>
-                <p className="text-xs text-gray-500">Manage your access authentication credentials</p>
+                <h2 className="text-lg font-bold text-espresso-900">Security & Password</h2>
+                <p className="text-xs text-espresso-500">Manage your access authentication credentials</p>
               </div>
             </div>
 
@@ -206,7 +206,7 @@ const Profile = () => {
                     value={currentPassword}
                     onChange={(e) => setCurrentPassword(e.target.value)}
                     placeholder="••••••••"
-                    className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-purple-500 text-gray-900 text-sm transition-all"
+                    className="w-full px-4 py-2.5 bg-[#FAF7F2] border border-espresso-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500 text-espresso-900 text-sm transition-all"
                     required
                   />
                 </div>
@@ -222,7 +222,7 @@ const Profile = () => {
                     value={newPassword}
                     onChange={(e) => setNewPassword(e.target.value)}
                     placeholder="Min 6 characters"
-                    className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-purple-500 text-gray-900 text-sm transition-all"
+                    className="w-full px-4 py-2.5 bg-[#FAF7F2] border border-espresso-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500 text-espresso-900 text-sm transition-all"
                     required
                   />
                 </div>
@@ -236,7 +236,7 @@ const Profile = () => {
                     value={confirmPassword}
                     onChange={(e) => setConfirmPassword(e.target.value)}
                     placeholder="Repeat new password"
-                    className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-purple-500 text-gray-900 text-sm transition-all"
+                    className="w-full px-4 py-2.5 bg-[#FAF7F2] border border-espresso-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500 text-espresso-900 text-sm transition-all"
                     required
                   />
                 </div>
@@ -246,7 +246,7 @@ const Profile = () => {
                 <button
                   type="submit"
                   disabled={passwordSaving}
-                  className="flex items-center gap-2 px-6 py-2.5 bg-purple-600 hover:bg-purple-700 text-white text-sm font-semibold rounded-xl shadow-md transition-all disabled:opacity-50"
+                  className="flex items-center gap-2 px-6 py-2.5 bg-espresso-900 hover:bg-espresso-800 text-cream-50 text-sm font-semibold rounded-xl shadow-md transition-all disabled:opacity-50"
                 >
                   <KeyRound size={16} />
                   {passwordSaving ? 'Updating...' : 'Update Password'}
@@ -259,25 +259,25 @@ const Profile = () => {
         {/* Right Column: Organization Scope & RBAC Details */}
         <div className="space-y-8">
           {/* Organization & Scope Card */}
-          <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6">
+          <div className="bg-[#FFFDF9] rounded-2xl shadow-editorial border border-espresso-200/80 p-6">
             <div className="flex items-center gap-3 mb-5">
               <div className="p-2.5 rounded-xl bg-amber-50 text-amber-600">
                 <Building2 size={20} />
               </div>
               <div>
-                <h3 className="font-bold text-gray-900 text-sm">Company Workspace</h3>
-                <p className="text-xs text-gray-500">Tenant organization details</p>
+                <h3 className="font-bold text-espresso-900 text-sm">Company Workspace</h3>
+                <p className="text-xs text-espresso-500">Tenant organization details</p>
               </div>
             </div>
 
             <div className="space-y-4 text-xs">
-              <div className="p-3.5 rounded-xl bg-gray-50 border border-gray-100 space-y-2">
+              <div className="p-3.5 rounded-xl bg-espresso-50 border border-espresso-200/70 space-y-2">
                 <div className="flex justify-between items-center">
-                  <span className="text-gray-500">Legal Name</span>
-                  <span className="font-bold text-gray-900">{company?.name || 'Not configured'}</span>
+                  <span className="text-espresso-500">Legal Name</span>
+                  <span className="font-bold text-espresso-900">{company?.name || 'Not configured'}</span>
                 </div>
                 <div className="flex justify-between items-center">
-                  <span className="text-gray-500">Company Code</span>
+                  <span className="text-espresso-500">Company Code</span>
                   <span className="font-mono font-bold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded">
                     {company?.code || 'N/A'}
                   </span>
@@ -325,7 +325,7 @@ const Profile = () => {
           </div>
 
           {/* RBAC Privilege Summary */}
-          <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6">
+          <div className="bg-[#FFFDF9] rounded-2xl shadow-editorial border border-espresso-200/80 p-6">
             <div className="flex items-center gap-3 mb-4">
               <div className="p-2.5 rounded-xl bg-indigo-50 text-indigo-600">
                 <Shield size={20} />

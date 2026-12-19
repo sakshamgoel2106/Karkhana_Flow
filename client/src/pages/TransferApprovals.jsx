@@ -51,14 +51,14 @@ const TransferApprovals = () => {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2.5">
-            <div className="p-2 bg-indigo-50 text-indigo-600 rounded-2xl">
+            <div className="p-2.5 bg-brand-50 text-brand-600 border border-brand-200 rounded-2xl">
               <CheckSquare size={22} />
             </div>
-            <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">
+            <h1 className="text-2xl sm:text-3xl font-extrabold text-espresso-900 tracking-tight">
               Transfer Governance & Approvals
             </h1>
           </div>
-          <p className="text-xs sm:text-sm text-slate-500 mt-1">
+          <p className="text-xs sm:text-sm text-espresso-500 mt-1">
             Managerial authorization gate for inter-warehouse inventory dispatches and hub rebalancing.
           </p>
         </div>
@@ -85,25 +85,25 @@ const TransferApprovals = () => {
       )}
 
       {loading ? (
-        <div className="bg-white rounded-3xl p-12 text-center text-slate-400 border border-slate-200/80 animate-pulse text-xs">
+        <div className="bg-[#FFFDF9] rounded-3xl p-12 text-center text-espresso-400 border border-espresso-200 animate-pulse text-xs">
           Loading pending transfer requests...
         </div>
       ) : operations.length === 0 ? (
-        <div className="bg-white rounded-3xl border border-slate-200/80 p-12 text-center flex flex-col items-center justify-center">
+        <div className="bg-[#FFFDF9] rounded-3xl shadow-editorial border border-espresso-200 p-12 text-center flex flex-col items-center justify-center">
           <div className="h-12 w-12 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center mb-3">
             <CheckSquare size={24} />
           </div>
-          <p className="text-sm font-bold text-slate-800">All Transfers Processed</p>
-          <p className="text-xs text-slate-400 mt-1 max-w-sm">
+          <p className="text-sm font-bold text-espresso-900">All Transfers Processed</p>
+          <p className="text-xs text-espresso-400 mt-1 max-w-sm">
             There are currently no inter-warehouse transfer requests awaiting managerial authorization.
           </p>
         </div>
       ) : (
-        <div className="bg-white rounded-3xl shadow-sm border border-slate-200/80 overflow-hidden">
+        <div className="bg-[#FFFDF9] rounded-3xl shadow-editorial border border-espresso-200 overflow-hidden">
           <div className="overflow-x-auto">
-            <table className="min-w-full divide-y divide-slate-100 text-xs">
-              <thead className="bg-slate-50/75">
-                <tr className="text-slate-400 uppercase tracking-wider font-extrabold text-left">
+            <table className="min-w-full divide-y divide-espresso-100 text-xs">
+              <thead className="bg-espresso-50/75">
+                <tr className="text-espresso-500 uppercase tracking-wider font-extrabold text-left">
                   <th className="px-6 py-3.5">Transfer Ref</th>
                   <th className="px-6 py-3.5">Source Facility</th>
                   <th className="px-6 py-3.5">Route</th>
@@ -112,10 +112,10 @@ const TransferApprovals = () => {
                   <th className="px-6 py-3.5 text-right">Decision</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-50">
+              <tbody className="divide-y divide-espresso-100/70">
                 {operations.map((item) => (
-                  <tr key={item._id} className="hover:bg-slate-50/70 transition-colors">
-                    <td className="px-6 py-3.5 whitespace-nowrap font-mono font-extrabold text-slate-900">
+                  <tr key={item._id} className="hover:bg-espresso-50/70 transition-colors">
+                    <td className="px-6 py-3.5 whitespace-nowrap font-mono font-extrabold text-espresso-900">
                       #{item._id.slice(-6).toUpperCase()}
                     </td>
 

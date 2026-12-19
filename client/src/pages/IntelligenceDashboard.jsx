@@ -262,27 +262,27 @@ const IntelligenceDashboard = () => {
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2 flex-wrap">
-            <h1 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight flex items-center gap-2.5">
-              <div className="p-2 bg-indigo-600 text-white rounded-2xl shadow-md shadow-indigo-600/20">
+            <h1 className="text-2xl sm:text-3xl font-black text-espresso-900 tracking-tight flex items-center gap-2.5">
+              <div className="p-2.5 bg-brand-600 text-cream rounded-2xl shadow-terracotta">
                 <Brain size={26} />
               </div>
               KarkhanaFlow AI Intelligence
             </h1>
-            <span className="bg-indigo-50 border border-indigo-200/80 text-indigo-700 text-xs font-extrabold px-3 py-1 rounded-full uppercase tracking-wider flex items-center gap-1">
+            <span className="bg-brand-50 border border-brand-200 text-brand-700 text-xs font-extrabold px-3 py-1 rounded-full uppercase tracking-wider flex items-center gap-1">
               <Sparkles size={12} /> Decision Engine
             </span>
             {cacheInfo && (
               <span className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full border flex items-center gap-1 ${
-                cacheInfo.fromCache 
-                  ? 'bg-emerald-50 border-emerald-200 text-emerald-700' 
-                  : 'bg-indigo-50 border-indigo-200 text-indigo-700'
+                cacheInfo.fromCache
+                  ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                  : 'bg-brand-50 border-brand-200 text-brand-700'
               }`} title={cacheInfo.fromCache ? "Loaded instantly from in-memory pre-computed cache" : "Freshly computed from database"}>
-                <Zap size={11} className={cacheInfo.fromCache ? "text-emerald-600" : "text-indigo-600"} />
+                <Zap size={11} className={cacheInfo.fromCache ? "text-emerald-600" : "text-brand-600"} />
                 {cacheInfo.fromCache ? 'Instant Cache (<100ms)' : 'Fresh Real-time Run'}
               </span>
             )}
           </div>
-          <p className="text-slate-500 text-xs sm:text-sm mt-1.5 max-w-2xl leading-relaxed">
+          <p className="text-espresso-500 text-xs sm:text-sm mt-1.5 max-w-2xl leading-relaxed">
             Predict shortages, prevent stockouts with explainable mathematical formulas, optimize inter-warehouse transfers, and test demand spikes.
           </p>
         </div>
@@ -305,17 +305,17 @@ const IntelligenceDashboard = () => {
 
           <button
             onClick={() => setShowGlossary(!showGlossary)}
-            className="flex items-center gap-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200/80 px-3 py-2 rounded-xl text-xs font-bold transition-all"
+            className="flex items-center gap-1.5 bg-espresso-100 hover:bg-espresso-200 text-espresso-800 border border-espresso-200 px-3 py-2 rounded-xl text-xs font-bold transition-all"
             title="Learn how replenishment metrics and terms work"
           >
-            <Info size={14} className="text-indigo-600" />
+            <Info size={14} className="text-brand-600" />
             {showGlossary ? 'Hide Guide' : 'Beginner Guide'}
           </button>
 
-          <button 
-            onClick={() => fetchData(true)} 
+          <button
+            onClick={() => fetchData(true)}
             disabled={loading || refreshing}
-            className="flex items-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white border border-indigo-700 px-4 py-2 rounded-xl text-xs sm:text-sm font-extrabold shadow-sm shadow-indigo-600/20 transition-all disabled:opacity-50"
+            className="flex items-center gap-2 bg-brand-600 hover:bg-brand-700 text-cream border border-brand-700 px-4 py-2 rounded-xl text-xs sm:text-sm font-extrabold shadow-sm shadow-terracotta transition-all disabled:opacity-50"
             title="Force a fresh re-computation of stock analytics across all warehouses"
           >
             <RefreshCw size={15} className={loading || refreshing ? 'animate-spin' : ''} />
@@ -326,47 +326,47 @@ const IntelligenceDashboard = () => {
 
       {/* Expandable Beginner's Guide & Plain English Glossary */}
       {showGlossary && (
-        <div className="bg-gradient-to-r from-indigo-900 via-indigo-800 to-slate-900 text-white p-5 rounded-3xl shadow-xl border border-indigo-700/50 space-y-3 animate-in fade-in zoom-in-95 duration-150">
+        <div className="bg-gradient-to-br from-espresso-950 via-espresso-900 to-[#3D1D14] text-cream p-6 rounded-3xl shadow-editorial-lg border border-white/10 space-y-3 animate-in fade-in zoom-in-95 duration-150">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
               <div className="p-1.5 rounded-lg bg-white/10">
-                <Sparkles size={16} className="text-indigo-300" />
+                <Sparkles size={16} className="text-brand-300" />
               </div>
-              <h3 className="font-extrabold text-sm tracking-tight text-white">How AI Replenishment Works (Plain-English Explanations)</h3>
+              <h3 className="font-extrabold text-sm tracking-tight text-cream">How AI Replenishment Works (Plain-English Explanations)</h3>
             </div>
-            <button 
+            <button
               onClick={() => setShowGlossary(false)}
-              className="text-indigo-200 hover:text-white text-xs font-bold"
+              className="text-cream/70 hover:text-cream text-xs font-bold"
             >
               ✕ Close
             </button>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3 text-xs pt-1">
-            <div className="bg-white/10 backdrop-blur-md p-3 rounded-2xl border border-white/10">
+            <div className="bg-white/10 backdrop-blur-md p-3.5 rounded-2xl border border-white/10">
               <span className="font-black text-amber-300 block mb-1">🚗 Stock Runway (Days)</span>
-              <p className="text-indigo-100 leading-relaxed text-[11px]">
+              <p className="text-cream/85 leading-relaxed text-[11px]">
                 Like your fuel gauge. It tells you exactly how many days of stock remain at current customer consumption rates before your warehouse shelves are empty.
               </p>
             </div>
 
-            <div className="bg-white/10 backdrop-blur-md p-3 rounded-2xl border border-white/10">
+            <div className="bg-white/10 backdrop-blur-md p-3.5 rounded-2xl border border-white/10">
               <span className="font-black text-emerald-300 block mb-1">⏱️ Supplier Lead Time</span>
-              <p className="text-indigo-100 leading-relaxed text-[11px]">
+              <p className="text-cream/85 leading-relaxed text-[11px]">
                 How long external vendors take to deliver fresh inventory. If your Runway is 2 days but supplier takes 5 days, you face an unavoidable 3-day stockout unless you transfer!
               </p>
             </div>
 
-            <div className="bg-white/10 backdrop-blur-md p-3 rounded-2xl border border-white/10">
-              <span className="font-black text-sky-300 block mb-1">📍 Reorder Point</span>
-              <p className="text-indigo-100 leading-relaxed text-[11px]">
+            <div className="bg-white/10 backdrop-blur-md p-3.5 rounded-2xl border border-white/10">
+              <span className="font-black text-brand-300 block mb-1">📍 Reorder Point</span>
+              <p className="text-cream/85 leading-relaxed text-[11px]">
                 The optimal trigger level: Lead Time Demand + Safety Buffer. When available stock drops below this number, you must place an order immediately.
               </p>
             </div>
 
-            <div className="bg-white/10 backdrop-blur-md p-3 rounded-2xl border border-white/10">
-              <span className="font-black text-purple-300 block mb-1">🔄 Inter-Hub Transfer</span>
-              <p className="text-indigo-100 leading-relaxed text-[11px]">
+            <div className="bg-white/10 backdrop-blur-md p-3.5 rounded-2xl border border-white/10">
+              <span className="font-black text-orange-200 block mb-1">🔄 Inter-Hub Transfer</span>
+              <p className="text-cream/85 leading-relaxed text-[11px]">
                 Instead of spending cash with external suppliers, the system finds sibling warehouses with surplus stock and proposes quick inter-facility transfers to save capital.
               </p>
             </div>
@@ -377,70 +377,70 @@ const IntelligenceDashboard = () => {
       {/* KPI Cards */}
       {overview && (
         <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3 sm:gap-4">
-          <div className="bg-white p-4 rounded-2xl border border-red-100 shadow-sm hover:shadow-md transition-shadow">
+          <div className="bg-[#FFFDF9] p-4 rounded-2xl border border-red-200/80 shadow-editorial hover:shadow-editorial-lg transition-shadow">
             <div className="flex items-center justify-between text-red-600 mb-1">
-              <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500">Critical Risks</span>
+              <span className="text-[11px] font-extrabold uppercase tracking-wider text-espresso-500">Critical Risks</span>
               <ShieldAlert size={18} />
             </div>
-            <p className="text-2xl font-black text-red-600">{overview.kpis.criticalCount}</p>
-            <p className="text-[11px] text-slate-400 mt-1">Stockout before vendor PO</p>
+            <p className="text-2xl font-black text-red-600 tabular-nums">{overview.kpis.criticalCount}</p>
+            <p className="text-[11px] text-espresso-400 mt-1">Stockout before vendor PO</p>
           </div>
 
-          <div className="bg-white p-4 rounded-2xl border border-amber-100 shadow-sm hover:shadow-md transition-shadow">
+          <div className="bg-[#FFFDF9] p-4 rounded-2xl border border-amber-200/80 shadow-editorial hover:shadow-editorial-lg transition-shadow">
             <div className="flex items-center justify-between text-amber-600 mb-1">
-              <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500">High Risk SKUs</span>
+              <span className="text-[11px] font-extrabold uppercase tracking-wider text-espresso-500">High Risk SKUs</span>
               <AlertTriangle size={18} />
             </div>
-            <p className="text-2xl font-black text-amber-600">{overview.kpis.highRiskCount}</p>
-            <p className="text-[11px] text-slate-400 mt-1">At or near reorder point</p>
+            <p className="text-2xl font-black text-amber-700 tabular-nums">{overview.kpis.highRiskCount}</p>
+            <p className="text-[11px] text-espresso-400 mt-1">At or near reorder point</p>
           </div>
 
-          <div className="bg-white p-4 rounded-2xl border border-slate-100 shadow-sm hover:shadow-md transition-shadow">
-            <div className="flex items-center justify-between text-indigo-600 mb-1">
-              <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500">Value At Risk</span>
+          <div className="bg-[#FFFDF9] p-4 rounded-2xl border border-espresso-200 shadow-editorial hover:shadow-editorial-lg transition-shadow">
+            <div className="flex items-center justify-between text-brand-600 mb-1">
+              <span className="text-[11px] font-extrabold uppercase tracking-wider text-espresso-500">Value At Risk</span>
               <DollarSign size={18} />
             </div>
-            <p className="text-2xl font-black text-slate-900">₹{overview.kpis.totalValueAtRisk.toLocaleString('en-IN')}</p>
-            <p className="text-[11px] text-slate-400 mt-1">Estimated shortage loss</p>
+            <p className="text-2xl font-black text-espresso-900 tabular-nums">₹{overview.kpis.totalValueAtRisk.toLocaleString('en-IN')}</p>
+            <p className="text-[11px] text-espresso-400 mt-1">Estimated shortage loss</p>
           </div>
 
-          <div className="bg-white p-4 rounded-2xl border border-emerald-100 shadow-sm hover:shadow-md transition-shadow">
+          <div className="bg-[#FFFDF9] p-4 rounded-2xl border border-emerald-200/80 shadow-editorial hover:shadow-editorial-lg transition-shadow">
             <div className="flex items-center justify-between text-emerald-600 mb-1">
-              <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500">Transfer Options</span>
+              <span className="text-[11px] font-extrabold uppercase tracking-wider text-espresso-500">Transfer Options</span>
               <ArrowRightLeft size={18} />
             </div>
-            <p className="text-2xl font-black text-emerald-600">{overview.kpis.transferOpportunitiesCount}</p>
-            <p className="text-[11px] text-slate-400 mt-1">Inter-warehouse solutions</p>
+            <p className="text-2xl font-black text-emerald-700 tabular-nums">{overview.kpis.transferOpportunitiesCount}</p>
+            <p className="text-[11px] text-espresso-400 mt-1">Inter-warehouse solutions</p>
           </div>
 
-          <div className="bg-white p-4 rounded-2xl border border-green-100 shadow-sm hover:shadow-md transition-shadow">
-            <div className="flex items-center justify-between text-green-600 mb-1">
-              <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500">Capital Saved</span>
+          <div className="bg-[#FFFDF9] p-4 rounded-2xl border border-emerald-200/80 shadow-editorial hover:shadow-editorial-lg transition-shadow">
+            <div className="flex items-center justify-between text-emerald-600 mb-1">
+              <span className="text-[11px] font-extrabold uppercase tracking-wider text-espresso-500">Capital Saved</span>
               <TrendingUp size={18} />
             </div>
-            <p className="text-2xl font-black text-green-600">₹{overview.kpis.avoidablePurchasesValue.toLocaleString('en-IN')}</p>
-            <p className="text-[11px] text-slate-400 mt-1">Avoidable supplier POs</p>
+            <p className="text-2xl font-black text-emerald-700 tabular-nums">₹{overview.kpis.avoidablePurchasesValue.toLocaleString('en-IN')}</p>
+            <p className="text-[11px] text-espresso-400 mt-1">Avoidable supplier POs</p>
           </div>
 
-          <div className="bg-white p-4 rounded-2xl border border-purple-100 shadow-sm hover:shadow-md transition-shadow">
-            <div className="flex items-center justify-between text-purple-600 mb-1">
-              <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500">Excess Stock</span>
+          <div className="bg-[#FFFDF9] p-4 rounded-2xl border border-brand-200/80 shadow-editorial hover:shadow-editorial-lg transition-shadow">
+            <div className="flex items-center justify-between text-brand-600 mb-1">
+              <span className="text-[11px] font-extrabold uppercase tracking-wider text-espresso-500">Excess Stock</span>
               <Layers size={18} />
             </div>
-            <p className="text-2xl font-black text-purple-600">₹{overview.kpis.excessValue.toLocaleString('en-IN')}</p>
-            <p className="text-[11px] text-slate-400 mt-1">Tied up working capital</p>
+            <p className="text-2xl font-black text-brand-700 tabular-nums">₹{overview.kpis.excessValue.toLocaleString('en-IN')}</p>
+            <p className="text-[11px] text-espresso-400 mt-1">Tied up working capital</p>
           </div>
         </div>
       )}
 
       {/* Tabs Navigation */}
-      <div className="flex border-b border-slate-200 overflow-x-auto gap-2">
+      <div className="flex border-b border-espresso-200 overflow-x-auto gap-2">
         <button
           onClick={() => setActiveTab('replenishment')}
           className={`px-4 py-3 text-xs sm:text-sm font-extrabold border-b-2 flex items-center gap-2 whitespace-nowrap transition-colors ${
             activeTab === 'replenishment'
-              ? 'border-indigo-600 text-indigo-600'
-              : 'border-transparent text-slate-500 hover:text-slate-800'
+              ? 'border-brand-600 text-brand-600'
+              : 'border-transparent text-espresso-500 hover:text-espresso-900'
           }`}
         >
           <Sparkles size={16} /> Explainable Replenishment ({recommendations.length})
@@ -450,8 +450,8 @@ const IntelligenceDashboard = () => {
           onClick={() => setActiveTab('transfers')}
           className={`px-4 py-3 text-xs sm:text-sm font-extrabold border-b-2 flex items-center gap-2 whitespace-nowrap transition-colors ${
             activeTab === 'transfers'
-              ? 'border-indigo-600 text-indigo-600'
-              : 'border-transparent text-slate-500 hover:text-slate-800'
+              ? 'border-brand-600 text-brand-600'
+              : 'border-transparent text-espresso-500 hover:text-espresso-900'
           }`}
         >
           <ArrowRightLeft size={16} /> Multi-Warehouse Transfer Optimizer ({transfers.length})
@@ -461,8 +461,8 @@ const IntelligenceDashboard = () => {
           onClick={() => setActiveTab('simulation')}
           className={`px-4 py-3 text-xs sm:text-sm font-extrabold border-b-2 flex items-center gap-2 whitespace-nowrap transition-colors ${
             activeTab === 'simulation'
-              ? 'border-indigo-600 text-indigo-600'
-              : 'border-transparent text-slate-500 hover:text-slate-800'
+              ? 'border-brand-600 text-brand-600'
+              : 'border-transparent text-espresso-500 hover:text-espresso-900'
           }`}
         >
           <Play size={16} /> What-If Scenario Simulator
@@ -472,8 +472,8 @@ const IntelligenceDashboard = () => {
           onClick={() => setActiveTab('forecast')}
           className={`px-4 py-3 text-xs sm:text-sm font-extrabold border-b-2 flex items-center gap-2 whitespace-nowrap transition-colors ${
             activeTab === 'forecast'
-              ? 'border-indigo-600 text-indigo-600'
-              : 'border-transparent text-slate-500 hover:text-slate-800'
+              ? 'border-brand-600 text-brand-600'
+              : 'border-transparent text-espresso-500 hover:text-espresso-900'
           }`}
         >
           <TrendingUp size={16} /> Forecast Validation & Backtesting
@@ -483,8 +483,8 @@ const IntelligenceDashboard = () => {
           onClick={() => setActiveTab('copilot')}
           className={`px-4 py-3 text-xs sm:text-sm font-extrabold border-b-2 flex items-center gap-2 whitespace-nowrap transition-colors ${
             activeTab === 'copilot'
-              ? 'border-indigo-600 text-indigo-600'
-              : 'border-transparent text-slate-500 hover:text-slate-800'
+              ? 'border-brand-600 text-brand-600'
+              : 'border-transparent text-espresso-500 hover:text-espresso-900'
           }`}
         >
           <Brain size={16} /> AI Copilot Assistant
@@ -564,13 +564,13 @@ const IntelligenceDashboard = () => {
                   onClick={() => setSelectedCategory(chip.id)}
                   className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap flex items-center gap-1.5 ${
                     selectedCategory === chip.id
-                      ? 'bg-indigo-600 text-white shadow-xs'
-                      : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
+                      ? 'bg-brand-600 text-cream shadow-xs'
+                      : 'bg-espresso-100 hover:bg-espresso-200 text-espresso-700'
                   }`}
                 >
                   <span>{chip.label}</span>
                   <span className={`px-1.5 py-0.2 rounded-full text-[10px] ${
-                    selectedCategory === chip.id ? 'bg-white/20 text-white' : 'bg-slate-200 text-slate-700 font-mono'
+                    selectedCategory === chip.id ? 'bg-white/20 text-cream' : 'bg-espresso-200 text-espresso-800 font-mono'
                   }`}>
                     {chip.count}
                   </span>
@@ -581,7 +581,7 @@ const IntelligenceDashboard = () => {
 
           {/* List of Recommendations */}
           {filteredRecs.length === 0 ? (
-            <div className="bg-white rounded-3xl border border-slate-200 p-12 text-center text-slate-500 space-y-2">
+            <div className="bg-[#FFFDF9] rounded-3xl border border-espresso-200 p-12 text-center text-espresso-500 space-y-2 shadow-editorial">
               <PackageCheck size={36} className="mx-auto text-slate-300" />
               <p className="font-bold text-slate-700">No inventory recommendations match your current search / filters.</p>
               <p className="text-xs text-slate-400">Try clearing the search query or selecting "All Items".</p>
@@ -601,11 +601,11 @@ const IntelligenceDashboard = () => {
                     className={`bg-white rounded-2xl border transition-all shadow-xs hover:shadow-md ${
                       rec.riskCategory === 'CRITICAL' ? 'border-red-200 hover:border-red-300' :
                       rec.riskCategory === 'HIGH_RISK' ? 'border-amber-200 hover:border-amber-300' :
-                      rec.riskCategory === 'EXCESS' ? 'border-purple-200 hover:border-purple-300' :
-                      'border-slate-200 hover:border-slate-300'
+                      rec.riskCategory === 'EXCESS' ? 'border-brand-200 hover:border-brand-300' :
+                      'border-espresso-200 hover:border-espresso-300'
                     }`}
                   >
-                    <div 
+                    <div
                       onClick={() => setExpandedRecId(isExpanded ? null : recId)}
                       className="p-4 sm:p-5 cursor-pointer flex flex-col md:flex-row md:items-center justify-between gap-4"
                     >
@@ -613,8 +613,8 @@ const IntelligenceDashboard = () => {
                         <div className={`p-3 rounded-2xl mt-1 shrink-0 ${
                           rec.riskCategory === 'CRITICAL' ? 'bg-red-50 text-red-600' :
                           rec.riskCategory === 'HIGH_RISK' ? 'bg-amber-50 text-amber-600' :
-                          rec.riskCategory === 'EXCESS' ? 'bg-purple-50 text-purple-600' :
-                          'bg-indigo-50 text-indigo-600'
+                          rec.riskCategory === 'EXCESS' ? 'bg-brand-50 text-brand-700' :
+                          'bg-brand-50 text-brand-600'
                         }`}>
                           <PackageCheck size={22} />
                         </div>
@@ -800,9 +800,9 @@ const IntelligenceDashboard = () => {
       {/* TAB 2: MULTI-WAREHOUSE TRANSFER OPTIMIZER */}
       {activeTab === 'transfers' && (
         <div className="space-y-6">
-          <div className="bg-gradient-to-r from-indigo-50 to-emerald-50 border border-indigo-200 p-4 rounded-2xl flex items-start gap-3">
-            <Sparkles className="text-indigo-600 shrink-0 mt-0.5" size={20} />
-            <div className="text-xs sm:text-sm text-indigo-950">
+          <div className="bg-gradient-to-r from-brand-50 via-[#FFF9F4] to-emerald-50 border border-brand-200 p-4 rounded-2xl flex items-start gap-3">
+            <Sparkles className="text-brand-600 shrink-0 mt-0.5" size={20} />
+            <div className="text-xs sm:text-sm text-espresso-900">
               <strong className="font-black">Multi-Warehouse Transfer Optimization:</strong> Instead of spending money on external suppliers, our AI identifies sibling regional warehouses with usable surplus. Transfers automatically protect the source warehouse's own safety buffer and require Company Admin or Manager approval before any stock moves.
             </div>
           </div>
@@ -816,7 +816,7 @@ const IntelligenceDashboard = () => {
           ) : (
             <div className="grid grid-cols-1 gap-6">
               {transfers.map((opp, idx) => (
-                <div key={idx} className="bg-white rounded-3xl border border-slate-200 shadow-xs overflow-hidden">
+                <div key={idx} className="bg-[#FFFDF9] rounded-3xl border border-espresso-200 shadow-editorial overflow-hidden">
                   <div className="bg-slate-50/80 px-5 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
                     <div>
                       <span className="text-[11px] uppercase font-black text-slate-400 tracking-wider">Destination Shortage Location</span>
@@ -987,14 +987,14 @@ const IntelligenceDashboard = () => {
                 <div className="h-72 w-full">
                   <ResponsiveContainer width="100%" height="100%">
                     <LineChart data={simData.dailyTimeline}>
-                      <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f0f0f0" />
-                      <XAxis dataKey="day" label={{ value: 'Days from Today', position: 'insideBottom', offset: -5, fontSize: 11 }} />
-                      <YAxis label={{ value: 'Available Stock', angle: -90, position: 'insideLeft', fontSize: 11 }} />
-                      <Tooltip />
+                      <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#EFE8DF" />
+                      <XAxis dataKey="day" stroke="#7E6F63" label={{ value: 'Days from Today', position: 'insideBottom', offset: -5, fontSize: 11 }} />
+                      <YAxis stroke="#7E6F63" label={{ value: 'Available Stock', angle: -90, position: 'insideLeft', fontSize: 11 }} />
+                      <Tooltip contentStyle={{ backgroundColor: '#282320', borderColor: '#453B35', borderRadius: '12px', color: '#FFF2E6', fontSize: '12px' }} />
                       <Legend />
-                      <Line type="monotone" dataKey="doNothing" name="Do Nothing" stroke="#ef4444" strokeWidth={2.5} dot={{ r: 3 }} />
-                      <Line type="monotone" dataKey="purchase" name="Supplier Purchase" stroke="#3b82f6" strokeWidth={2.5} dot={{ r: 3 }} />
-                      <Line type="monotone" dataKey="transfer" name="Warehouse Transfer" stroke="#10b981" strokeWidth={2.5} dot={{ r: 3 }} />
+                      <Line type="monotone" dataKey="doNothing" name="Do Nothing" stroke="#DC2626" strokeWidth={2.5} dot={{ r: 3 }} />
+                      <Line type="monotone" dataKey="purchase" name="Supplier Purchase" stroke="#DE4C27" strokeWidth={2.5} dot={{ r: 3 }} />
+                      <Line type="monotone" dataKey="transfer" name="Warehouse Transfer" stroke="#059669" strokeWidth={2.5} dot={{ r: 3 }} />
                     </LineChart>
                   </ResponsiveContainer>
                 </div>
@@ -1124,18 +1124,18 @@ const IntelligenceDashboard = () => {
               </div>
 
               {/* Chart */}
-              <div className="bg-white p-5 rounded-3xl border border-slate-200 shadow-xs">
-                <h3 className="font-black text-slate-900 text-base mb-1">Historical Daily Demand (Last 30 Days)</h3>
-                <p className="text-xs text-slate-500 mb-4">Chronological delivery records extracted from immutable stock ledger</p>
+              <div className="bg-[#FFFDF9] p-5 sm:p-6 rounded-3xl border border-espresso-200 shadow-editorial">
+                <h3 className="font-black text-espresso-900 text-base mb-1">Historical Daily Demand (Last 30 Days)</h3>
+                <p className="text-xs text-espresso-500 mb-4">Chronological delivery records extracted from immutable stock ledger</p>
 
                 <div className="h-64 w-full">
                   <ResponsiveContainer width="100%" height="100%">
                     <BarChart data={forecastData.historicalSeries}>
-                      <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f0f0f0" />
-                      <XAxis dataKey="date" tick={{ fontSize: 10 }} />
-                      <YAxis tick={{ fontSize: 11 }} />
-                      <Tooltip />
-                      <Bar dataKey="demand" name="Daily Demand (Units)" fill="#6366f1" radius={[4, 4, 0, 0]} />
+                      <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#EFE8DF" />
+                      <XAxis dataKey="date" stroke="#7E6F63" tick={{ fontSize: 10 }} />
+                      <YAxis stroke="#7E6F63" tick={{ fontSize: 11 }} />
+                      <Tooltip contentStyle={{ backgroundColor: '#282320', borderColor: '#453B35', borderRadius: '12px', color: '#FFF2E6', fontSize: '12px' }} />
+                      <Bar dataKey="demand" name="Daily Demand (Units)" fill="#DE4C27" radius={[6, 6, 0, 0]} />
                     </BarChart>
                   </ResponsiveContainer>
                 </div>
@@ -1147,21 +1147,21 @@ const IntelligenceDashboard = () => {
 
       {/* TAB 5: AI COPILOT ASSISTANT */}
       {activeTab === 'copilot' && (
-        <div className="bg-white rounded-3xl border border-slate-200 shadow-xs overflow-hidden flex flex-col h-[600px]">
+        <div className="bg-[#FFFDF9] rounded-3xl border border-espresso-200 shadow-editorial overflow-hidden flex flex-col h-[600px]">
           {/* Header */}
-          <div className="bg-gradient-to-r from-indigo-900 via-indigo-800 to-slate-900 text-white px-6 py-4 flex items-center justify-between">
+          <div className="bg-gradient-to-r from-espresso-950 via-espresso-900 to-[#3D1D14] text-cream px-6 py-4 flex items-center justify-between">
             <div className="flex items-center gap-3">
-              <div className="p-2 bg-white/10 backdrop-blur-md rounded-xl">
-                <Brain size={24} className="text-indigo-300" />
+              <div className="p-2 bg-white/10 backdrop-blur-md rounded-xl border border-white/10">
+                <Brain size={24} className="text-brand-300" />
               </div>
               <div>
                 <h3 className="font-black text-base flex items-center gap-2">
                   KarkhanaFlow Inventory AI Copilot
-                  <span className="bg-indigo-500/30 text-indigo-200 text-[10px] px-2.5 py-0.5 rounded-full uppercase tracking-wider font-extrabold">
+                  <span className="bg-brand-500/30 border border-brand-400/30 text-brand-200 text-[10px] px-2.5 py-0.5 rounded-full uppercase tracking-wider font-extrabold">
                     Tool Grounded
                   </span>
                 </h3>
-                <p className="text-xs text-indigo-200">
+                <p className="text-xs text-cream/75">
                   Query stockouts, transfer options, aging batches, and causal recommendations in natural language.
                 </p>
               </div>
@@ -1169,8 +1169,8 @@ const IntelligenceDashboard = () => {
           </div>
 
           {/* Quick Preset Prompts */}
-          <div className="px-6 py-3 bg-slate-50 border-b border-slate-100 flex flex-wrap gap-2 text-xs">
-            <span className="text-slate-400 font-bold self-center text-[11px]">Try asking:</span>
+          <div className="px-6 py-3 bg-espresso-50 border-b border-espresso-200 flex flex-wrap gap-2 text-xs">
+            <span className="text-espresso-500 font-bold self-center text-[11px]">Try asking:</span>
             {[
               "Which products could run out within the next seven days?",
               "Why is Sensor Module X-100 marked as critical?",
@@ -1182,7 +1182,7 @@ const IntelligenceDashboard = () => {
               <button
                 key={idx}
                 onClick={() => handleSendCopilot(q)}
-                className="bg-white hover:bg-indigo-50 hover:text-indigo-700 border border-slate-200 text-slate-700 px-3 py-1 rounded-full transition-colors text-[11px] font-medium"
+                className="bg-white hover:bg-brand-50 hover:text-brand-700 hover:border-brand-200 border border-espresso-200 text-espresso-700 px-3 py-1 rounded-full transition-colors text-[11px] font-medium"
               >
                 {q}
               </button>
@@ -1190,14 +1190,14 @@ const IntelligenceDashboard = () => {
           </div>
 
           {/* Messages Container */}
-          <div className="flex-1 p-6 overflow-y-auto space-y-4">
+          <div className="flex-1 p-6 overflow-y-auto space-y-4 bg-espresso-50/40">
             {copilotMessages.map((msg, i) => (
               <div
                 key={i}
                 className={`flex gap-3 ${msg.sender === 'user' ? 'justify-end' : 'justify-start'}`}
               >
                 {msg.sender === 'ai' && (
-                  <div className="h-8 w-8 rounded-full bg-indigo-100 border border-indigo-200 flex items-center justify-center shrink-0 text-indigo-700">
+                  <div className="h-8 w-8 rounded-full bg-brand-100 border border-brand-200 flex items-center justify-center shrink-0 text-brand-700">
                     <Sparkles size={16} />
                   </div>
                 )}
@@ -1205,14 +1205,14 @@ const IntelligenceDashboard = () => {
                 <div
                   className={`max-w-[80%] rounded-2xl px-4 py-3 text-xs sm:text-sm leading-relaxed ${
                     msg.sender === 'user'
-                      ? 'bg-indigo-600 text-white rounded-br-none shadow-sm'
-                      : 'bg-slate-50 border border-slate-100 text-slate-800 rounded-bl-none shadow-xs'
+                      ? 'bg-brand-600 text-cream rounded-br-none shadow-sm'
+                      : 'bg-white border border-espresso-200 text-espresso-900 rounded-bl-none shadow-xs'
                   }`}
                 >
                   <div className="whitespace-pre-wrap">{msg.text}</div>
 
                   {msg.provider && (
-                    <div className="mt-2 pt-2 border-t border-slate-200/60 text-[10px] text-slate-400 flex items-center justify-between">
+                    <div className="mt-2 pt-2 border-t border-espresso-100 text-[10px] text-espresso-400 flex items-center justify-between font-mono">
                       <span>Engine: {msg.provider}</span>
                       {msg.tools && <span>Tools: {msg.tools.join(', ')}</span>}
                     </div>
@@ -1222,9 +1222,9 @@ const IntelligenceDashboard = () => {
             ))}
 
             {copilotLoading && (
-              <div className="flex gap-3 justify-start items-center text-xs text-slate-400">
-                <div className="h-8 w-8 rounded-full bg-indigo-50 flex items-center justify-center">
-                  <RefreshCw size={14} className="animate-spin text-indigo-600" />
+              <div className="flex gap-3 justify-start items-center text-xs text-espresso-500">
+                <div className="h-8 w-8 rounded-full bg-brand-50 flex items-center justify-center">
+                  <RefreshCw size={14} className="animate-spin text-brand-600" />
                 </div>
                 <span>Analyzing inventory positions and calling backend tools...</span>
               </div>
@@ -1232,7 +1232,7 @@ const IntelligenceDashboard = () => {
           </div>
 
           {/* Input Bar */}
-          <div className="p-4 bg-white border-t border-slate-200 flex gap-2">
+          <div className="p-4 bg-white border-t border-espresso-200 flex gap-2">
             <input
               type="text"
               placeholder="Ask anything about inventory, shortages, transfers, or aging..."
@@ -1241,12 +1241,12 @@ const IntelligenceDashboard = () => {
               onKeyDown={(e) => {
                 if (e.key === 'Enter') handleSendCopilot();
               }}
-              className="flex-1 bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5 text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 font-medium"
+              className="flex-1 bg-espresso-50 border border-espresso-200 rounded-xl px-4 py-2.5 text-xs sm:text-sm text-espresso-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-100 focus:border-brand-600 font-medium"
             />
             <button
               onClick={() => handleSendCopilot()}
               disabled={copilotLoading || !copilotInput.trim()}
-              className="bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white px-5 py-2.5 rounded-xl font-bold flex items-center gap-1.5 transition-colors shadow-sm"
+              className="bg-brand-600 hover:bg-brand-700 disabled:opacity-50 text-cream px-5 py-2.5 rounded-xl font-bold flex items-center gap-1.5 transition-colors shadow-sm"
             >
               <Send size={16} />
             </button>

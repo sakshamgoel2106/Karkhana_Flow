@@ -384,9 +384,9 @@ const OperationList = ({ title, type, newLink }) => {
         <div>
           <div className="flex items-center gap-2.5">
             {guide.icon}
-            <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">{title}</h1>
+            <h1 className="text-2xl sm:text-3xl font-extrabold text-espresso-900 tracking-tight">{title}</h1>
           </div>
-          <p className="text-xs sm:text-sm text-slate-500 mt-0.5">{guide.subtitle}</p>
+          <p className="text-xs sm:text-sm text-espresso-500 mt-0.5">{guide.subtitle}</p>
         </div>
         <div className="flex items-center gap-2.5">
           <FeatureGuide
@@ -398,9 +398,9 @@ const OperationList = ({ title, type, newLink }) => {
             howToUse={guide.howToUse}
             proTip={guide.proTip}
           />
-          <Link 
-            to={newLink} 
-            className="bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 rounded-xl text-xs sm:text-sm font-bold shadow-md shadow-indigo-600/20 flex items-center gap-1.5 transition-all hover:scale-102 active:scale-98"
+          <Link
+            to={newLink}
+            className="bg-brand-600 hover:bg-brand-700 text-cream px-4 py-2 rounded-xl text-xs sm:text-sm font-bold shadow-terracotta flex items-center gap-1.5 transition-all"
           >
             <Plus size={16} /> New {title.slice(0, -1)}
           </Link>
@@ -438,42 +438,42 @@ const OperationList = ({ title, type, newLink }) => {
 
       {/* Stats Counter Bar */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-        <div className="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-2xs flex items-center justify-between">
+        <div className="bg-[#FFFDF9] p-4 rounded-2xl border border-espresso-200 shadow-editorial flex items-center justify-between">
           <div>
-            <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Total Recorded</p>
-            <p className="text-xl font-extrabold text-slate-900 mt-0.5">{totalCount}</p>
+            <p className="text-[11px] font-bold uppercase tracking-wider text-espresso-500">Total Recorded</p>
+            <p className="text-xl font-extrabold text-espresso-900 mt-0.5 tabular-nums">{totalCount}</p>
           </div>
-          <div className="h-9 w-9 rounded-xl bg-slate-100 flex items-center justify-center text-slate-500 font-bold text-xs">
+          <div className="h-9 w-9 rounded-xl bg-espresso-100 flex items-center justify-center text-espresso-700 font-bold text-xs tabular-nums">
             {totalCount}
           </div>
         </div>
 
-        <div className="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-2xs flex items-center justify-between">
+        <div className="bg-[#FFFDF9] p-4 rounded-2xl border border-espresso-200 shadow-editorial flex items-center justify-between">
           <div>
-            <p className="text-[11px] font-bold uppercase tracking-wider text-emerald-600">Validated & Posted</p>
-            <p className="text-xl font-extrabold text-emerald-700 mt-0.5">{validatedCount}</p>
+            <p className="text-[11px] font-bold uppercase tracking-wider text-emerald-700">Validated & Posted</p>
+            <p className="text-xl font-extrabold text-emerald-700 mt-0.5 tabular-nums">{validatedCount}</p>
           </div>
-          <div className="h-9 w-9 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
+          <div className="h-9 w-9 rounded-xl bg-emerald-50 text-emerald-600 border border-emerald-200 flex items-center justify-center">
             <CheckCircle2 size={18} />
           </div>
         </div>
 
-        <div className="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-2xs flex items-center justify-between">
+        <div className="bg-[#FFFDF9] p-4 rounded-2xl border border-espresso-200 shadow-editorial flex items-center justify-between">
           <div>
-            <p className="text-[11px] font-bold uppercase tracking-wider text-amber-600">Pending Authorization</p>
-            <p className="text-xl font-extrabold text-amber-700 mt-0.5">{pendingCount}</p>
+            <p className="text-[11px] font-bold uppercase tracking-wider text-amber-700">Pending Authorization</p>
+            <p className="text-xl font-extrabold text-amber-700 mt-0.5 tabular-nums">{pendingCount}</p>
           </div>
-          <div className="h-9 w-9 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center">
+          <div className="h-9 w-9 rounded-xl bg-amber-50 text-amber-600 border border-amber-200 flex items-center justify-center">
             <Clock size={18} />
           </div>
         </div>
       </div>
 
       {/* Filter and Search Controls */}
-      <div className="bg-white p-3.5 rounded-2xl shadow-sm border border-slate-200/80 flex flex-col md:flex-row items-center justify-between gap-3">
+      <div className="bg-[#FFFDF9] p-3.5 rounded-3xl shadow-editorial border border-espresso-200 flex flex-col md:flex-row items-center justify-between gap-3">
         {/* Search */}
         <div className="relative w-full md:w-80">
-          <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
+          <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-espresso-400">
             <Search size={15} />
           </div>
           <input
@@ -481,7 +481,7 @@ const OperationList = ({ title, type, newLink }) => {
             placeholder="Search reference, hub, or product..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className="w-full pl-9 pr-3 py-1.5 text-xs bg-slate-50 border border-slate-200/80 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-100 focus:border-indigo-500 transition-all font-medium"
+            className="w-full pl-9 pr-3 py-2 text-xs bg-espresso-50/70 border border-espresso-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-100 focus:border-brand-600 transition-all font-medium text-espresso-900"
           />
         </div>
 
@@ -493,8 +493,8 @@ const OperationList = ({ title, type, newLink }) => {
                 onClick={() => setStatusFilter('ALL')}
                 className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap ${
                   statusFilter === 'ALL'
-                    ? 'bg-indigo-600 text-white shadow-2xs'
-                    : 'bg-slate-100 hover:bg-slate-200/70 text-slate-600'
+                    ? 'bg-brand-600 text-cream shadow-2xs'
+                    : 'bg-espresso-100 hover:bg-espresso-200 text-espresso-700'
                 }`}
               >
                 All Transfers ({totalCount})
@@ -506,7 +506,7 @@ const OperationList = ({ title, type, newLink }) => {
                     ? 'bg-amber-600 text-white shadow-2xs'
                     : pendingApprovalCount > 0
                     ? 'bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200'
-                    : 'bg-slate-100 hover:bg-slate-200/70 text-slate-600'
+                    : 'bg-espresso-100 hover:bg-espresso-200 text-espresso-700'
                 }`}
               >
                 <Clock size={13} />
@@ -516,8 +516,8 @@ const OperationList = ({ title, type, newLink }) => {
                 onClick={() => setStatusFilter('VALIDATED')}
                 className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap ${
                   statusFilter === 'VALIDATED'
-                    ? 'bg-indigo-600 text-white shadow-2xs'
-                    : 'bg-slate-100 hover:bg-slate-200/70 text-slate-600'
+                    ? 'bg-brand-600 text-cream shadow-2xs'
+                    : 'bg-espresso-100 hover:bg-espresso-200 text-espresso-700'
                 }`}
               >
                 Validated ({validatedCount})
@@ -526,8 +526,8 @@ const OperationList = ({ title, type, newLink }) => {
                 onClick={() => setStatusFilter('DRAFT')}
                 className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap ${
                   statusFilter === 'DRAFT'
-                    ? 'bg-indigo-600 text-white shadow-2xs'
-                    : 'bg-slate-100 hover:bg-slate-200/70 text-slate-600'
+                    ? 'bg-brand-600 text-cream shadow-2xs'
+                    : 'bg-espresso-100 hover:bg-espresso-200 text-espresso-700'
                 }`}
               >
                 Drafts ({operations.filter(o => o.status === 'DRAFT' && o.approvalStatus !== 'PENDING').length})
@@ -540,8 +540,8 @@ const OperationList = ({ title, type, newLink }) => {
                 onClick={() => setStatusFilter(tab)}
                 className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap ${
                   statusFilter === tab
-                    ? 'bg-indigo-600 text-white shadow-2xs'
-                    : 'bg-slate-100 hover:bg-slate-200/70 text-slate-600'
+                    ? 'bg-brand-600 text-cream shadow-2xs'
+                    : 'bg-espresso-100 hover:bg-espresso-200 text-espresso-700'
                 }`}
               >
                 {tab === 'ALL' ? 'All Operations' : tab === 'VALIDATED' ? 'Validated' : tab === 'RETURNS' ? `Customer Returns (${returnOperations.length})` : 'Draft / Pending'}
@@ -552,44 +552,44 @@ const OperationList = ({ title, type, newLink }) => {
       </div>
 
       {error && (
-        <div className="bg-rose-50 text-rose-700 p-4 rounded-2xl border border-rose-200 text-xs font-bold">
+        <div className="bg-red-50 text-red-700 p-4 rounded-2xl border border-red-200 text-xs font-bold">
           {error}
         </div>
       )}
 
       {/* Operations Table */}
       {loading ? (
-        <div className="bg-white rounded-3xl p-12 text-center text-slate-400 border border-slate-200/80 animate-pulse text-xs">
+        <div className="bg-[#FFFDF9] rounded-3xl p-12 text-center text-espresso-400 border border-espresso-200 animate-pulse text-xs">
           Loading {title.toLowerCase()} telemetry...
         </div>
       ) : statusFilter === 'RETURNS' && type === 'DELIVERY' ? (
-        <div className="bg-white rounded-3xl shadow-sm border border-slate-200/80 overflow-hidden">
-          <div className="px-5 py-3.5 border-b border-slate-100 bg-slate-50/75 text-xs font-bold text-slate-600">
+        <div className="bg-[#FFFDF9] rounded-3xl shadow-editorial border border-espresso-200 overflow-hidden">
+          <div className="px-5 py-3.5 border-b border-espresso-100 bg-espresso-50/80 text-xs font-bold text-espresso-600">
             Customer Returns Linked to Deliveries ({returnOperations.length})
           </div>
           {returnOperations.length === 0 ? (
-            <div className="p-10 text-center text-xs text-slate-400">
+            <div className="p-10 text-center text-xs text-espresso-400">
               No customer returns recorded yet. Click "Record Return" on any validated delivery to process a return.
             </div>
           ) : (
-            <div className="divide-y divide-slate-100">
+            <div className="divide-y divide-espresso-100">
               {returnOperations.map((ret) => (
                 <div key={ret._id} className="p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
                   <div>
-                    <div className="font-mono font-extrabold text-slate-900">
+                    <div className="font-mono font-extrabold text-espresso-900">
                       Return #{ret._id.slice(-6).toUpperCase()}
                       {ret.originalOperation && (
-                        <span className="ml-2 text-indigo-600 font-semibold">
+                        <span className="ml-2 text-brand-600 font-semibold">
                           (from Delivery #{String(ret.originalOperation._id || ret.originalOperation).slice(-6).toUpperCase()})
                         </span>
                       )}
                     </div>
-                    <div className="text-[11px] text-slate-500 mt-0.5">
+                    <div className="text-[11px] text-espresso-500 mt-0.5">
                       Received at: <b>{ret.destinationWarehouse?.name || '-'}</b> • {new Date(ret.createdAt).toLocaleString()}
                     </div>
                     <div className="mt-1.5 flex flex-wrap gap-1.5">
                       {(ret.items || []).map((it, idx) => (
-                        <span key={idx} className="bg-slate-100 px-2 py-0.5 rounded font-semibold text-slate-800">
+                        <span key={idx} className="bg-espresso-100 px-2 py-0.5 rounded font-semibold text-espresso-800">
                           {it.product?.name || 'Item'} × {it.quantity}
                           {it.serialNumbers?.length > 0 ? ` [${it.serialNumbers.join(', ')}]` : ''}
                           {it.lotAllocations?.length > 0 ? ` [${it.lotAllocations.map((l) => `${l.lotNumber}:${l.quantity}`).join(', ')}]` : ''}
@@ -610,21 +610,21 @@ const OperationList = ({ title, type, newLink }) => {
           )}
         </div>
       ) : filteredOps.length === 0 ? (
-        <div className="bg-white rounded-3xl border border-slate-200/80 p-12 text-center flex flex-col items-center justify-center">
-          <div className="h-12 w-12 rounded-2xl bg-slate-100 flex items-center justify-center text-slate-400 mb-3">
+        <div className="bg-[#FFFDF9] rounded-3xl border border-espresso-200 shadow-editorial p-12 text-center flex flex-col items-center justify-center">
+          <div className="h-12 w-12 rounded-2xl bg-espresso-100 flex items-center justify-center text-espresso-400 mb-3">
             <FileText size={24} />
           </div>
-          <p className="text-sm font-bold text-slate-800">No {title.toLowerCase()} found</p>
-          <p className="text-xs text-slate-400 mt-1 max-w-sm">
+          <p className="text-sm font-bold text-espresso-900">No {title.toLowerCase()} found</p>
+          <p className="text-xs text-espresso-500 mt-1 max-w-sm">
             {search ? 'Try adjusting your search terms or filter criteria.' : `Click 'New ${title.slice(0, -1)}' to record your first operation.`}
           </p>
         </div>
       ) : (
-        <div className="bg-white rounded-3xl shadow-sm border border-slate-200/80 overflow-hidden">
+        <div className="bg-[#FFFDF9] rounded-3xl shadow-editorial border border-espresso-200 overflow-hidden">
           <div className="overflow-x-auto">
-            <table className="min-w-full divide-y divide-slate-100 text-xs">
-              <thead className="bg-slate-50/75">
-                <tr className="text-slate-400 uppercase tracking-wider font-extrabold text-left">
+            <table className="min-w-full divide-y divide-espresso-100 text-xs">
+              <thead className="bg-espresso-50/80">
+                <tr className="text-espresso-500 uppercase tracking-wider font-extrabold text-left">
                   <th className="px-5 py-3.5">Ref / Date</th>
                   {type !== 'RECEIPT' && type !== 'ADJUSTMENT' && <th className="px-5 py-3.5">Source Facility</th>}
                   {type === 'DELIVERY' && <th className="px-5 py-3.5">Recipient Company</th>}
@@ -634,7 +634,7 @@ const OperationList = ({ title, type, newLink }) => {
                   <th className="px-5 py-3.5 text-right">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-50">
+              <tbody className="divide-y divide-espresso-100/70">
                 {filteredOps.map((op) => (
                   <tr key={op._id} className="hover:bg-slate-50/70 transition-colors">
                     <td className="px-5 py-3.5 whitespace-nowrap">
@@ -963,23 +963,23 @@ const OperationList = ({ title, type, newLink }) => {
 
       {/* Assign Company & Generate Tax Invoice Modal */}
       {billModalOpen && billTargetOp && (
-        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl shadow-2xl border border-slate-200/80 w-full max-w-xl overflow-hidden animate-in fade-in zoom-in-95 duration-150">
-            <div className="bg-gradient-to-r from-indigo-900 via-indigo-800 to-slate-900 text-white p-5 flex items-center justify-between">
+        <div className="fixed inset-0 z-50 bg-espresso-950/70 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-[#FFFDF9] rounded-3xl shadow-editorial-lg border border-espresso-200 w-full max-w-xl overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+            <div className="bg-gradient-to-r from-espresso-950 via-espresso-900 to-[#3D1D14] text-cream p-5 flex items-center justify-between border-b border-white/10">
               <div className="flex items-center gap-2.5">
-                <div className="p-2 rounded-xl bg-white/10 backdrop-blur-md">
-                  <Building2 size={18} className="text-indigo-300" />
+                <div className="p-2 rounded-xl bg-brand-500/20 border border-brand-400/30">
+                  <Building2 size={18} className="text-brand-300" />
                 </div>
                 <div>
                   <h3 className="text-sm font-extrabold tracking-tight">Assign Company & Generate Bill</h3>
-                  <p className="text-[11px] text-indigo-200/80 font-mono">
+                  <p className="text-[11px] text-cream/70 font-mono">
                     Delivery Order #{billTargetOp._id.slice(-6).toUpperCase()}
                   </p>
                 </div>
               </div>
               <button
                 onClick={() => setBillModalOpen(false)}
-                className="p-1.5 rounded-xl hover:bg-white/10 text-indigo-200 hover:text-white transition-colors"
+                className="p-1.5 rounded-xl hover:bg-white/10 text-cream/70 hover:text-cream transition-colors"
               >
                 <X size={16} />
               </button>
@@ -1175,16 +1175,16 @@ const OperationList = ({ title, type, newLink }) => {
 
       {/* Customer Return Modal (Linked to Original Delivery) */}
       {returnModalOpen && returnTargetDelivery && (
-        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl shadow-2xl border border-slate-200/80 w-full max-w-xl overflow-hidden">
-            <div className="bg-gradient-to-r from-amber-900 via-slate-900 to-indigo-950 text-white p-5 flex items-center justify-between">
+        <div className="fixed inset-0 z-50 bg-espresso-950/70 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-[#FFFDF9] rounded-3xl shadow-editorial-lg border border-espresso-200 w-full max-w-xl overflow-hidden">
+            <div className="bg-gradient-to-r from-espresso-950 via-espresso-900 to-[#4B2014] text-cream p-5 flex items-center justify-between border-b border-white/10">
               <div className="flex items-center gap-2.5">
-                <div className="p-2 rounded-xl bg-white/10">
+                <div className="p-2 rounded-xl bg-amber-500/20 border border-amber-400/30">
                   <RotateCcw size={18} className="text-amber-300" />
                 </div>
                 <div>
                   <h3 className="text-sm font-extrabold tracking-tight">Record Customer Return</h3>
-                  <p className="text-[11px] text-slate-300 font-mono">
+                  <p className="text-[11px] text-cream/70 font-mono">
                     Linked Delivery #{returnTargetDelivery._id.slice(-6).toUpperCase()}
                   </p>
                 </div>
@@ -1192,7 +1192,7 @@ const OperationList = ({ title, type, newLink }) => {
               <button
                 type="button"
                 onClick={() => setReturnModalOpen(false)}
-                className="p-1.5 rounded-xl hover:bg-white/10 text-slate-300 hover:text-white"
+                className="p-1.5 rounded-xl hover:bg-white/10 text-cream/70 hover:text-cream"
               >
                 <X size={16} />
               </button>

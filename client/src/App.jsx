@@ -48,7 +48,33 @@ function App() {
   return (
     <ErrorBoundary>
       <AuthProvider>
-        <Toaster position="top-right" />
+        <Toaster
+          position="top-right"
+          toastOptions={{
+            duration: 3600,
+            style: {
+              background: '#282320',
+              color: '#FFF2E6',
+              border: '1px solid rgba(255, 242, 230, 0.14)',
+              borderRadius: '14px',
+              padding: '12px 16px',
+              fontSize: '13px',
+              fontWeight: 600,
+              boxShadow: '0 14px 32px -10px rgba(40, 35, 32, 0.38)',
+            },
+            success: {
+              iconTheme: { primary: '#FF784E', secondary: '#282320' },
+            },
+            error: {
+              style: {
+                background: '#FFFDF9',
+                color: '#762616',
+                border: '1px solid #FFC7AA',
+              },
+              iconTheme: { primary: '#DE4C27', secondary: '#FFF4EE' },
+            },
+          }}
+        />
         <BrowserRouter>
         <Routes>
           <Route path="/login" element={<Login />} />

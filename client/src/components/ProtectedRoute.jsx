@@ -9,10 +9,10 @@ const ProtectedRoute = () => {
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-gray-50 text-gray-500">
-        <div className="flex flex-col items-center gap-2">
-          <div className="w-8 h-8 border-4 border-indigo-600 border-t-transparent rounded-full animate-spin"></div>
-          <span className="text-sm font-medium">Loading KarkhanaFlow...</span>
+      <div className="min-h-screen flex items-center justify-center bg-espresso-50 text-espresso-600">
+        <div className="flex flex-col items-center gap-3">
+          <div className="w-9 h-9 border-4 border-brand-600 border-t-transparent rounded-full animate-spin"></div>
+          <span className="text-sm font-semibold text-espresso-700">Loading KarkhanaFlow...</span>
         </div>
       </div>
     );
@@ -20,7 +20,7 @@ const ProtectedRoute = () => {
 
   if (!user && isSessionOutage) {
     return (
-      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4">
+      <div className="min-h-screen bg-espresso-50 flex items-center justify-center p-4">
         <LoadErrorState
           title="Connection temporarily unavailable"
           message={sessionError || 'Unable to verify your session right now. Your sign-in session is preserved.'}
@@ -29,7 +29,7 @@ const ProtectedRoute = () => {
             <button
               type="button"
               onClick={logout}
-              className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold"
+              className="px-4 py-2.5 rounded-xl bg-espresso-100 hover:bg-espresso-200 text-espresso-800 text-xs font-bold"
             >
               Sign Out
             </button>
