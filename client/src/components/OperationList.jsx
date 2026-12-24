@@ -10,6 +10,7 @@ import api from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import FeatureGuide from './FeatureGuide';
 import InvoiceDetailModal from './InvoiceDetailModal';
+import LotReturnEditor from './LotReturnEditor';
 import toast from 'react-hot-toast';
 
 const OperationList = ({ title, type, newLink }) => {
@@ -58,12 +59,19 @@ const OperationList = ({ title, type, newLink }) => {
   const [searchParams] = useSearchParams();
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState(
-    searchParams.get('tab') === 'approvals' ? 'PENDING_APPROVAL' : 'ALL'
+    searchParams.get('tab') === 'approvals'
+      ? 'PENDING_APPROVAL'
+      : searchParams.get('tab') === 'returns'
+      ? 'RETURNS'
+      : 'ALL'
   );
 
   useEffect(() => {
-    if (searchParams.get('tab') === 'approvals') {
+    const tabParam = searchParams.get('tab');
+    if (tabParam === 'approvals') {
       setStatusFilter('PENDING_APPROVAL');
+    } else if (tabParam === 'returns') {
+      setStatusFilter('RETURNS');
     }
   }, [searchParams]);
 
@@ -357,8 +365,9 @@ const OperationList = ({ title, type, newLink }) => {
     const matchesStatus = 
       statusFilter === 'ALL' ? true :
       statusFilter === 'PENDING_APPROVAL' ? (op.type === 'TRANSFER' && op.approvalStatus === 'PENDING') :
+      statusFilter === 'REJECTED' ? (op.approvalStatus === 'REJECTED' || op.status === 'REJECTED') :
       statusFilter === 'PENDING' ? (op.approvalStatus === 'PENDING' || op.status === 'DRAFT') :
-      statusFilter === 'DRAFT' ? (op.status === 'DRAFT' && op.approvalStatus !== 'PENDING') :
+      statusFilter === 'DRAFT' ? (op.status === 'DRAFT' && op.approvalStatus !== 'PENDING' && op.approvalStatus !== 'REJECTED') :
       op.status === statusFilter;
 
     const searchLower = search.toLowerCase();
@@ -530,7 +539,17 @@ const OperationList = ({ title, type, newLink }) => {
                     : 'bg-espresso-100 hover:bg-espresso-200 text-espresso-700'
                 }`}
               >
-                Drafts ({operations.filter(o => o.status === 'DRAFT' && o.approvalStatus !== 'PENDING').length})
+                Drafts ({operations.filter(o => o.status === 'DRAFT' && o.approvalStatus !== 'PENDING' && o.approvalStatus !== 'REJECTED').length})
+              </button>
+              <button
+                onClick={() => setStatusFilter('REJECTED')}
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap ${
+                  statusFilter === 'REJECTED'
+                    ? 'bg-rose-600 text-white shadow-2xs'
+                    : 'bg-espresso-100 hover:bg-espresso-200 text-espresso-700'
+                }`}
+              >
+                Rejected ({operations.filter(o => o.approvalStatus === 'REJECTED' || o.status === 'REJECTED').length})
               </button>
             </>
           ) : (
@@ -716,46 +735,21 @@ const OperationList = ({ title, type, newLink }) => {
                     </td>
 
                     <td className="px-5 py-3.5 whitespace-nowrap">
-                      {op.type === 'TRANSFER' && op.approvalStatus === 'PENDING' ? (
+                      {op.type === 'TRANSFER' && (op.approvalStatus === 'REJECTED' || op.status === 'REJECTED') ? (
+                        <div className="space-y-1">
+                          <span className="px-2.5 py-1 inline-flex items-center gap-1 text-[11px] font-extrabold rounded-full bg-rose-50 text-rose-700 border border-rose-200">
+                            <X size={12} /> Rejected
+                          </span>
+                          {op.rejectionReason && (
+                            <p className="text-[11px] text-rose-700 max-w-[200px] whitespace-normal">
+                              {op.rejectionReason}
+                            </p>
+                          )}
+                        </div>
+                      ) : op.type === 'TRANSFER' && op.approvalStatus === 'PENDING' ? (
                         <span className="px-2.5 py-1 inline-flex items-center gap-1 text-[11px] font-extrabold rounded-full bg-amber-50 text-amber-700 border border-amber-200">
                           <Clock size={12} /> Pending Approval
                         </span>
-                      ) : item.trackingMode === 'LOT_BATCH' ? (
-                        <div className="space-y-2">
-                          {(item.returnableLots || []).filter((l) => l.remainingQuantity > 0).length === 0 ? (
-                            <p className="text-[11px] text-slate-400 italic">All delivered lots for this item have already been returned.</p>
-                          ) : (
-                            item.returnableLots.filter((l) => l.remainingQuantity > 0).map((lot) => {
-                              const currentEntry = (item.lotAllocations || []).find((a) => a.lotNumber === lot.lotNumber);
-                              return (
-                                <div key={lot.lotNumber} className="flex items-center justify-between gap-2 bg-white px-2.5 py-1.5 rounded-lg border border-slate-200">
-                                  <div>
-                                    <span className="font-mono font-bold text-slate-900">{lot.lotNumber}</span>
-                                    <span className="ml-2 text-[11px] text-slate-500">
-                                      {lot.expiryDate ? `Exp ${new Date(lot.expiryDate).toISOString().slice(0, 10)}` : ''} • Remaining: {lot.remainingQuantity}
-                                    </span>
-                                  </div>
-                                  <input
-                                    type="number"
-                                    min="0"
-                                    max={lot.remainingQuantity}
-                                    value={currentEntry?.quantity || 0}
-                                    onChange={(e) => {
-                                      const val = Math.max(0, Math.min(lot.remainingQuantity, Number(e.target.value) || 0));
-                                      const updated = [...returnItems];
-                                      const rest = (updated[idx].lotAllocations || []).filter((a) => a.lotNumber !== lot.lotNumber);
-                                      const nextLots = val > 0 ? [...rest, { lotNumber: lot.lotNumber, expiryDate: lot.expiryDate, quantity: val }] : rest;
-                                      updated[idx].lotAllocations = nextLots;
-                                      updated[idx].quantity = nextLots.reduce((acc, a) => acc + a.quantity, 0);
-                                      setReturnItems(updated);
-                                    }}
-                                    className="w-20 border border-slate-300 rounded px-2 py-1 font-mono text-right"
-                                  />
-                                </div>
-                              );
-                            })
-                          )}
-                        </div>
                       ) : (
                         <span className={`px-2.5 py-1 inline-flex items-center gap-1 text-[11px] font-extrabold rounded-full ${
                           op.status === 'VALIDATED' 
@@ -763,7 +757,9 @@ const OperationList = ({ title, type, newLink }) => {
                             : 'bg-amber-50 text-amber-700 border border-amber-200'
                         }`}>
                           {op.status === 'VALIDATED' ? <CheckCircle size={12} /> : <Clock size={12} />}
-                          {op.status}
+                          {op.type === 'TRANSFER' && op.approvalStatus === 'APPROVED' && op.status === 'DRAFT'
+                            ? 'Approved (Ready)'
+                            : op.status}
                         </span>
                       )}
                     </td>
@@ -793,56 +789,20 @@ const OperationList = ({ title, type, newLink }) => {
                             <Receipt size={13} className="text-emerald-600" />
                             Bill: {op.invoice.invoiceNumber || 'View'}
                           </button>
-                        ) : item.trackingMode === 'LOT_BATCH' ? (
-                        <div className="space-y-2">
-                          {(item.returnableLots || []).filter((l) => l.remainingQuantity > 0).length === 0 ? (
-                            <p className="text-[11px] text-slate-400 italic">All delivered lots for this item have already been returned.</p>
-                          ) : (
-                            item.returnableLots.filter((l) => l.remainingQuantity > 0).map((lot) => {
-                              const currentEntry = (item.lotAllocations || []).find((a) => a.lotNumber === lot.lotNumber);
-                              return (
-                                <div key={lot.lotNumber} className="flex items-center justify-between gap-2 bg-white px-2.5 py-1.5 rounded-lg border border-slate-200">
-                                  <div>
-                                    <span className="font-mono font-bold text-slate-900">{lot.lotNumber}</span>
-                                    <span className="ml-2 text-[11px] text-slate-500">
-                                      {lot.expiryDate ? `Exp ${new Date(lot.expiryDate).toISOString().slice(0, 10)}` : ''} • Remaining: {lot.remainingQuantity}
-                                    </span>
-                                  </div>
-                                  <input
-                                    type="number"
-                                    min="0"
-                                    max={lot.remainingQuantity}
-                                    value={currentEntry?.quantity || 0}
-                                    onChange={(e) => {
-                                      const val = Math.max(0, Math.min(lot.remainingQuantity, Number(e.target.value) || 0));
-                                      const updated = [...returnItems];
-                                      const rest = (updated[idx].lotAllocations || []).filter((a) => a.lotNumber !== lot.lotNumber);
-                                      const nextLots = val > 0 ? [...rest, { lotNumber: lot.lotNumber, expiryDate: lot.expiryDate, quantity: val }] : rest;
-                                      updated[idx].lotAllocations = nextLots;
-                                      updated[idx].quantity = nextLots.reduce((acc, a) => acc + a.quantity, 0);
-                                      setReturnItems(updated);
-                                    }}
-                                    className="w-20 border border-slate-300 rounded px-2 py-1 font-mono text-right"
-                                  />
-                                </div>
-                              );
-                            })
-                          )}
-                        </div>
-                      ) : (
+                        ) : (
                           <button
                             onClick={() => openGenerateBillModal(op)}
                             disabled={billingId === op._id}
-                            className="bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 px-2.5 py-1.5 rounded-xl text-xs font-bold inline-flex items-center gap-1 shadow-2xs transition-colors disabled:opacity-50"
+                            className="bg-brand-50 hover:bg-brand-100 text-brand-700 border border-brand-200 px-2.5 py-1.5 rounded-xl text-xs font-bold inline-flex items-center gap-1 shadow-2xs transition-colors disabled:opacity-50"
                             title={op.status === 'DRAFT' ? "Deliver physical goods and generate GST tax bill" : "Generate Customer GST Tax Invoice"}
                           >
-                            {op.status === 'DRAFT' ? <Truck size={13} className="text-indigo-600" /> : <Receipt size={13} />}
+                            {op.status === 'DRAFT' ? <Truck size={13} className="text-brand-600" /> : <Receipt size={13} />}
                             {billingId === op._id ? 'Processing...' : (op.status === 'DRAFT' ? 'Deliver & Bill' : 'Generate Bill')}
                           </button>
                         )
                       )}
 
-                      {op.status === 'DRAFT' && (
+                      {op.status === 'DRAFT' && op.approvalStatus !== 'REJECTED' && (
                         op.type === 'TRANSFER' && op.approvalStatus === 'PENDING' ? (
                           isManager ? (
                             <div className="inline-flex items-center gap-1.5">
@@ -865,88 +825,16 @@ const OperationList = ({ title, type, newLink }) => {
                                 Reject
                               </button>
                             </div>
-                          ) : item.trackingMode === 'LOT_BATCH' ? (
-                        <div className="space-y-2">
-                          {(item.returnableLots || []).filter((l) => l.remainingQuantity > 0).length === 0 ? (
-                            <p className="text-[11px] text-slate-400 italic">All delivered lots for this item have already been returned.</p>
                           ) : (
-                            item.returnableLots.filter((l) => l.remainingQuantity > 0).map((lot) => {
-                              const currentEntry = (item.lotAllocations || []).find((a) => a.lotNumber === lot.lotNumber);
-                              return (
-                                <div key={lot.lotNumber} className="flex items-center justify-between gap-2 bg-white px-2.5 py-1.5 rounded-lg border border-slate-200">
-                                  <div>
-                                    <span className="font-mono font-bold text-slate-900">{lot.lotNumber}</span>
-                                    <span className="ml-2 text-[11px] text-slate-500">
-                                      {lot.expiryDate ? `Exp ${new Date(lot.expiryDate).toISOString().slice(0, 10)}` : ''} • Remaining: {lot.remainingQuantity}
-                                    </span>
-                                  </div>
-                                  <input
-                                    type="number"
-                                    min="0"
-                                    max={lot.remainingQuantity}
-                                    value={currentEntry?.quantity || 0}
-                                    onChange={(e) => {
-                                      const val = Math.max(0, Math.min(lot.remainingQuantity, Number(e.target.value) || 0));
-                                      const updated = [...returnItems];
-                                      const rest = (updated[idx].lotAllocations || []).filter((a) => a.lotNumber !== lot.lotNumber);
-                                      const nextLots = val > 0 ? [...rest, { lotNumber: lot.lotNumber, expiryDate: lot.expiryDate, quantity: val }] : rest;
-                                      updated[idx].lotAllocations = nextLots;
-                                      updated[idx].quantity = nextLots.reduce((acc, a) => acc + a.quantity, 0);
-                                      setReturnItems(updated);
-                                    }}
-                                    className="w-20 border border-slate-300 rounded px-2 py-1 font-mono text-right"
-                                  />
-                                </div>
-                              );
-                            })
-                          )}
-                        </div>
-                      ) : (
                             <span className="text-xs text-amber-700 font-bold bg-amber-50 border border-amber-200 px-2.5 py-1 rounded-xl inline-flex items-center gap-1">
                               <Clock size={12} /> Awaiting Approval
                             </span>
                           )
-                        ) : item.trackingMode === 'LOT_BATCH' ? (
-                        <div className="space-y-2">
-                          {(item.returnableLots || []).filter((l) => l.remainingQuantity > 0).length === 0 ? (
-                            <p className="text-[11px] text-slate-400 italic">All delivered lots for this item have already been returned.</p>
-                          ) : (
-                            item.returnableLots.filter((l) => l.remainingQuantity > 0).map((lot) => {
-                              const currentEntry = (item.lotAllocations || []).find((a) => a.lotNumber === lot.lotNumber);
-                              return (
-                                <div key={lot.lotNumber} className="flex items-center justify-between gap-2 bg-white px-2.5 py-1.5 rounded-lg border border-slate-200">
-                                  <div>
-                                    <span className="font-mono font-bold text-slate-900">{lot.lotNumber}</span>
-                                    <span className="ml-2 text-[11px] text-slate-500">
-                                      {lot.expiryDate ? `Exp ${new Date(lot.expiryDate).toISOString().slice(0, 10)}` : ''} • Remaining: {lot.remainingQuantity}
-                                    </span>
-                                  </div>
-                                  <input
-                                    type="number"
-                                    min="0"
-                                    max={lot.remainingQuantity}
-                                    value={currentEntry?.quantity || 0}
-                                    onChange={(e) => {
-                                      const val = Math.max(0, Math.min(lot.remainingQuantity, Number(e.target.value) || 0));
-                                      const updated = [...returnItems];
-                                      const rest = (updated[idx].lotAllocations || []).filter((a) => a.lotNumber !== lot.lotNumber);
-                                      const nextLots = val > 0 ? [...rest, { lotNumber: lot.lotNumber, expiryDate: lot.expiryDate, quantity: val }] : rest;
-                                      updated[idx].lotAllocations = nextLots;
-                                      updated[idx].quantity = nextLots.reduce((acc, a) => acc + a.quantity, 0);
-                                      setReturnItems(updated);
-                                    }}
-                                    className="w-20 border border-slate-300 rounded px-2 py-1 font-mono text-right"
-                                  />
-                                </div>
-                              );
-                            })
-                          )}
-                        </div>
-                      ) : (
+                        ) : (
                           <button
                             onClick={() => handleValidate(op._id, false)}
                             disabled={validating === op._id}
-                            className="bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold px-3 py-1.5 rounded-xl shadow-sm transition-all disabled:opacity-50"
+                            className="bg-brand-600 hover:bg-brand-700 text-cream text-xs font-bold px-3 py-1.5 rounded-xl shadow-sm transition-all disabled:opacity-50"
                           >
                             {validating === op._id ? 'Validating...' : 'Validate'}
                           </button>
@@ -1331,43 +1219,7 @@ const OperationList = ({ title, type, newLink }) => {
                       {item.trackingMode === 'SERIAL' ? (
                         item.returnableSerials.length === 0 ? (
                           <p className="text-[11px] text-slate-400 italic">All delivered serials for this item have already been returned.</p>
-                        ) : item.trackingMode === 'LOT_BATCH' ? (
-                        <div className="space-y-2">
-                          {(item.returnableLots || []).filter((l) => l.remainingQuantity > 0).length === 0 ? (
-                            <p className="text-[11px] text-slate-400 italic">All delivered lots for this item have already been returned.</p>
-                          ) : (
-                            item.returnableLots.filter((l) => l.remainingQuantity > 0).map((lot) => {
-                              const currentEntry = (item.lotAllocations || []).find((a) => a.lotNumber === lot.lotNumber);
-                              return (
-                                <div key={lot.lotNumber} className="flex items-center justify-between gap-2 bg-white px-2.5 py-1.5 rounded-lg border border-slate-200">
-                                  <div>
-                                    <span className="font-mono font-bold text-slate-900">{lot.lotNumber}</span>
-                                    <span className="ml-2 text-[11px] text-slate-500">
-                                      {lot.expiryDate ? `Exp ${new Date(lot.expiryDate).toISOString().slice(0, 10)}` : ''} • Remaining: {lot.remainingQuantity}
-                                    </span>
-                                  </div>
-                                  <input
-                                    type="number"
-                                    min="0"
-                                    max={lot.remainingQuantity}
-                                    value={currentEntry?.quantity || 0}
-                                    onChange={(e) => {
-                                      const val = Math.max(0, Math.min(lot.remainingQuantity, Number(e.target.value) || 0));
-                                      const updated = [...returnItems];
-                                      const rest = (updated[idx].lotAllocations || []).filter((a) => a.lotNumber !== lot.lotNumber);
-                                      const nextLots = val > 0 ? [...rest, { lotNumber: lot.lotNumber, expiryDate: lot.expiryDate, quantity: val }] : rest;
-                                      updated[idx].lotAllocations = nextLots;
-                                      updated[idx].quantity = nextLots.reduce((acc, a) => acc + a.quantity, 0);
-                                      setReturnItems(updated);
-                                    }}
-                                    className="w-20 border border-slate-300 rounded px-2 py-1 font-mono text-right"
-                                  />
-                                </div>
-                              );
-                            })
-                          )}
-                        </div>
-                      ) : (
+                        ) : (
                           <div className="flex flex-wrap gap-2">
                             {item.returnableSerials.map((sn) => {
                               const checked = item.serialNumbers.includes(sn);
@@ -1376,8 +1228,8 @@ const OperationList = ({ title, type, newLink }) => {
                                   key={sn}
                                   className={`px-2.5 py-1 rounded-lg border font-mono cursor-pointer transition-all ${
                                     checked
-                                      ? 'bg-indigo-600 text-white border-indigo-600 font-bold'
-                                      : 'bg-white text-slate-800 border-slate-300'
+                                      ? 'bg-brand-600 text-cream border-brand-600 font-bold'
+                                      : 'bg-white text-espresso-800 border-espresso-300'
                                   }`}
                                 >
                                   <input
@@ -1401,55 +1253,31 @@ const OperationList = ({ title, type, newLink }) => {
                           </div>
                         )
                       ) : item.trackingMode === 'LOT_BATCH' ? (
-                        <div className="space-y-2">
-                          {(item.returnableLots || []).filter((l) => l.remainingQuantity > 0).length === 0 ? (
-                            <p className="text-[11px] text-slate-400 italic">All delivered lots for this item have already been returned.</p>
-                          ) : (
-                            item.returnableLots.filter((l) => l.remainingQuantity > 0).map((lot) => {
-                              const currentEntry = (item.lotAllocations || []).find((a) => a.lotNumber === lot.lotNumber);
-                              return (
-                                <div key={lot.lotNumber} className="flex items-center justify-between gap-2 bg-white px-2.5 py-1.5 rounded-lg border border-slate-200">
-                                  <div>
-                                    <span className="font-mono font-bold text-slate-900">{lot.lotNumber}</span>
-                                    <span className="ml-2 text-[11px] text-slate-500">
-                                      {lot.expiryDate ? `Exp ${new Date(lot.expiryDate).toISOString().slice(0, 10)}` : ''} • Remaining: {lot.remainingQuantity}
-                                    </span>
-                                  </div>
-                                  <input
-                                    type="number"
-                                    min="0"
-                                    max={lot.remainingQuantity}
-                                    value={currentEntry?.quantity || 0}
-                                    onChange={(e) => {
-                                      const val = Math.max(0, Math.min(lot.remainingQuantity, Number(e.target.value) || 0));
-                                      const updated = [...returnItems];
-                                      const rest = (updated[idx].lotAllocations || []).filter((a) => a.lotNumber !== lot.lotNumber);
-                                      const nextLots = val > 0 ? [...rest, { lotNumber: lot.lotNumber, expiryDate: lot.expiryDate, quantity: val }] : rest;
-                                      updated[idx].lotAllocations = nextLots;
-                                      updated[idx].quantity = nextLots.reduce((acc, a) => acc + a.quantity, 0);
-                                      setReturnItems(updated);
-                                    }}
-                                    className="w-20 border border-slate-300 rounded px-2 py-1 font-mono text-right"
-                                  />
-                                </div>
-                              );
-                            })
-                          )}
-                        </div>
+                        <LotReturnEditor
+                          returnableLots={item.returnableLots}
+                          lotAllocations={item.lotAllocations}
+                          onChange={(nextLots) => {
+                            const updated = [...returnItems];
+                            updated[idx].lotAllocations = nextLots;
+                            updated[idx].quantity = nextLots.reduce((acc, a) => acc + a.quantity, 0);
+                            setReturnItems(updated);
+                          }}
+                        />
                       ) : (
                         <div className="flex items-center gap-2">
-                          <label className="text-[11px] font-semibold text-slate-600">Return Quantity:</label>
+                          <label className="text-[11px] font-semibold text-espresso-700">Return Quantity:</label>
                           <input
                             type="number"
                             min="0"
                             max={item.remainingQuantity}
+                            step="any"
                             value={item.quantity}
                             onChange={(e) => {
                               const updated = [...returnItems];
                               updated[idx].quantity = Math.max(0, Math.min(item.remainingQuantity, Number(e.target.value) || 0));
                               setReturnItems(updated);
                             }}
-                            className="w-24 border border-slate-300 rounded-lg px-2 py-1 font-mono bg-white"
+                            className="w-24 border border-espresso-200 rounded-lg px-2 py-1 font-mono bg-white"
                           />
                         </div>
                       )}

@@ -34,6 +34,9 @@ const PurchaseOrders = ({ defaultTab = 'orders' }) => {
   const isManager = role === 'MANAGER' || user?.role === 'MANAGER' || isCompanyAdmin;
 
   const [activeTab, setActiveTab] = useState(defaultTab);
+  useEffect(() => {
+    setActiveTab(defaultTab);
+  }, [defaultTab]);
   const [orders, setOrders] = useState([]);
   const [suppliers, setSuppliers] = useState([]);
   const [warehouses, setWarehouses] = useState([]);

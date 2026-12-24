@@ -9,7 +9,7 @@ const StockLot = require('../models/StockLot');
 const PurchaseOrder = require('../models/PurchaseOrder');
 const { getEffectiveTrackingMode } = require('../config/industryPresets');
 const { AppError } = require('../utils/appError');
-const intelligenceCache = require('./intelligenceCache.service');
+const planningCache = require('./planningCache.service');
 
 const supportsTransactions = () => {
   const topologyType = mongoose.connection.client?.topology?.description?.type || '';
@@ -1744,9 +1744,9 @@ const validateOperation = async (operationId, userId, userRole = null, options =
   // Invalidate cache after commit (or immediately if running in caller's session)
   try {
     if (validatedOp?.company) {
-      intelligenceCache.invalidateCompany(validatedOp.company);
+      planningCache.invalidateCompany(validatedOp.company);
     } else {
-      intelligenceCache.invalidate();
+      planningCache.invalidate();
     }
   } catch (e) {}
 

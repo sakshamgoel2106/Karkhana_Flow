@@ -3,9 +3,10 @@ import {
   Receipt, Plus, Search, Filter, Printer, CreditCard, 
   DollarSign, CheckCircle2, Clock, AlertTriangle, Eye, 
   ArrowUpRight, Building2, Truck, RefreshCw, Download,
-  TrendingUp, Sparkles, ShieldCheck, Share2, Copy, ChevronRight,
+  TrendingUp, ShieldCheck, Share2, Copy, ChevronRight,
   Calendar, Layers, Check, ArrowRight, UserCheck, Tag, X, Edit3
 } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import * as XLSX from 'xlsx';
 import api from '../lib/api';
@@ -15,9 +16,13 @@ import CreateInvoiceModal from '../components/CreateInvoiceModal';
 import EditInvoiceModal from '../components/EditInvoiceModal';
 import PaymentReceiptModal from '../components/PaymentReceiptModal';
 
-const Invoices = () => {
+const Invoices = ({ defaultView = 'invoices' }) => {
   // Primary Navigation View: 'invoices' or 'payments'
-  const [activeView, setActiveView] = useState('invoices');
+  const [activeView, setActiveView] = useState(defaultView);
+
+  useEffect(() => {
+    setActiveView(defaultView);
+  }, [defaultView]);
 
   // Invoices State
   const [invoices, setInvoices] = useState([]);
@@ -241,8 +246,8 @@ const Invoices = () => {
 
           <div className="space-y-2.5 max-w-2xl">
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-brand-500/20 border border-brand-400/30 text-brand-300 text-xs font-semibold backdrop-blur-md">
-              <Sparkles size={13} className="text-brand-300" />
-              <span>Commercial Billing & Payment Center</span>
+              <Receipt size={13} className="text-brand-300" />
+              <span>Commercial Billing &amp; Payment Center</span>
               <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
               <span className="text-emerald-300 font-bold">GST Compliance Ready</span>
             </div>
@@ -338,13 +343,21 @@ const Invoices = () => {
           }`}
         >
           <CreditCard size={16} />
-          <span>Payment Records & Receipts</span>
+          <span>Payments &amp; Receipts</span>
           <span className={`px-2 py-0.5 rounded-full text-[10px] font-mono ${
             activeView === 'payments' ? 'bg-brand-700 text-cream' : 'bg-brand-50 text-brand-700'
           }`}>
             {stats.totalPaymentTransactions || payments.length || 0}
           </span>
         </button>
+
+        <Link
+          to="/deliveries?tab=returns"
+          className="ml-auto inline-flex items-center gap-1.5 px-4 py-2 rounded-2xl bg-[#FFFDF9] hover:bg-espresso-100 text-espresso-700 border border-espresso-200 text-xs font-bold transition-colors"
+        >
+          <Truck size={14} className="text-brand-600" />
+          Customer Returns
+        </Link>
       </div>
 
       {/* ──────────────────────────────────────────────────────────

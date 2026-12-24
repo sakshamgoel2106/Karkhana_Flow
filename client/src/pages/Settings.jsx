@@ -155,77 +155,6 @@ const Settings = () => {
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
-            <div className="sm:col-span-2 p-4 rounded-2xl bg-espresso-50/80 border border-espresso-200 space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <label className="block text-xs font-bold uppercase tracking-wider text-espresso-700">
-                    Industry Preset
-                  </label>
-                  <p className="text-[11px] text-espresso-500 mt-0.5">
-                    Sets recommended policy defaults while allowing each product to choose its own tracking method.
-                  </p>
-                </div>
-                {isCompanyAdmin && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setLowStockThreshold(selectedPreset.defaults.lowStockThreshold);
-                      setRequireTransferApproval(selectedPreset.defaults.requireTransferApproval);
-                      toast.success(`Loaded ${selectedPreset.label} recommended defaults below. Click Save to persist.`);
-                    }}
-                    className="text-xs font-bold bg-brand-50 hover:bg-brand-100 text-brand-700 border border-brand-200 px-3 py-1.5 rounded-xl transition-colors"
-                  >
-                    Load Preset Defaults into Form
-                  </button>
-                )}
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
-                <select
-                  value={industryPreset}
-                  onChange={(e) => setIndustryPreset(e.target.value)}
-                  disabled={!isCompanyAdmin}
-                  className="w-full px-4 py-2.5 bg-[#FFFDF9] border border-espresso-200 rounded-xl text-sm font-semibold text-espresso-900 disabled:opacity-60"
-                >
-                  {INDUSTRY_PRESET_LIST.map((p) => (
-                    <option key={p.code} value={p.code}>
-                      {p.label} — {p.tagline}
-                    </option>
-                  ))}
-                </select>
-
-                <div className="bg-[#FFFDF9] rounded-xl border border-espresso-200 p-3 text-xs space-y-1.5">
-                  <div className="font-bold text-espresso-900">{selectedPreset.label} Recommended Baseline:</div>
-                  <div className="text-[11px] text-espresso-600">{selectedPreset.notes}</div>
-                  <div className="flex flex-wrap gap-1.5 pt-1">
-                    <span className="px-2 py-0.5 rounded bg-espresso-100 text-espresso-700 font-semibold text-[10px]">
-                      Threshold: {selectedPreset.defaults.lowStockThreshold}
-                    </span>
-                    <span className="px-2 py-0.5 rounded bg-espresso-100 text-espresso-700 font-semibold text-[10px]">
-                      Transfer Approval: {selectedPreset.defaults.requireTransferApproval ? 'Required' : 'Optional'}
-                    </span>
-                    {selectedPreset.recommendedTrackingModes.map((m) => {
-                      const meta = getTrackingModeMeta(m);
-                      return (
-                        <span
-                          key={m}
-                          className={`px-2 py-0.5 rounded font-semibold text-[10px] ${
-                            meta.readyForDailyUse ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-800'
-                          }`}
-                        >
-                          {meta.shortLabel}: {meta.readyForDailyUse ? 'Ready' : 'Planned'}
-                        </span>
-                      );
-                    })}
-                  </div>
-                </div>
-              </div>
-
-              <div className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
-                Changing your industry preset never modifies existing products, balances, FIFO layers, or historical ledger entries.
-              </div>
-            </div>
-
             <div>
               <label className="block text-xs font-bold uppercase tracking-wider text-espresso-700 mb-2">
                 Registered Company Name
@@ -496,7 +425,7 @@ const Settings = () => {
                 className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm font-medium"
               />
               <span className="text-[11px] text-gray-400 mt-1 block">
-                Minimum units before SKU is flagged in AI Reorder alerts.
+                Minimum units before SKU is flagged in Stock Planning Reorder alerts.
               </span>
             </div>
 

@@ -103,7 +103,7 @@ const calculateInvoiceTotals = (items, isInterState = false, shippingCharge = 0,
   totalTax = Math.round(totalTax * 100) / 100;
   const shipping = Number(shippingCharge) || 0;
   const extraDiscount = Number(discountTotal) || 0;
-  const totalAmount = Math.round((subtotal + totalTax + shipping - extraDiscount) * 100) / 100;
+  const totalAmount = Math.max(0, Math.round((subtotal + totalTax + shipping - extraDiscount) * 100) / 100);
 
   const taxBreakdown = {
     totalTax,

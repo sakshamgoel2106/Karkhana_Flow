@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { 
   Package, AlertTriangle, AlertCircle, Clock, TrendingUp, DollarSign, 
-  ArrowDownToLine, ArrowUpFromLine, ArrowRightLeft, Sparkles, Building2,
+  ArrowDownToLine, ArrowUpFromLine, ArrowRightLeft, Building2,
   CheckCircle2, ArrowUpRight, BarChart3, ChevronRight, RefreshCw, ShieldCheck
 } from 'lucide-react';
 import { 
@@ -199,11 +199,11 @@ const Dashboard = () => {
             />
 
             <Link
-              to="/intelligence"
+              to="/forecasting"
               className="inline-flex items-center gap-2 bg-gradient-to-r from-brand-600 to-brand-500 hover:from-brand-700 hover:to-brand-600 text-cream font-bold text-xs sm:text-sm px-4 py-2.5 rounded-xl shadow-terracotta transition-all hover:scale-102 active:scale-98"
             >
-              <Sparkles size={16} />
-              <span>AI Insights</span>
+              <TrendingUp size={16} />
+              <span>Stock Planning</span>
             </Link>
           </div>
         </div>

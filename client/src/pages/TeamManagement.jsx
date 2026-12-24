@@ -325,7 +325,7 @@ const TeamManagement = () => {
               </div>
               <ul className="space-y-1.5 text-gray-600">
                 <li><b className="text-gray-900">Company Admin:</b> Supreme executive authority. Full control over settings, hubs, all transfer & audit approvals, and exclusive member removal sign-offs.</li>
-                <li><b className="text-gray-900">Manager:</b> Inventory valuation, AI forecasting, audit reconciliations, and transfer approvals.</li>
+                <li><b className="text-gray-900">Manager:</b> Inventory valuation, stock planning &amp; forecasting, audit reconciliations, and transfer approvals.</li>
                 <li><b className="text-gray-900">Worker:</b> Floor operations (receipts, deliveries, counts) strictly restricted to assigned facilities.</li>
               </ul>
             </div>

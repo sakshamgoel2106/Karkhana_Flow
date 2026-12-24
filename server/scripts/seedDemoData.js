@@ -479,7 +479,7 @@ const seedDemoData = async () => {
     await Stock.create({ company: companyId, owner: demoUser._id, product: pLegacyStepper._id, warehouse: whMumbai._id, quantity: 75, reservedQuantity: 0 });
 
     // -------------------------------------------------------------
-    // 30-DAY OUTBOUND DEMAND HISTORY (Powers AI Forecasting & Copilot)
+    // 30-DAY OUTBOUND DEMAND HISTORY (Powers Stock Planning & Forecasting)
     // -------------------------------------------------------------
     const now = new Date();
     const seedDeliveries = async (product, warehouse, dailyPattern) => {

@@ -1,11 +1,11 @@
 import React, { useState, useEffect } from 'react';
-import { 
-  X, Plus, Trash2, Receipt, Building2, Package, 
-  MapPin, DollarSign, Percent, ShieldCheck, Truck, CheckCircle2,
-  Calendar, Layers, Sparkles, AlertCircle, ArrowRight
+import {
+  X, Receipt, Building2, CheckCircle2, Truck
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api from '../lib/api';
+import { calculateInvoiceTotals } from '../lib/invoiceUtils';
+import InvoiceLineItemsTable from './InvoiceLineItemsTable';
 
 const CreateInvoiceModal = ({ isOpen, onClose, onSuccess }) => {
   const [loadingInitial, setLoadingInitial] = useState(true);
@@ -104,41 +104,12 @@ const CreateInvoiceModal = ({ isOpen, onClose, onSuccess }) => {
     setItems(items.filter((_, i) => i !== index));
   };
 
-  // Financial Calculations
-  const calculateTotals = () => {
-    let subtotal = 0;
-    let totalTax = 0;
-
-    items.forEach(item => {
-      const qty = Number(item.quantity) || 0;
-      const price = Number(item.unitPrice) || 0;
-      const rate = Number(item.taxRate) || 0;
-      const disc = Number(item.discount) || 0;
-
-      const baseAmount = qty * price;
-      const discAmount = disc > 0 ? (disc <= 100 ? (baseAmount * disc) / 100 : disc) : 0;
-      const taxable = Math.max(0, baseAmount - discAmount);
-      const tax = (taxable * rate) / 100;
-
-      subtotal += taxable;
-      totalTax += tax;
-    });
-
-    const shipping = Number(shippingCharge) || 0;
-    const extraDisc = Number(discountTotal) || 0;
-    const grandTotal = Math.max(0, subtotal + totalTax + shipping - extraDisc);
-
-    return {
-      subtotal: Math.round(subtotal * 100) / 100,
-      totalTax: Math.round(totalTax * 100) / 100,
-      cgst: isInterState ? 0 : Math.round((totalTax / 2) * 100) / 100,
-      sgst: isInterState ? 0 : Math.round((totalTax / 2) * 100) / 100,
-      igst: isInterState ? Math.round(totalTax * 100) / 100 : 0,
-      grandTotal: Math.round(grandTotal * 100) / 100
-    };
-  };
-
-  const { subtotal, totalTax, cgst, sgst, igst, grandTotal } = calculateTotals();
+  const { subtotal, totalTax, cgst, sgst, igst, grandTotal } = calculateInvoiceTotals(
+    items,
+    isInterState,
+    shippingCharge,
+    discountTotal
+  );
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -354,120 +325,15 @@ const CreateInvoiceModal = ({ isOpen, onClose, onSuccess }) => {
           </div>
 
           {/* Section 3: Line Items */}
-          <div className="space-y-3">
-            <div className="flex items-center justify-between">
-              <h3 className="text-xs font-black uppercase tracking-wider text-slate-700 flex items-center gap-2">
-                <Package size={15} className="text-indigo-600" /> Billed Products & Catalog Line Items
-              </h3>
-              <button
-                type="button"
-                onClick={addItemRow}
-                className="text-xs bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold px-3 py-1.5 rounded-xl flex items-center gap-1 transition-colors border border-indigo-200/60"
-              >
-                <Plus size={14} /> Add Product Row
-              </button>
-            </div>
-
-            <div className="border border-slate-200 rounded-2xl overflow-hidden shadow-sm">
-              <table className="min-w-full divide-y divide-slate-200 text-xs">
-                <thead className="bg-slate-100 text-slate-600 font-black uppercase tracking-wider">
-                  <tr>
-                    <th className="py-3 px-3 text-left">Catalog Product</th>
-                    <th className="py-3 px-3 text-center w-24">Qty</th>
-                    <th className="py-3 px-3 text-right w-28">Rate (₹)</th>
-                    <th className="py-3 px-3 text-center w-24">GST %</th>
-                    <th className="py-3 px-3 text-right w-24">Discount %</th>
-                    <th className="py-3 px-3 text-right w-28">Total (₹)</th>
-                    <th className="py-3 px-3 text-center w-12"></th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 bg-white">
-                  {items.map((row, idx) => {
-                    const rowBase = (Number(row.quantity) || 0) * (Number(row.unitPrice) || 0);
-                    const rowDisc = Number(row.discount) > 0 ? (rowBase * Number(row.discount)) / 100 : 0;
-                    const rowTax = ((rowBase - rowDisc) * (Number(row.taxRate) || 0)) / 100;
-                    const rowTotal = Math.round((rowBase - rowDisc + rowTax) * 100) / 100;
-
-                    return (
-                      <tr key={idx} className="hover:bg-slate-50/50">
-                        <td className="py-2.5 px-3">
-                          <select
-                            required
-                            value={row.product}
-                            onChange={(e) => handleProductSelect(idx, e.target.value)}
-                            className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg text-xs bg-white font-semibold text-slate-800"
-                          >
-                            <option value="">-- Choose Product --</option>
-                            {products.map(p => (
-                              <option key={p._id} value={p._id}>
-                                {p.name} ({p.sku}) • ₹{p.prices?.[0]?.amount || 0}
-                              </option>
-                            ))}
-                          </select>
-                        </td>
-                        <td className="py-2.5 px-3">
-                          <input
-                            type="number"
-                            min="1"
-                            value={row.quantity}
-                            onChange={(e) => handleItemChange(idx, 'quantity', e.target.value)}
-                            className="w-full px-2 py-1.5 border border-slate-200 rounded-lg text-xs text-center font-mono font-bold"
-                            required
-                          />
-                        </td>
-                        <td className="py-2.5 px-3">
-                          <input
-                            type="number"
-                            min="0"
-                            step="0.01"
-                            value={row.unitPrice}
-                            onChange={(e) => handleItemChange(idx, 'unitPrice', e.target.value)}
-                            className="w-full px-2 py-1.5 border border-slate-200 rounded-lg text-xs text-right font-mono font-medium"
-                            required
-                          />
-                        </td>
-                        <td className="py-2.5 px-3">
-                          <select
-                            value={row.taxRate}
-                            onChange={(e) => handleItemChange(idx, 'taxRate', Number(e.target.value))}
-                            className="w-full px-2 py-1.5 border border-slate-200 rounded-lg text-xs text-center font-semibold"
-                          >
-                            <option value="0">0%</option>
-                            <option value="5">5%</option>
-                            <option value="12">12%</option>
-                            <option value="18">18%</option>
-                            <option value="28">28%</option>
-                          </select>
-                        </td>
-                        <td className="py-2.5 px-3">
-                          <input
-                            type="number"
-                            min="0"
-                            max="100"
-                            value={row.discount}
-                            onChange={(e) => handleItemChange(idx, 'discount', e.target.value)}
-                            className="w-full px-2 py-1.5 border border-slate-200 rounded-lg text-xs text-right font-mono"
-                          />
-                        </td>
-                        <td className="py-2.5 px-3 text-right font-black text-slate-900 font-mono">
-                          ₹{rowTotal.toLocaleString('en-IN')}
-                        </td>
-                        <td className="py-2.5 px-3 text-center">
-                          <button
-                            type="button"
-                            onClick={() => removeItemRow(idx)}
-                            className="text-slate-400 hover:text-red-600 transition-colors p-1"
-                          >
-                            <Trash2 size={15} />
-                          </button>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          </div>
+          <InvoiceLineItemsTable
+            items={items}
+            products={products}
+            onProductSelect={handleProductSelect}
+            onItemChange={handleItemChange}
+            onAddRow={addItemRow}
+            onRemoveRow={removeItemRow}
+            showPriceHint
+          />
 
           {/* Section 4: Live Financial Summary & Dispatch Options */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 pt-2">

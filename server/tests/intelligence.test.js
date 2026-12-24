@@ -38,7 +38,7 @@ const generateToken = (id) => {
   });
 };
 
-describe('KarkhanaFlow AI Intelligence Platform Test Suite', () => {
+describe('KarkhanaFlow Stock Planning & Forecasting Test Suite', () => {
   let user, token, product, whA, whB, company, membership;
 
   beforeEach(async () => {
@@ -306,31 +306,100 @@ describe('KarkhanaFlow AI Intelligence Platform Test Suite', () => {
       expect(regRes.body.role).toBe('WORKER'); // Must be WORKER!
     });
 
-    it('rejects unauthenticated requests to intelligence endpoints', async () => {
+    it('rejects unauthenticated requests to planning endpoints', async () => {
       const res = await request(app)
-        .get('/api/v1/intelligence/overview');
+        .get('/api/v1/planning/overview');
 
       expect(res.status).toBe(401);
     });
 
-    it('allows authenticated users to query overview and copilot', async () => {
+    it('allows authenticated users to query stock planning overview and recommendations', async () => {
       const res = await request(app)
-        .get('/api/v1/intelligence/overview')
+        .get('/api/v1/planning/overview')
         .set('Authorization', `Bearer ${token}`);
 
       expect(res.status).toBe(200);
       expect(res.body.kpis).toBeDefined();
     });
 
-    it('answers Copilot questions grounded in backend services', async () => {
-      const res = await request(app)
+    it('keeps /api/v1/intelligence non-AI endpoints compatible while removing copilot chat', async () => {
+      const overviewRes = await request(app)
+        .get('/api/v1/intelligence/overview')
+        .set('Authorization', `Bearer ${token}`);
+      expect(overviewRes.status).toBe(200);
+
+      const copilotRes = await request(app)
         .post('/api/v1/intelligence/copilot/chat')
         .set('Authorization', `Bearer ${token}`)
-        .send({ message: 'What should the manager prioritize today?' });
+        .send({ message: 'hello' });
+      expect(copilotRes.status).toBe(404);
+    });
+  });
 
-      expect(res.status).toBe(200);
-      expect(res.body.reply).toBeDefined();
-      expect(res.body.toolsUsed).toBeDefined();
+  describe('6. Invoice Calculation Parity & Non-Duplicated Stock Deductions', () => {
+    it('recalculates totals accurately on invoice updates and payments without deducting stock twice', async () => {
+      await Stock.create({
+        company: company._id,
+        owner: user._id,
+        product: product._id,
+        warehouse: whA._id,
+        quantity: 20,
+        reservedQuantity: 0
+      });
+      const StockLayer = require('../models/StockLayer');
+      await StockLayer.create({
+        company: company._id,
+        owner: user._id,
+        product: product._id,
+        warehouse: whA._id,
+        remainingQuantity: 20,
+        originalQuantity: 20,
+        unitCost: 45
+      });
+
+      // Create invoice with stock deduction (2 units @ 100 + 18% GST = 236)
+      const createRes = await request(app)
+        .post('/api/v1/invoices')
+        .set('Authorization', `Bearer ${token}`)
+        .send({
+          customer: { name: 'Acme Buyers' },
+          sourceWarehouse: whA._id,
+          deductStock: true,
+          items: [{ product: product._id, name: product.name, sku: product.sku, quantity: 2, unitPrice: 100, taxRate: 18, discount: 0 }]
+        });
+      expect(createRes.status).toBe(201);
+      expect(createRes.body.totalAmount).toBe(236);
+
+      const stockAfterCreate = await Stock.findOne({ product: product._id, warehouse: whA._id });
+      expect(stockAfterCreate.quantity).toBe(18);
+
+      // Update invoice discount (10% line discount -> base 200 - 20 = 180; + 18% GST (32.4) + 50 shipping - 10 extra = 252.4)
+      const updateRes = await request(app)
+        .put(`/api/v1/invoices/${createRes.body._id}`)
+        .set('Authorization', `Bearer ${token}`)
+        .send({
+          items: [{ product: product._id, name: product.name, sku: product.sku, quantity: 2, unitPrice: 100, taxRate: 18, discount: 10 }],
+          shippingCharge: 50,
+          discountTotal: 10,
+          isInterState: false
+        });
+      expect(updateRes.status).toBe(200);
+      expect(updateRes.body.subtotal).toBe(180);
+      expect(updateRes.body.taxBreakdown.cgst).toBe(16.2);
+      expect(updateRes.body.taxBreakdown.sgst).toBe(16.2);
+      expect(updateRes.body.totalAmount).toBe(252.4);
+
+      // Record payment
+      const payRes = await request(app)
+        .post(`/api/v1/invoices/${createRes.body._id}/payment`)
+        .set('Authorization', `Bearer ${token}`)
+        .send({ amount: 252.4, paymentMethod: 'UPI', transactionReference: 'UTR-1001' });
+      expect(payRes.status).toBe(200);
+      expect(payRes.body.invoice.status).toBe('PAID');
+
+      // Stock MUST remain 18 (zero extra deductions on update or payment)
+      const stockFinal = await Stock.findOne({ product: product._id, warehouse: whA._id });
+      expect(stockFinal.quantity).toBe(18);
     });
   });
 });

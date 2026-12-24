@@ -2,7 +2,7 @@
  * High-Speed In-Memory Cache with Single-Flight Deduplication & Per-Tenant Invalidation.
  * Cache keys and in-flight requests are isolated by company ID and permitted warehouse scope.
  */
-class IntelligenceCache {
+class PlanningCache {
   constructor() {
     this.cache = new Map();
     this.inFlight = new Map();
@@ -123,5 +123,5 @@ class IntelligenceCache {
   }
 }
 
-const intelligenceCache = new IntelligenceCache();
-module.exports = intelligenceCache;
+const planningCache = new PlanningCache();
+module.exports = planningCache;

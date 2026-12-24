@@ -8,7 +8,7 @@ const StockLayer = require('../models/StockLayer');
 const StockLedger = require('../models/StockLedger');
 const SerialUnit = require('../models/SerialUnit');
 const StockLot = require('../models/StockLot');
-const intelligenceCache = require('../services/intelligenceCache.service');
+const planningCache = require('../services/planningCache.service');
 const {
   runWithTransaction,
   consumeTrackedItemInSession,
@@ -635,7 +635,7 @@ const executeProductionRun = asyncHandler(async (req, res) => {
   }
 
   try {
-    intelligenceCache.invalidateCompany(req.company._id);
+    planningCache.invalidateCompany(req.company._id);
   } catch (e) {}
 
   const [populated, ledgerEntries] = await Promise.all([

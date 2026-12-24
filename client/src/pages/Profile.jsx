@@ -352,7 +352,7 @@ const Profile = () => {
                   <AlertCircle size={14} className="text-gray-300 shrink-0 mt-0.5" />
                 )}
                 <span className={isManager ? 'text-gray-800 font-medium' : 'text-gray-400 line-through'}>
-                  Access AI Forecasting, Stock Aging & Valuation reports
+                  Access Stock Planning, Stock Aging &amp; Valuation reports
                 </span>
               </div>
               <div className="flex items-start gap-2">

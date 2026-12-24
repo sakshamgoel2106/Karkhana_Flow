@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
-import { 
-  Info, X, Sparkles, CheckCircle2, Lightbulb, 
-  BookOpen, ShieldCheck, HelpCircle, ArrowRight
+import {
+  Info, X, Sparkles, CheckCircle2, Lightbulb,
+  BookOpen, ShieldCheck
 } from 'lucide-react';
 
 const FeatureGuide = ({ 

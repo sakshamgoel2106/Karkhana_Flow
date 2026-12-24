@@ -13,11 +13,14 @@ const STATUS_BADGE = {
   CANCELLED: 'bg-rose-50 text-rose-700 border-rose-200',
 };
 
-const ProductionRuns = () => {
+const ProductionRuns = ({ defaultTab = 'runs' }) => {
   const { role, user } = useAuth();
   const isManager = ['COMPANY_ADMIN', 'ADMIN', 'MANAGER'].includes(role || user?.role);
 
-  const [activeTab, setActiveTab] = useState('runs');
+  const [activeTab, setActiveTab] = useState(defaultTab);
+  useEffect(() => {
+    setActiveTab(defaultTab);
+  }, [defaultTab]);
   const [boms, setBoms] = useState([]);
   const [runs, setRuns] = useState([]);
   const [products, setProducts] = useState([]);

@@ -2,7 +2,7 @@
 
 > **Inventory for shops, warehouses, workshops, and factories.**
 
-KarkhanaFlow is a modern multi-location inventory intelligence platform built for businesses that manage product catalogs, warehouse and floor stock movement, stock health, supplier operations, and financial inventory visibility across multiple sites. It combines a production-ready full-stack MERN architecture with advanced decision support features like forecast-driven replenishment, automated transfer recommendations, AI copilots, custody-aware stock aging, and FIFO-based valuation.
+KarkhanaFlow is a multi-location inventory and business management platform for shops, warehouses, workshops and manufacturing businesses. It combines a full-stack MERN architecture with deterministic operational and financial workflows including demand forecasting, rule-based replenishment, inter-warehouse transfer optimization, what-if scenario planning, custody-aware stock aging, and FIFO-based valuation.
 
 > *Project origin:* KarkhanaFlow began as **StockSense** during a hackathon and is now evolving into a configurable inventory platform across industries while preserving existing data and API compatibility.
 
@@ -18,7 +18,7 @@ Most inventory systems stop at basic stock counts. KarkhanaFlow goes further by 
 - reducing inventory risk before it becomes a stockout
 - preserving accurate financial inventory values with FIFO logic
 - enabling inventory audits, approvals, reservations, and transfer governance
-- using AI to answer operational questions from live warehouse data
+- planning reorders and stock transfers from historical ledger demand metrics
 
 This makes it useful not only for warehouse teams but also for operations managers, finance teams, and leadership who need visibility over both stock health and business risk.
 
@@ -41,16 +41,13 @@ The platform identifies surplus stock in one warehouse and shortage risk in anot
 ### 5. FIFO-based stock aging and valuation
 The system tracks stock layers by receipt and age, allowing it to calculate inventory value using remaining quantity and unit cost. This improves financial reporting and helps managers understand what is aging, what is moving, and what is at risk of obsolescence or write-down.
 
-### 6. AI inventory copilot grounded in live business data
-A dedicated AI Copilot helps users ask plain-language questions such as:
+### 6. Unified stock planning and forecasting
+A dedicated Stock Planning & Forecasting module (`client/src/pages/StockForecasting.jsx`, backed by `/api/v1/planning`) calculates:
 
-- Which products will run out within 7 days?
-- Which warehouses have excess stock to transfer?
-- What is our total inventory valuation?
-- What items are older than 90 days?
-- Which transfer approvals are pending?
-
-It uses tool-grounded logic connected to live recommendations, stock aging, transfer opportunities, and warehouse intelligence instead of generic guesswork.
+- Average Daily Usage (ADU) across selectable velocity windows (7, 30, 90 days)
+- Moving average, weighted moving average, and exponential smoothing demand forecasts with backtest MAE/WAPE metrics
+- Days of runway, reorder levels, safety stock buffers, and supplier lead-time shortage alerts
+- Read-only what-if simulations comparing no action, supplier purchasing, and inter-warehouse transfers
 
 ### 7. Approval-ready transfer governance
 For sensitive warehouse movements, the workflow supports approval states such as pending, approved, and rejected. This lets managers validate transfers before stock changes are finalized, which is critical in regulated or operationally sensitive distribution environments.
@@ -241,8 +238,8 @@ Users can test scenarios such as:
 
 This makes it easier to evaluate operational decisions before placing purchase orders or approving moves.
 
-### 17. AI Copilot for plain-language decisions
-The built-in AI Copilot acts as a decision-support assistant. It queries operational data and returns grounded answers to questions about product risk, transfer feasibility, aging, and urgent activities. It can be used by warehouse managers and executives who need insight without digging through multiple screens.
+### 17. Manufacturing BOMs, production runs, and service repair jobs
+The platform supports structured Bills of Materials (BOMs) and transactional production runs that consume raw materials, record production wastage, and receive finished goods together, alongside repair jobs for issuing spare parts, tracking consumed spares, and returning unused components.
 
 ### 18. Invoices and commercial operations
 The app includes invoice management for commercial transactions, including invoice number generation, payment status handling, and invoice-level linking to stock movements for operational traceability.
@@ -274,7 +271,7 @@ The frontend is built using React and Vite and includes:
 - Axios for API communication
 - role-aware pages for operational and executive workflows
 
-The client is organized by features such as dashboard, products, warehouses, receipts, deliveries, transfers, audits, intelligence, and settings.
+The client is organized by features such as dashboard, products, warehouses, receipts, deliveries, transfers, audits, billing/payments, production/service jobs, stock planning & forecasting, and settings.
 
 ### Backend
 The backend is built with Node.js and Express. It handles:
@@ -284,7 +281,7 @@ The backend is built with Node.js and Express. It handles:
 - inventory validation and movement processing
 - repository layer and schemas via Mongoose
 - tenant-scoped queries
-- integration endpoints for analytics and intelligence
+- stock planning, forecasting, transfer optimization, and reporting endpoints
 
 ### Database design
 MongoDB is the system’s primary persistence layer. The app models high-level domain entities such as:
@@ -351,11 +348,6 @@ karkhana-flow/
 │   ├── server.js
 │   ├── package.json
 │   └── .env.example
-├── docs/
-│   ├── ADVANCED_FEATURES_PLAN.md
-│   └── API_CONTRACTS.md
-├── generate.js
-├── modify_schemas.js
 ├── README.md
 └── .gitignore
 ```
@@ -384,13 +376,13 @@ karkhana-flow/
 - Helmet and CORS
 - Nodemailer for OTP email flow
 
-### Intelligence layer
-- custom forecasting logic
-- replenishment recommendation engine
-- transfer optimizer
-- scenario simulator
-- AI Copilot with tool-grounded responses
-- optional Groq / Gemini API support for AI assistance
+### Stock Planning & Forecasting layer (`/api/v1/planning`)
+- moving average, weighted moving average, and exponential smoothing demand forecasting (`server/services/forecasting.service.js`)
+- rule-based replenishment recommendation engine (`server/services/replenishment.service.js`)
+- inter-warehouse transfer feasibility optimizer (`server/services/transferOptimizer.service.js`)
+- read-only what-if scenario simulator (`server/services/simulation.service.js`)
+- company- and warehouse-scoped in-memory cache (`server/services/planningCache.service.js`)
+- legacy non-AI `/api/v1/intelligence/*` read/planning endpoints remain aliased for backward compatibility without conversational chat routes
 
 ---
 
@@ -405,10 +397,10 @@ karkhana-flow/
 
 ### Manager flow
 1. Review the executive dashboard and KPI cards.
-2. See critical stockout risks and transfer opportunities.
+2. See critical stockout risks and transfer opportunities in Stock Planning & Forecasting.
 3. Approve pending warehouse transfers.
 4. Monitor aging, valuation, and excess inventory.
-5. Use AI Copilot for risk and operation summaries.
+5. Run what-if scenarios before issuing supplier purchase orders.
 
 ### Admin flow
 1. Create company and workspace structure.
@@ -435,10 +427,7 @@ SMTP_PORT=465
 SMTP_USER=your_email@gmail.com
 SMTP_PASS=your_app_password
 
-# Optional: AI Copilot & Google OAuth
-GROQ_API_KEY=
-GROQ_MODEL=
-GEMINI_API_KEY=
+# Optional: Google OAuth
 GOOGLE_CLIENT_ID=
 
 # Optional: Seed script demo login email (never used automatically by runtime tests)
@@ -575,19 +564,19 @@ KarkhanaFlow is valuable because it solves the gap between raw inventory data an
 - maintain financial accuracy through valuation logic
 - preserve traceability in every commodity movement
 - operate an inventory network with secure team access
-- make better decisions from both analytics and live AI guidance
+- make better decisions from deterministic forecasting and clear replenishment math
 
 ---
 
 ## Future-ready positioning
 
-This project is not just a CRUD inventory tool. It is structured as an operational intelligence product with the foundations needed for:
+This project is not just a CRUD inventory tool. It is structured as an operational platform with the foundations needed for:
 
 - ERP-like inventory workflows
-- warehouse control tower features
-- AI operational recommendations
+- multi-location control tower views
+- rule-based replenishment and transfer optimization
 - purchase planning integration
-- broader analytics across procurement, distribution, and finance
+- broader analytics across procurement, distribution, manufacturing, and finance
 
 It is a strong base for a real-world stock and supply chain system that can grow from warehouse operations into a larger inventory management platform.
 
@@ -595,7 +584,7 @@ It is a strong base for a real-world stock and supply chain system that can grow
 
 ## Project status
 
-KarkhanaFlow is already implemented as a working multi-feature inventory management application with company onboarding, warehouse management, stock operations, valuation, risk intelligence, transfer optimization, AI assistant, invoice support, and audit workflows. It is a full product-ready application architecture that can be used as a foundation for production deployment, further expansion, or enterprise customization.
+KarkhanaFlow is implemented as a multi-feature inventory and business management application with company onboarding, warehouse management, stock operations, valuation, stock planning and forecasting, transfer optimization, GST invoice and payment support, production/BOM, service jobs, and audit workflows.
 
 ---
 

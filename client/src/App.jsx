@@ -33,11 +33,9 @@ import StockAging from './pages/StockAging';
 import StockForecasting from './pages/StockForecasting';
 import InventoryValuation from './pages/InventoryValuation';
 import Reservations from './pages/Reservations';
-import TransferApprovals from './pages/TransferApprovals';
 import AuditList from './pages/AuditList';
 import AuditForm from './pages/AuditForm';
 import AuditReview from './pages/AuditReview';
-import IntelligenceDashboard from './pages/IntelligenceDashboard';
 import CompanyOnboarding from './pages/CompanyOnboarding';
 import TeamManagement from './pages/TeamManagement';
 import Profile from './pages/Profile';
@@ -93,8 +91,8 @@ function App() {
               <Route path="profile" element={<Profile />} />
               <Route path="settings" element={<Settings />} />
 
-              {/* AI Inventory Intelligence */}
-              <Route path="intelligence" element={<IntelligenceDashboard />} />
+              {/* Stock Planning & Forecasting (legacy /intelligence redirects cleanly) */}
+              <Route path="intelligence" element={<Navigate to="/forecasting" replace />} />
 
               {/* Team & Company Management */}
               <Route path="team" element={<TeamManagement />} />
@@ -117,10 +115,12 @@ function App() {
               <Route path="purchase-orders" element={<PurchaseOrders />} />
               <Route path="suppliers" element={<PurchaseOrders defaultTab="suppliers" />} />
               <Route path="production" element={<ProductionRuns />} />
+              <Route path="boms" element={<ProductionRuns defaultTab="boms" />} />
               <Route path="service-jobs" element={<ServiceJobs />} />
               <Route path="deliveries" element={<Deliveries />} />
               <Route path="deliveries/new" element={<DeliveryForm />} />
               <Route path="invoices" element={<Invoices />} />
+              <Route path="payments" element={<Invoices defaultView="payments" />} />
               <Route path="transfers" element={<Transfers />} />
               <Route path="transfers/new" element={<TransferForm />} />
               <Route path="adjustments" element={<Adjustments />} />

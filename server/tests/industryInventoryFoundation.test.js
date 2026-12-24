@@ -497,4 +497,41 @@ describe('Industry-Specific Inventory Foundation (Presets, Tracking Modes, Varia
     expect(layersAfter).toEqual(layersBefore);
     expect(ledgerAfter).toEqual(ledgerBefore);
   });
+
+  it('6. Keeps frontend and backend industryPresets definitions synchronized as a single source of truth', () => {
+    const fs = require('fs');
+    const path = require('path');
+    const serverPresets = require('../config/industryPresets');
+
+    const clientFile = fs.readFileSync(
+      path.resolve(__dirname, '../../client/src/config/industryPresets.js'),
+      'utf8'
+    );
+    const transformed = clientFile
+      .replace(/export const /g, 'const ')
+      .concat('\nreturn { TRACKING_MODES, INDUSTRY_PRESETS };');
+    const clientPresets = new Function(transformed)();
+
+    expect(Object.keys(clientPresets.INDUSTRY_PRESETS)).toEqual(Object.keys(serverPresets.INDUSTRY_PRESETS));
+    expect(Object.keys(clientPresets.TRACKING_MODES)).toEqual(Object.keys(serverPresets.TRACKING_MODES));
+
+    for (const [code, sDef] of Object.entries(serverPresets.INDUSTRY_PRESETS)) {
+      const cDef = clientPresets.INDUSTRY_PRESETS[code];
+      expect(cDef.code).toBe(sDef.code);
+      expect(cDef.label).toBe(sDef.label);
+      expect(cDef.tagline).toBe(sDef.tagline);
+      expect(cDef.defaults).toEqual(sDef.defaults);
+      expect(cDef.recommendedTrackingModes).toEqual(sDef.recommendedTrackingModes);
+      expect(cDef.emphasizeVariants).toBe(sDef.emphasizeVariants);
+      expect(cDef.variantExamples).toEqual(sDef.variantExamples);
+    }
+
+    for (const [code, sMode] of Object.entries(serverPresets.TRACKING_MODES)) {
+      const cMode = clientPresets.TRACKING_MODES[code];
+      expect(cMode.code).toBe(sMode.code);
+      expect(cMode.label).toBe(sMode.label);
+      expect(cMode.shortLabel).toBe(sMode.shortLabel);
+      expect(cMode.readyForDailyUse).toBe(sMode.readyForDailyUse);
+    }
+  });
 });

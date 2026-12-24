@@ -2,7 +2,6 @@ import React, { useState, useEffect, useRef } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { Eye, EyeOff, BarChart3, Boxes, Warehouse, Key, Lock, ArrowRight } from "lucide-react";
-import { motion } from "motion/react";
 import { GoogleLogin } from '@react-oauth/google';
 import toast from 'react-hot-toast';
 import { parseApiError, focusFirstError } from '../../lib/api';
@@ -335,11 +334,7 @@ export default function Login() {
         <div className="absolute bottom-0 -left-16 h-80 w-80 rounded-full bg-brand-400/15 blur-3xl pointer-events-none" />
 
         <div className="relative z-10">
-          <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.6 }}
-          >
+          <div className="animate-in fade-in duration-300">
             <div className="mb-10">
               <img
                 src="/brand/karkhanaflow-logo.png"
@@ -353,15 +348,12 @@ export default function Login() {
             <p className="mt-4 text-base text-cream/75 max-w-md leading-relaxed">
               From receipts to deliveries, stock aging to smart audits — KarkhanaFlow gives your team total control.
             </p>
-          </motion.div>
+          </div>
 
           <div className="mt-10 space-y-5">
-            {FEATURES.map((f, i) => (
-              <motion.div
+            {FEATURES.map((f) => (
+              <div
                 key={f.title}
-                initial={{ opacity: 0, x: -20 }}
-                animate={{ opacity: 1, x: 0 }}
-                transition={{ duration: 0.5, delay: 0.15 + i * 0.12 }}
                 className="flex items-start gap-4"
               >
                 <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand-500/20 border border-brand-400/25 backdrop-blur">
@@ -371,16 +363,13 @@ export default function Login() {
                   <p className="text-sm font-bold text-cream">{f.title}</p>
                   <p className="mt-0.5 text-xs text-cream/65">{f.desc}</p>
                 </div>
-              </motion.div>
+              </div>
             ))}
           </div>
         </div>
 
         {/* Testimonial */}
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.6, delay: 0.5 }}
+        <div
           className="relative z-10 rounded-3xl border border-white/10 bg-white/[0.04] backdrop-blur-sm p-6"
         >
           <p className="text-sm text-cream/90 leading-relaxed">
@@ -397,7 +386,7 @@ export default function Login() {
               <p className="text-xs text-cream/60">Supply Chain Director</p>
             </div>
           </div>
-        </motion.div>
+        </div>
       </div>
     </div>
   );

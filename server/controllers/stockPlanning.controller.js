@@ -1,25 +1,24 @@
 const asyncHandler = require('express-async-handler');
 const { getAllReplenishmentRecommendations } = require('../services/replenishment.service');
 const { getAllTransferOpportunities, createTransferProposal } = require('../services/transferOptimizer.service');
-const { getDailyDemandSeries, generateForecast } = require('./../services/forecasting.service');
+const { getDailyDemandSeries, generateForecast } = require('../services/forecasting.service');
 const { runInventorySimulation } = require('../services/simulation.service');
-const { handleCopilotChat } = require('../services/copilot.service');
-const intelligenceCache = require('../services/intelligenceCache.service');
+const planningCache = require('../services/planningCache.service');
 const Warehouse = require('../models/Warehouse');
 const Product = require('../models/Product');
 const { getWarehouseScope, assertWarehouseAccess } = require('../middleware/auth.middleware');
 
-// @desc    Get high-level intelligence KPIs and risk summary
-// @route   GET /api/v1/intelligence/overview
+// @desc    Get high-level stock planning KPIs and risk summary
+// @route   GET /api/v1/planning/overview
 // @access  Private
 const getOverview = asyncHandler(async (req, res) => {
   const forceRefresh = req.query.refresh === 'true' || req.headers['x-refresh'] === 'true';
   const companyId = req.company._id;
   const scope = getWarehouseScope(req);
-  const scopePrefix = intelligenceCache.buildScopePrefix(companyId, scope.allowedWarehouseIds);
+  const scopePrefix = planningCache.buildScopePrefix(companyId, scope.allowedWarehouseIds);
   const cacheKey = `${scopePrefix}:overview`;
 
-  const { data, fromCache, cachedAt } = await intelligenceCache.fetchOrCompute(
+  const { data, fromCache, cachedAt } = await planningCache.fetchOrCompute(
     cacheKey,
     async () => {
       const recommendations = await getAllReplenishmentRecommendations({
@@ -78,7 +77,7 @@ const getOverview = asyncHandler(async (req, res) => {
 });
 
 // @desc    Get prioritized replenishment recommendations
-// @route   GET /api/v1/intelligence/recommendations
+// @route   GET /api/v1/planning/recommendations
 // @access  Private
 const getRecommendations = asyncHandler(async (req, res) => {
   const { warehouse, product, riskCategory, refresh } = req.query;
@@ -90,10 +89,10 @@ const getRecommendations = asyncHandler(async (req, res) => {
     assertWarehouseAccess(scope, warehouse);
   }
 
-  const scopePrefix = intelligenceCache.buildScopePrefix(companyId, scope.allowedWarehouseIds);
+  const scopePrefix = planningCache.buildScopePrefix(companyId, scope.allowedWarehouseIds);
   const filterKey = `${scopePrefix}:recs:${warehouse || 'all'}:${product || 'all'}:${riskCategory || 'all'}`;
 
-  const { data } = await intelligenceCache.fetchOrCompute(
+  const { data } = await planningCache.fetchOrCompute(
     filterKey,
     async () => {
       const filter = {
@@ -120,7 +119,7 @@ const getRecommendations = asyncHandler(async (req, res) => {
 });
 
 // @desc    Get detailed forecast and backtest evaluation for a product
-// @route   GET /api/v1/intelligence/forecast/:productId
+// @route   GET /api/v1/planning/forecast/:productId
 // @access  Private
 const getProductForecast = asyncHandler(async (req, res) => {
   const { productId } = req.params;
@@ -156,9 +155,9 @@ const getProductForecast = asyncHandler(async (req, res) => {
     throw new Error('No permitted active warehouse found');
   }
 
-  const scopePrefix = intelligenceCache.buildScopePrefix(companyId, scope.allowedWarehouseIds);
+  const scopePrefix = planningCache.buildScopePrefix(companyId, scope.allowedWarehouseIds);
   const cacheKey = `${scopePrefix}:forecast:${productId}:${targetWarehouse}:${window}`;
-  const { data } = await intelligenceCache.fetchOrCompute(
+  const { data } = await planningCache.fetchOrCompute(
     cacheKey,
     async () => {
       const series = await getDailyDemandSeries(productId, targetWarehouse, parseInt(window), companyId);
@@ -179,16 +178,16 @@ const getProductForecast = asyncHandler(async (req, res) => {
 });
 
 // @desc    Get all multi-warehouse transfer optimization opportunities
-// @route   GET /api/v1/intelligence/transfers
+// @route   GET /api/v1/planning/transfers
 // @access  Private
 const getTransfers = asyncHandler(async (req, res) => {
   const forceRefresh = req.query.refresh === 'true' || req.headers['x-refresh'] === 'true';
   const companyId = req.company._id;
   const scope = getWarehouseScope(req);
-  const scopePrefix = intelligenceCache.buildScopePrefix(companyId, scope.allowedWarehouseIds);
+  const scopePrefix = planningCache.buildScopePrefix(companyId, scope.allowedWarehouseIds);
   const cacheKey = `${scopePrefix}:transfers`;
 
-  const { data } = await intelligenceCache.fetchOrCompute(
+  const { data } = await planningCache.fetchOrCompute(
     cacheKey,
     async () => {
       return await getAllTransferOpportunities(null, {
@@ -204,19 +203,19 @@ const getTransfers = asyncHandler(async (req, res) => {
   res.json(data);
 });
 
-// @desc    Purge intelligence in-memory cache for the active company
-// @route   POST /api/v1/intelligence/refresh
+// @desc    Purge planning in-memory cache for the active company
+// @route   POST /api/v1/planning/refresh
 // @access  Private
-const refreshIntelligence = asyncHandler(async (req, res) => {
-  intelligenceCache.invalidateCompany(req.company._id);
+const refreshPlanning = asyncHandler(async (req, res) => {
+  planningCache.invalidateCompany(req.company._id);
   res.json({
     success: true,
-    message: 'AI Intelligence cache cleared for active company. Next reload will compute fresh telemetry.'
+    message: 'Stock planning cache cleared for active company. Next reload will compute fresh telemetry.'
   });
 });
 
 // @desc    Propose an inter-warehouse transfer (creates draft operation requiring approval)
-// @route   POST /api/v1/intelligence/transfers/propose
+// @route   POST /api/v1/planning/transfers/propose
 // @access  Private
 const proposeTransfer = asyncHandler(async (req, res) => {
   const { productId, sourceWarehouseId, destinationWarehouseId, quantity, reason } = req.body;
@@ -253,8 +252,7 @@ const proposeTransfer = asyncHandler(async (req, res) => {
     reason
   });
 
-  // Invalidate intelligence cache only for the active company
-  intelligenceCache.invalidateCompany(companyId);
+  planningCache.invalidateCompany(companyId);
 
   res.status(201).json({
     message: 'Transfer proposal created and submitted for Admin / Manager approval',
@@ -263,7 +261,7 @@ const proposeTransfer = asyncHandler(async (req, res) => {
 });
 
 // @desc    Run What-If scenario simulation
-// @route   POST /api/v1/intelligence/simulate
+// @route   POST /api/v1/planning/simulate
 // @access  Private
 const simulateScenario = asyncHandler(async (req, res) => {
   const { productId, warehouseId, horizonDays, customQuantity, sourceWarehouseId } = req.body;
@@ -301,31 +299,12 @@ const simulateScenario = asyncHandler(async (req, res) => {
   res.json(simulation);
 });
 
-// @desc    Conversational AI Copilot Chat
-// @route   POST /api/v1/intelligence/copilot/chat
-// @access  Private
-const copilotChat = asyncHandler(async (req, res) => {
-  const { message } = req.body;
-  if (!message) {
-    res.status(400);
-    throw new Error('Message is required');
-  }
-
-  const scope = getWarehouseScope(req);
-  const result = await handleCopilotChat(message, {
-    companyId: req.company._id,
-    allowedWarehouseIds: scope.allowedWarehouseIds
-  });
-  res.json(result);
-});
-
 module.exports = {
   getOverview,
   getRecommendations,
   getProductForecast,
   getTransfers,
-  refreshIntelligence,
+  refreshPlanning,
   proposeTransfer,
-  simulateScenario,
-  copilotChat
+  simulateScenario
 };

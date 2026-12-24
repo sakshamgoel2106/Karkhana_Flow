@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Bookmark, Box, CheckCircle, XCircle, Clock, ShieldCheck, ArrowRight } from 'lucide-react';
+import { Bookmark, Box, CheckCircle, XCircle, ArrowRight } from 'lucide-react';
 import api from '../lib/api';
 import FeatureGuide from '../components/FeatureGuide';
 import toast from 'react-hot-toast';

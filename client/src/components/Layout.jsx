@@ -1,16 +1,16 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Outlet, Link, useNavigate, useLocation } from 'react-router-dom';
-import { 
-  Package, MapPin, BarChart3, LayoutDashboard, 
-  ArrowDownToLine, ArrowUpFromLine, ArrowRightLeft, Sliders, 
+import {
+  Package, MapPin, BarChart3, LayoutDashboard,
+  ArrowDownToLine, ArrowUpFromLine, ArrowRightLeft, Sliders,
   LogOut, UserCircle, BookOpen, Menu, X, Hash, Layers, ClipboardList,
-  Clock, TrendingUp, DollarSign, Bookmark, CheckSquare, ClipboardCheck,
-  Search, Bell, Settings, Brain, Sparkles, Users, Building2, Receipt,
-  ChevronRight, ChevronLeft, Command, Plus, ShieldCheck, Zap, ExternalLink, Factory, Wrench
+  Clock, TrendingUp, DollarSign, Bookmark, ClipboardCheck,
+  Search, Bell, Settings, Users, Building2, Receipt, CreditCard,
+  ChevronRight, ChevronLeft, Plus, Factory, Wrench, Truck
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import api from '../lib/api';
 import toast from 'react-hot-toast';
-import AICopilotWidget from './AICopilotWidget';
 
 const Layout = () => {
   const { user, company, role, logout } = useAuth();
@@ -26,33 +26,39 @@ const Layout = () => {
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const [isQuickAddOpen, setIsQuickAddOpen] = useState(false);
   
-  // Real-world dynamic supply chain notifications
-  const [notifications, setNotifications] = useState([
-    {
-      id: 1,
-      title: "Low Stock Alert: Mumbai Hub",
-      message: "EV Battery Pack 48V (SKU: BAT-EV-48V) dropped below safety threshold (8 units left).",
-      time: "10m ago",
-      type: "warning",
-      unread: true
-    },
-    {
-      id: 2,
-      title: "Transfer Pending Approval",
-      message: "Delhi Hub requested 150 units of Solar Inverters from Bhiwandi Hub.",
-      time: "35m ago",
-      type: "info",
-      unread: true
-    },
-    {
-      id: 3,
-      title: "Inbound Receipt Validated",
-      message: "PO #RCP-8842 with 200 Industrial Sensors received into Bengaluru Facility.",
-      time: "2h ago",
-      type: "success",
-      unread: false
-    }
-  ]);
+  const [notifications, setNotifications] = useState([]);
+  const [readNotifIds, setReadNotifIds] = useState(new Set());
+
+  useEffect(() => {
+    let cancelled = false;
+    const loadNotifications = async () => {
+      if (!company?._id) {
+        setNotifications([]);
+        return;
+      }
+      try {
+        const res = await api.get('/inventory/operations');
+        if (cancelled) return;
+        const ops = Array.isArray(res.data) ? res.data : [];
+        const liveAlerts = ops
+          .filter((op) => op.type === 'TRANSFER' && op.approvalStatus === 'PENDING')
+          .slice(0, 5)
+          .map((op) => ({
+            id: op._id,
+            title: 'Transfer Pending Approval',
+            message: `${op.sourceWarehouse?.name || 'Source'} -> ${op.destinationWarehouse?.name || 'Destination'} (${(op.items || []).length} line item${(op.items || []).length === 1 ? '' : 's'})`,
+            time: new Date(op.createdAt).toLocaleDateString('en-IN'),
+            unread: !readNotifIds.has(op._id),
+            link: '/transfers?tab=approvals'
+          }));
+        setNotifications(liveAlerts);
+      } catch {
+        if (!cancelled) setNotifications([]);
+      }
+    };
+    loadNotifications();
+    return () => { cancelled = true; };
+  }, [company?._id]);
   
   const searchInputRef = useRef(null);
   const searchRef = useRef(null);
@@ -106,6 +112,7 @@ const Layout = () => {
   };
 
   const markAllRead = () => {
+    setReadNotifIds(new Set(notifications.map((n) => n.id)));
     setNotifications(prev => prev.map(n => ({ ...n, unread: false })));
   };
 
@@ -113,70 +120,110 @@ const Layout = () => {
   const isManager = role === 'MANAGER' || user?.role === 'MANAGER' || isCompanyAdmin;
   const displayRoleLabel = isCompanyAdmin ? 'Company Admin' : (isManager ? 'Manager' : 'Worker');
 
-  const navLinks = [
-    { to: "/", icon: <LayoutDashboard size={18} />, label: "Dashboard" },
-    { to: "/intelligence", icon: <Brain size={18} className="text-brand-400" />, label: "AI Intelligence", badge: "AI" },
-    ...(isManager ? [{ to: "/team", icon: <Users size={18} />, label: "Team & Access" }] : []),
-    { to: "/products", icon: <Package size={18} />, label: "Products Master" },
-    { to: "/warehouses", icon: <MapPin size={18} />, label: "Warehouses" },
-    { to: "/stock-overview", icon: <BarChart3 size={18} />, label: "Stock Matrix" },
-    { to: "/serials", icon: <Hash size={18} />, label: "Serial Lookup" },
-    { to: "/lots", icon: <Layers size={18} />, label: "Lots & Expiry" },
-    ...(isManager ? [{ to: "/ledger", icon: <BookOpen size={18} />, label: "Stock Ledger" }] : []),
-  ];
-
-  const operationLinks = [
-    { to: "/purchase-orders", icon: <ClipboardList size={18} />, label: "Purchase Orders" },
-    { to: "/production", icon: <Factory size={18} />, label: "Production & BOM" },
-    { to: "/service-jobs", icon: <Wrench size={18} />, label: "Service Jobs" },
-    { to: "/receipts", icon: <ArrowDownToLine size={18} />, label: "Receipts" },
-    { to: "/deliveries", icon: <ArrowUpFromLine size={18} />, label: "Deliveries" },
-    { to: "/invoices", icon: <Receipt size={18} className="text-emerald-400" />, label: "Billing & Invoices", badge: "GST" },
-    { to: "/transfers", icon: <ArrowRightLeft size={18} />, label: "Transfers" },
-    { to: "/adjustments", icon: <Sliders size={18} />, label: "Adjustments" },
-  ];
-
-  const advancedLinks = [
-    ...(isManager ? [
-      { to: "/aging", icon: <Clock size={18} />, label: "Stock Aging" },
-      { to: "/forecasting", icon: <TrendingUp size={18} />, label: "Forecasting" },
-      { to: "/valuation", icon: <DollarSign size={18} />, label: "Valuation" },
-    ] : []),
-    { to: "/reservations", icon: <Bookmark size={18} />, label: "Reservations" },
-    { to: "/audits", icon: <ClipboardCheck size={18} />, label: "Smart Audits" },
-    { to: "/settings", icon: <Settings size={18} />, label: "Company Settings" },
+  const navSections = [
+    {
+      label: 'Dashboard',
+      items: [
+        { to: '/', icon: <LayoutDashboard size={18} />, label: 'Dashboard' },
+      ],
+    },
+    {
+      label: 'Inventory',
+      items: [
+        { to: '/products', icon: <Package size={18} />, label: 'Products' },
+        { to: '/warehouses', icon: <MapPin size={18} />, label: 'Warehouses' },
+        { to: '/stock-overview', icon: <BarChart3 size={18} />, label: 'Stock Overview' },
+        { to: '/serials', icon: <Hash size={18} />, label: 'Serial Numbers' },
+        { to: '/lots', icon: <Layers size={18} />, label: 'Lots & Expiry' },
+        ...(isManager ? [{ to: '/ledger', icon: <BookOpen size={18} />, label: 'Stock Ledger' }] : []),
+      ],
+    },
+    {
+      label: 'Purchases',
+      items: [
+        { to: '/purchase-orders', icon: <ClipboardList size={18} />, label: 'Purchase Orders' },
+        { to: '/suppliers', icon: <Truck size={18} />, label: 'Suppliers' },
+        { to: '/receipts', icon: <ArrowDownToLine size={18} />, label: 'Goods Receipts' },
+      ],
+    },
+    {
+      label: 'Sales & Billing',
+      items: [
+        { to: '/deliveries', icon: <ArrowUpFromLine size={18} />, label: 'Deliveries' },
+        { to: '/invoices', icon: <Receipt size={18} className="text-emerald-400" />, label: 'Invoices' },
+        { to: '/payments', icon: <CreditCard size={18} />, label: 'Payments and Returns' },
+      ],
+    },
+    {
+      label: 'Stock Operations',
+      items: [
+        { to: '/transfers', icon: <ArrowRightLeft size={18} />, label: 'Transfers and Approvals' },
+        { to: '/adjustments', icon: <Sliders size={18} />, label: 'Adjustments' },
+        { to: '/reservations', icon: <Bookmark size={18} />, label: 'Reservations' },
+        { to: '/audits', icon: <ClipboardCheck size={18} />, label: 'Stock Audits' },
+      ],
+    },
+    {
+      label: 'Manufacturing & Service',
+      items: [
+        { to: '/production', icon: <Factory size={18} />, label: 'Production Runs' },
+        { to: '/boms', icon: <Layers size={18} />, label: 'Bill of Materials' },
+        { to: '/service-jobs', icon: <Wrench size={18} />, label: 'Service Jobs' },
+      ],
+    },
+    ...(isManager
+      ? [
+          {
+            label: 'Reports',
+            items: [
+              { to: '/aging', icon: <Clock size={18} />, label: 'Stock Aging' },
+              { to: '/valuation', icon: <DollarSign size={18} />, label: 'Inventory Valuation' },
+              { to: '/forecasting', icon: <TrendingUp size={18} />, label: 'Stock Planning & Forecasting' },
+            ],
+          },
+        ]
+      : []),
+    {
+      label: 'Administration',
+      items: [
+        ...(isManager ? [{ to: '/team', icon: <Users size={18} />, label: 'Team Management' }] : []),
+        { to: '/settings', icon: <Settings size={18} />, label: 'Company Settings' },
+        { to: '/profile', icon: <UserCircle size={18} />, label: 'My Profile' },
+      ],
+    },
   ];
 
   // Derive current page title for breadcrumb
   const getCurrentPageTitle = () => {
     const path = location.pathname;
-    if (path === '/') return 'Executive Dashboard';
-    if (path.startsWith('/intelligence')) return 'AI Inventory Intelligence';
-    if (path.startsWith('/team')) return 'Team & Access Control';
-    if (path.startsWith('/products')) return 'Product Master Catalog';
-    if (path.startsWith('/warehouses')) return 'Warehouses & Facilities';
-    if (path.startsWith('/stock-overview')) return 'Multi-Hub Inventory Matrix';
-    if (path.startsWith('/serials')) return 'Serial Number Traceability';
-    if (path.startsWith('/lots')) return 'Lots & Expiry Traceability';
-    if (path.startsWith('/ledger')) return 'Stock Ledger & Audit Trail';
-    if (path.startsWith('/purchase-orders')) return 'Suppliers & Purchase Orders';
-    if (path.startsWith('/suppliers')) return 'Suppliers & Purchase Orders';
-    if (path.startsWith('/production')) return 'Production & Bills of Materials';
-    if (path.startsWith('/service-jobs')) return 'Service & Repair Jobs';
-    if (path.startsWith('/receipts')) return 'Inbound Goods Receipts';
-    if (path.startsWith('/deliveries')) return 'Outbound Deliveries';
-    if (path.startsWith('/invoices')) return 'GST Billing & Invoices';
-    if (path.startsWith('/transfers')) return 'Inter-Warehouse Transfers';
+    if (path === '/') return 'Dashboard';
+    if (path.startsWith('/team')) return 'Team Management';
+    if (path.startsWith('/products')) return 'Products';
+    if (path.startsWith('/warehouses')) return 'Warehouses';
+    if (path.startsWith('/stock-overview')) return 'Stock Overview';
+    if (path.startsWith('/serials')) return 'Serial Numbers';
+    if (path.startsWith('/lots')) return 'Lots & Expiry';
+    if (path.startsWith('/ledger')) return 'Stock Ledger';
+    if (path.startsWith('/purchase-orders')) return 'Purchase Orders';
+    if (path.startsWith('/suppliers')) return 'Suppliers';
+    if (path.startsWith('/production')) return 'Production Runs';
+    if (path.startsWith('/boms')) return 'Bill of Materials';
+    if (path.startsWith('/service-jobs')) return 'Service Jobs';
+    if (path.startsWith('/receipts')) return 'Goods Receipts';
+    if (path.startsWith('/deliveries')) return 'Deliveries';
+    if (path.startsWith('/invoices')) return 'Invoices';
+    if (path.startsWith('/payments')) return 'Payments & Returns';
+    if (path.startsWith('/transfers')) return 'Transfers & Approvals';
     if (path.startsWith('/adjustments')) return 'Stock Adjustments';
-    if (path.startsWith('/aging')) return 'Stock Aging Analysis';
-    if (path.startsWith('/forecasting')) return 'Demand Forecasting';
-    if (path.startsWith('/valuation')) return 'FIFO Inventory Valuation';
-    if (path.startsWith('/reservations')) return 'Stock Reservations (ATP)';
-    if (path.startsWith('/approvals')) return 'Transfer Approvals';
-    if (path.startsWith('/audits')) return 'Smart Stock Audits';
+    if (path.startsWith('/aging')) return 'Stock Aging';
+    if (path.startsWith('/forecasting') || path.startsWith('/intelligence')) return 'Stock Planning & Forecasting';
+    if (path.startsWith('/valuation')) return 'Inventory Valuation';
+    if (path.startsWith('/reservations')) return 'Stock Reservations';
+    if (path.startsWith('/approvals')) return 'Transfers & Approvals';
+    if (path.startsWith('/audits')) return 'Stock Audits';
     if (path.startsWith('/profile')) return 'My Profile';
-    if (path.startsWith('/settings')) return 'Enterprise Settings';
-    return 'KarkhanaFlow Command Center';
+    if (path.startsWith('/settings')) return 'Company Settings';
+    return 'KarkhanaFlow';
   };
 
   const NavItem = ({ to, icon, label, badge }) => {
@@ -202,9 +249,7 @@ const Layout = () => {
           <span className={`${sidebarCollapsed ? 'md:hidden' : ''} text-[10px] font-extrabold px-1.5 py-0.5 rounded-md uppercase tracking-wider ${
             isActive
               ? 'bg-white/20 text-cream'
-              : badge === 'AI'
-                ? 'bg-brand-500/20 text-brand-300 border border-brand-400/25'
-                : 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/25'
+              : 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/25'
           }`}>
             {badge}
           </span>
@@ -267,25 +312,19 @@ const Layout = () => {
 
         {/* Navigation Section */}
         <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto custom-scrollbar">
-          <div className={`px-3 pb-1.5 pt-1 ${sidebarCollapsed ? 'md:hidden' : ''}`}>
-            <span className="text-[10px] font-extrabold uppercase tracking-widest text-espresso-400">Core Network</span>
-          </div>
-          {navLinks.map(link => (
-            <NavItem key={link.to} {...link} />
-          ))}
-
-          <div className={`pt-5 pb-1.5 px-3 ${sidebarCollapsed ? 'md:hidden' : ''}`}>
-            <span className="text-[10px] font-extrabold uppercase tracking-widest text-espresso-400">Operations &amp; Logistics</span>
-          </div>
-          {operationLinks.map(link => (
-            <NavItem key={link.to} {...link} />
-          ))}
-
-          <div className={`pt-5 pb-1.5 px-3 ${sidebarCollapsed ? 'md:hidden' : ''}`}>
-            <span className="text-[10px] font-extrabold uppercase tracking-widest text-espresso-400">Analytics &amp; Governance</span>
-          </div>
-          {advancedLinks.map(link => (
-            <NavItem key={link.to} {...link} />
+          {navSections.map((section, idx) => (
+            <div key={section.label} className={idx > 0 ? 'pt-4' : ''}>
+              <div className={`px-3 pb-1.5 ${sidebarCollapsed ? 'md:hidden' : ''}`}>
+                <span className="text-[10px] font-extrabold uppercase tracking-widest text-espresso-400">
+                  {section.label}
+                </span>
+              </div>
+              <div className="space-y-1">
+                {section.items.map((link) => (
+                  <NavItem key={link.to} {...link} />
+                ))}
+              </div>
+            </div>
           ))}
         </nav>
 
@@ -491,31 +530,43 @@ const Layout = () => {
                   </div>
 
                   <div className="max-h-80 overflow-y-auto divide-y divide-espresso-100 custom-scrollbar">
-                    {notifications.map((notif) => (
-                      <div
-                        key={notif.id}
-                        className={`px-4 py-3 hover:bg-espresso-50 transition-colors cursor-pointer ${
-                          notif.unread ? 'bg-brand-50/40' : ''
-                        }`}
-                      >
-                        <div className="flex items-start justify-between gap-2">
-                          <p className="text-xs font-bold text-espresso-900 leading-tight">{notif.title}</p>
-                          <span className="text-[10px] text-espresso-400 shrink-0">{notif.time}</span>
-                        </div>
-                        <p className="text-xs text-espresso-600 mt-1 leading-snug">{notif.message}</p>
+                    {notifications.length === 0 ? (
+                      <div className="px-4 py-6 text-center text-xs text-espresso-500">
+                        No pending operational alerts in this workspace.
                       </div>
-                    ))}
+                    ) : (
+                      notifications.map((notif) => (
+                        <div
+                          key={notif.id}
+                          onClick={() => {
+                            if (notif.link) navigate(notif.link);
+                            setIsNotifOpen(false);
+                          }}
+                          className={`px-4 py-3 hover:bg-espresso-50 transition-colors cursor-pointer ${
+                            notif.unread ? 'bg-brand-50/40' : ''
+                          }`}
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <p className="text-xs font-bold text-espresso-900 leading-tight">{notif.title}</p>
+                            <span className="text-[10px] text-espresso-400 shrink-0">{notif.time}</span>
+                          </div>
+                          <p className="text-xs text-espresso-600 mt-1 leading-snug">{notif.message}</p>
+                        </div>
+                      ))
+                    )}
                   </div>
 
-                  <div className="px-4 py-2 border-t border-espresso-100 bg-espresso-50/70 text-center">
-                    <Link
-                      to="/intelligence"
-                      onClick={() => setIsNotifOpen(false)}
-                      className="text-xs font-bold text-brand-600 hover:text-brand-700 inline-flex items-center gap-1"
-                    >
-                      <Brain size={13} /> View AI Supply Chain Forecasts
-                    </Link>
-                  </div>
+                  {isManager && (
+                    <div className="px-4 py-2 border-t border-espresso-100 bg-espresso-50/70 text-center">
+                      <Link
+                        to="/forecasting"
+                        onClick={() => setIsNotifOpen(false)}
+                        className="text-xs font-bold text-brand-600 hover:text-brand-700 inline-flex items-center gap-1"
+                      >
+                        <TrendingUp size={13} /> View Stock Planning &amp; Forecasting
+                      </Link>
+                    </div>
+                  )}
                 </div>
               )}
             </div>
@@ -587,9 +638,6 @@ const Layout = () => {
             <Outlet />
           </div>
         </main>
-
-        {/* Global Floating AI Copilot Chatbot */}
-        <AICopilotWidget />
       </div>
     </div>
   );

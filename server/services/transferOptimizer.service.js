@@ -313,7 +313,7 @@ const createTransferProposal = async ({ productId, sourceWarehouseId, destinatio
     }],
     status: 'DRAFT',
     approvalStatus: 'PENDING',
-    approvalReason: reason || 'AI Replenishment Optimization proposal',
+    approvalReason: reason || 'Stock Planning Transfer Optimization proposal',
     createdBy: userId
   });
 
