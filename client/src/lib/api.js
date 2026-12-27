@@ -1,5 +1,6 @@
 import axios from 'axios';
 import { parseApiError, focusFirstError, isFractionalUnit } from './errorHelper';
+import { getActiveCompanyId } from './companyWorkspace';
 
 const apiBase = import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000/api/v1';
 const apiOrigin = apiBase.replace(/\/api\/v1\/?$/, '');
@@ -30,17 +31,21 @@ const api = axios.create({
   timeout: 15000,
 });
 
-// Interceptor to attach JWT token and active company header
+// Interceptor to attach JWT token and tab-isolated active company header
 api.interceptors.request.use((config) => {
   const token = localStorage.getItem('token');
   if (token) {
     config.headers.Authorization = `Bearer ${token}`;
   }
-  const companyId = localStorage.getItem('companyId');
-  if (companyId && /^[0-9a-fA-F]{24}$/.test(companyId)) {
-    config.headers['x-company-id'] = companyId;
-  } else if (companyId) {
-    localStorage.removeItem('companyId');
+  const hasExplicitHeader =
+    config.headers &&
+    Object.prototype.hasOwnProperty.call(config.headers, 'x-company-id') &&
+    config.headers['x-company-id'];
+  if (!hasExplicitHeader) {
+    const companyId = getActiveCompanyId();
+    if (companyId) {
+      config.headers['x-company-id'] = companyId;
+    }
   }
   return config;
 });

@@ -5,7 +5,7 @@ import {
   Tag, Clock, ShieldCheck, Filter, X, ChevronRight, GitBranch 
 } from 'lucide-react';
 import api, { parseApiError } from '../lib/api';
-import { useAuth } from '../context/AuthContext';
+import { usePermissions } from '../hooks/usePermissions';
 import FeatureGuide from '../components/FeatureGuide';
 import BulkImportModal from '../components/BulkImportModal';
 import LoadErrorState from '../components/LoadErrorState';
@@ -13,9 +13,9 @@ import toast from 'react-hot-toast';
 import { getTrackingModeMeta } from '../config/industryPresets';
 
 const Products = () => {
-  const { user, role } = useAuth();
-  const isCompanyAdmin = role === 'COMPANY_ADMIN' || role === 'ADMIN' || user?.role === 'COMPANY_ADMIN' || user?.role === 'ADMIN';
-  const isManager = role === 'MANAGER' || user?.role === 'MANAGER' || isCompanyAdmin;
+  const { can } = usePermissions();
+  const canCreateOrEditProduct = can('products.create') || can('products.update');
+  const canDeleteProduct = can('products.delete');
 
   const [products, setProducts] = useState([]);
   const [categoriesList, setCategoriesList] = useState([]);
@@ -124,7 +124,7 @@ const Products = () => {
             proTip="Workers have read-only access to verify product specifications during physical counts and dispatches."
           />
 
-          {isManager && (
+          {can('products.create') && (
             <div className="flex items-center gap-2">
               <button
                 onClick={() => setShowBulkModal(true)}
@@ -341,7 +341,7 @@ const Products = () => {
                     </td>
 
                     <td className="px-5 py-3.5 whitespace-nowrap text-right space-x-1">
-                      {isManager && !product.parentProduct && (
+                      {can('products.create') && !product.parentProduct && (
                         <Link
                           to={`/products/new?parentProductId=${product._id}`}
                           className="p-1.5 hover:bg-indigo-50 text-indigo-600 rounded-lg inline-flex items-center transition-colors"
@@ -350,7 +350,7 @@ const Products = () => {
                           <GitBranch size={15} />
                         </Link>
                       )}
-                      {isManager && (
+                      {can('products.update') && (
                         <Link 
                           to={`/products/${product._id}/edit`} 
                           className="p-1.5 hover:bg-indigo-50 text-indigo-600 rounded-lg inline-flex items-center transition-colors"
@@ -359,7 +359,7 @@ const Products = () => {
                           <Edit size={16} />
                         </Link>
                       )}
-                      {isCompanyAdmin && (
+                      {canDeleteProduct && (
                         <button 
                           onClick={() => handleDelete(product._id, product.name)} 
                           className="p-1.5 hover:bg-rose-50 text-rose-600 rounded-lg inline-flex items-center transition-colors"
@@ -368,7 +368,9 @@ const Products = () => {
                           <Trash2 size={16} />
                         </button>
                       )}
-                      {!isManager && <span className="text-slate-400 text-xs italic">View only</span>}
+                      {!canCreateOrEditProduct && !canDeleteProduct && (
+                        <span className="text-slate-400 text-xs italic">View only</span>
+                      )}
                     </td>
                   </tr>
                 ))}

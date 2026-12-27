@@ -2,6 +2,8 @@ require('dotenv').config({ path: require('path').resolve(__dirname, '../.env') }
 const mongoose = require('mongoose');
 const Company = require('../models/Company');
 const Membership = require('../models/Membership');
+const User = require('../models/User');
+const Warehouse = require('../models/Warehouse');
 
 const isApplyMode = process.argv.includes('--apply');
 
@@ -75,6 +77,29 @@ const runEnterpriseUpgradeMigration = async ({ apply = false } = {}) => {
   const memberships = await Membership.find({}).lean();
   report.memberships.inspected = memberships.length;
 
+  // Map legacy user.personalPreferences.defaultWarehouseId without cross-company leakage
+  const usersWithLegacyWh = await User.find({
+    'personalPreferences.defaultWarehouseId': { $ne: null },
+  })
+    .select('_id personalPreferences.defaultWarehouseId')
+    .lean();
+  const legacyWhByUserId = new Map(
+    usersWithLegacyWh.map((u) => [String(u._id), String(u.personalPreferences.defaultWarehouseId)])
+  );
+  const candidateWhIds = [...new Set(legacyWhByUserId.values())].filter((id) =>
+    mongoose.Types.ObjectId.isValid(id)
+  );
+  const candidateWarehouses = candidateWhIds.length
+    ? await Warehouse.find({
+        _id: { $in: candidateWhIds },
+        isActive: true,
+        isArchived: { $ne: true },
+      })
+        .select('_id company')
+        .lean()
+    : [];
+  const warehouseById = new Map(candidateWarehouses.map((w) => [String(w._id), w]));
+
   for (const member of memberships) {
     const setFields = {};
     const assignedCount = Array.isArray(member.warehouseIds) ? member.warehouseIds.length : 0;
@@ -84,6 +109,25 @@ const runEnterpriseUpgradeMigration = async ({ apply = false } = {}) => {
     }
     if (!member.joinedAt) {
       setFields.joinedAt = member.createdAt || new Date();
+    }
+    // Preserve SUSPENDED accounts strictly; transition legacy PENDING_REMOVAL into non-blocking active + pending removalRequest
+    if (member.status === 'PENDING_REMOVAL') {
+      setFields.status = 'ACTIVE';
+      setFields['removalRequest.status'] = 'PENDING';
+    } else if (member.removalRequest?.requestedAt && !member.removalRequest?.status && member.status === 'ACTIVE') {
+      setFields['removalRequest.status'] = 'PENDING';
+    }
+
+    // Safely migrate legacy User.personalPreferences.defaultWarehouseId ONLY to the matching active company membership
+    const legacyWhId = legacyWhByUserId.get(String(member.userId));
+    if (legacyWhId && !member.preferences?.defaultWarehouseId && member.status === 'ACTIVE') {
+      const wh = warehouseById.get(legacyWhId);
+      const effectiveMode = setFields.warehouseAccessMode || member.warehouseAccessMode || (assignedCount > 0 ? 'SELECTED' : 'ALL');
+      const allowedSet = new Set((member.warehouseIds || []).map((id) => String(id)));
+      const hasWhAccess = effectiveMode === 'ALL' || member.role === 'COMPANY_ADMIN' || allowedSet.has(legacyWhId);
+      if (wh && String(wh.company) === String(member.companyId) && hasWhAccess) {
+        setFields['preferences.defaultWarehouseId'] = wh._id;
+      }
     }
 
     if (Object.keys(setFields).length === 0) {

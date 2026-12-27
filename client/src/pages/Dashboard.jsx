@@ -9,28 +9,32 @@ import {
   ResponsiveContainer
 } from 'recharts';
 import api, { parseApiError } from '../lib/api';
-import { useAuth } from '../context/AuthContext';
+import { usePermissions } from '../hooks/usePermissions';
 import FeatureGuide from '../components/FeatureGuide';
 
 const Dashboard = () => {
-  const { user, role, company } = useAuth();
+  const { company, can } = usePermissions();
   const [stats, setStats] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
-  const effectiveRole = role || user?.role || 'WORKER';
-  const isCompanyAdmin = effectiveRole === 'COMPANY_ADMIN' || effectiveRole === 'ADMIN';
-  const isManager = effectiveRole === 'MANAGER' || isCompanyAdmin;
+  const canViewPurchases = can('purchases.view');
+  const canViewInvoices = can('invoices.view');
+  const canViewLedger = can('ledger.view');
+  const canViewValuation = can('valuation.view');
+  const isManager = canViewLedger || canViewValuation;
 
   const fetchDashboardData = async () => {
     try {
       setLoading(true);
 
       const coreRequests = [
-        api.get('/products'),
-        api.get('/inventory/stock'),
-        api.get('/inventory/operations'),
-        api.get('/warehouses')
+        can('products.view') ? api.get('/products') : Promise.resolve({ data: [] }),
+        can('inventory.view') ? api.get('/inventory/stock') : Promise.resolve({ data: [] }),
+        can('deliveries.view') || can('receipts.view') || can('transfers.view')
+          ? api.get('/inventory/operations')
+          : Promise.resolve({ data: [] }),
+        can('warehouses.view') ? api.get('/warehouses') : Promise.resolve({ data: [] }),
       ];
 
       const [prodRes, stockRes, opRes, whRes] = await Promise.all(coreRequests);
@@ -45,27 +49,22 @@ const Dashboard = () => {
       let purchaseOrders = [];
       let invoices = [];
 
-      const secondaryRequests = [
-        api.get('/purchase-orders'),
-        api.get('/invoices'),
-      ];
-      if (isManager) {
-        secondaryRequests.push(api.get('/inventory/ledger'));
-        secondaryRequests.push(api.get('/inventory/valuation'));
-      }
-      const secondaryResults = await Promise.allSettled(secondaryRequests);
-      if (secondaryResults[0]?.status === 'fulfilled') {
-        const poData = secondaryResults[0].value.data;
+      const [poResult, invResult, ledgerResult, valResult] = await Promise.allSettled([
+        canViewPurchases ? api.get('/purchase-orders') : Promise.resolve({ data: [] }),
+        canViewInvoices ? api.get('/invoices') : Promise.resolve({ data: [] }),
+        canViewLedger ? api.get('/inventory/ledger') : Promise.resolve({ data: [] }),
+        canViewValuation ? api.get('/inventory/valuation') : Promise.resolve({ data: [] }),
+      ]);
+      if (poResult.status === 'fulfilled') {
+        const poData = poResult.value.data;
         purchaseOrders = Array.isArray(poData) ? poData : (poData?.purchaseOrders || []);
       }
-      if (secondaryResults[1]?.status === 'fulfilled') {
-        const invData = secondaryResults[1].value.data;
+      if (invResult.status === 'fulfilled') {
+        const invData = invResult.value.data;
         invoices = Array.isArray(invData) ? invData : (invData?.invoices || []);
       }
-      if (isManager) {
-        if (secondaryResults[2]?.status === 'fulfilled') ledger = secondaryResults[2].value.data || [];
-        if (secondaryResults[3]?.status === 'fulfilled') valuation = secondaryResults[3].value.data || [];
-      }
+      if (ledgerResult.status === 'fulfilled') ledger = ledgerResult.value.data || [];
+      if (valResult.status === 'fulfilled') valuation = valResult.value.data || [];
 
       // KPI Calculations
       const totalPortfolioValue = valuation.reduce((acc, curr) => acc + (curr.totalValue || 0), 0);

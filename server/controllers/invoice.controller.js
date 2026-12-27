@@ -53,6 +53,16 @@ const {
 } = require('../utils/indianTaxAndValidation');
 const { buildInvoicePdfBuffer, buildReceiptPdfBuffer } = require('../utils/pdfDocumentGenerator');
 const { buildSellerSnapshot } = require('../utils/companySanitizer');
+const { hasPermission } = require('../utils/permissionService');
+const { recordCompanyActivity } = require('../utils/activityLogger');
+
+function sanitizeInvoiceForViewer(invoiceDoc, canViewPayments) {
+  if (!invoiceDoc) return invoiceDoc;
+  if (canViewPayments) return invoiceDoc;
+  const plain = invoiceDoc.toObject ? invoiceDoc.toObject() : { ...invoiceDoc };
+  const { payments: _p, paymentReference: _pr, bankName: _bn, payerDetails: _pd, ...rest } = plain;
+  return rest;
+}
 
 async function resolveInvoiceLineProducts(companyId, rawItems, session = null) {
   const productIds = [...new Set(rawItems.map((i) => String(i.product)).filter(Boolean))];
@@ -153,7 +163,8 @@ const getInvoices = asyncHandler(async (req, res) => {
   }
 
   const invoices = await populateInvoiceQuery(Invoice.find(query)).sort({ invoiceDate: -1, createdAt: -1 });
-  res.json(invoices);
+  const canViewPayments = hasPermission(req, 'payments.view');
+  res.json(invoices.map((inv) => sanitizeInvoiceForViewer(inv, canViewPayments)));
 });
 
 // @desc    Get all payment records across all invoices
@@ -298,7 +309,7 @@ const getInvoiceStats = asyncHandler(async (req, res) => {
     totalPaid: Math.round(totalPaidPaise / 100),
     totalOutstanding: Math.round(totalOutstandingPaise / 100),
     totalInvoices: invoices.length,
-    totalPaymentTransactions,
+    ...(hasPermission(req, 'payments.view') ? { totalPaymentTransactions } : {}),
     paidCount,
     pendingCount,
     overdueCount,
@@ -380,7 +391,7 @@ const getInvoiceById = asyncHandler(async (req, res) => {
   }
   assertWarehouseAccess(req, invoice.sourceWarehouse?._id || invoice.sourceWarehouse);
 
-  res.json(invoice);
+  res.json(sanitizeInvoiceForViewer(invoice, hasPermission(req, 'payments.view')));
 });
 
 // @desc    Create a new customer invoice (optionally auto-dispatching delivery)
@@ -987,6 +998,18 @@ const recordPayment = asyncHandler(async (req, res) => {
   }
 
   const populatedInvoice = await populateInvoiceQuery(Invoice.findById(txResult.invoiceId));
+  if (!txResult.idempotentReplay) {
+    await recordCompanyActivity({
+      companyId: req.company._id,
+      actorUser: req.user,
+      actorMembership: req.membership,
+      action: 'PAYMENT_RECORDED',
+      resourceType: 'Invoice',
+      resourceId: txResult.invoiceId,
+      requestId: req.requestId || '',
+      details: { receiptNumber: txResult.receiptNumber, amount: paymentVal },
+    });
+  }
   res.json({
     message: txResult.idempotentReplay
       ? `Payment receipt ${txResult.receiptNumber} already recorded.`
@@ -1035,6 +1058,16 @@ const updatePaymentClearance = asyncHandler(async (req, res) => {
   });
 
   const populatedInvoice = await populateInvoiceQuery(Invoice.findById(updated._id));
+  await recordCompanyActivity({
+    companyId: req.company._id,
+    actorUser: req.user,
+    actorMembership: req.membership,
+    action: 'PAYMENT_CLEARANCE_UPDATED',
+    resourceType: 'Invoice',
+    resourceId: updated._id,
+    requestId: req.requestId || '',
+    details: { clearanceStatus: nextClearanceStatus },
+  });
   res.json({ message: 'Payment clearance updated', invoice: populatedInvoice });
 });
 
@@ -1050,6 +1083,19 @@ const updateInvoiceStatus = asyncHandler(async (req, res) => {
     throw new Error('Invoice not found');
   }
   assertWarehouseAccess(req, invoice.sourceWarehouse);
+
+  if (status === 'CANCELLED' && !hasPermission(req, 'invoices.cancel')) {
+    throw new AppError('You do not have permission to cancel invoices.', {
+      statusCode: 403,
+      code: 'PERMISSION_DENIED',
+    });
+  }
+  if (status !== 'CANCELLED' && !hasPermission(req, 'invoices.update')) {
+    throw new AppError('You do not have permission to update invoice status.', {
+      statusCode: 403,
+      code: 'PERMISSION_DENIED',
+    });
+  }
 
   if (status === 'PAID' || status === 'PARTIALLY_PAID') {
     throw new AppError(
@@ -1068,6 +1114,18 @@ const updateInvoiceStatus = asyncHandler(async (req, res) => {
 
   invoice.status = status;
   const updated = await invoice.save();
+  if (status === 'CANCELLED') {
+    await recordCompanyActivity({
+      companyId: req.company._id,
+      actorUser: req.user,
+      actorMembership: req.membership,
+      action: 'INVOICE_CANCELLED',
+      resourceType: 'Invoice',
+      resourceId: updated._id,
+      requestId: req.requestId || '',
+      details: { invoiceNumber: updated.invoiceNumber },
+    });
+  }
   res.json(updated);
 });
 
@@ -1099,6 +1157,13 @@ const updateInvoice = asyncHandler(async (req, res) => {
     status,
     dispatchDetails,
   } = req.body;
+
+  if (status === 'CANCELLED' && !hasPermission(req, 'invoices.cancel')) {
+    throw new AppError('You do not have permission to cancel invoices.', {
+      statusCode: 403,
+      code: 'PERMISSION_DENIED',
+    });
+  }
 
   if (status && status === 'PAID' && invoice.status !== 'PAID') {
     throw new AppError(

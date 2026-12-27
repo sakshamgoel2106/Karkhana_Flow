@@ -55,12 +55,17 @@ const Profile = () => {
   const effectiveRole = role || user?.role || 'WORKER';
   const roleLabel = ROLE_LABELS[effectiveRole] || effectiveRole;
 
+  const resolvedDefaultWh =
+    membership?.preferences?.defaultWarehouseId ??
+    user?.personalPreferences?.defaultWarehouseId ??
+    '';
+
   const [name, setName] = useState(user?.name || '');
   const [displayName, setDisplayName] = useState(user?.displayName || '');
   const [phone, setPhone] = useState(user?.phone || '');
   const [dateFormat, setDateFormat] = useState(user?.personalPreferences?.dateFormat || 'DD/MM/YYYY');
   const [timezone, setTimezone] = useState(user?.personalPreferences?.timezone || 'Asia/Kolkata');
-  const [defaultWarehouseId, setDefaultWarehouseId] = useState(user?.personalPreferences?.defaultWarehouseId || '');
+  const [defaultWarehouseId, setDefaultWarehouseId] = useState(resolvedDefaultWh);
   const [emailAlerts, setEmailAlerts] = useState(user?.personalPreferences?.emailAlerts !== false);
 
   const [warehouses, setWarehouses] = useState([]);
@@ -100,9 +105,13 @@ const Profile = () => {
     setPhone(user?.phone || '');
     setDateFormat(user?.personalPreferences?.dateFormat || 'DD/MM/YYYY');
     setTimezone(user?.personalPreferences?.timezone || 'Asia/Kolkata');
-    setDefaultWarehouseId(user?.personalPreferences?.defaultWarehouseId || '');
+    setDefaultWarehouseId(
+      membership?.preferences?.defaultWarehouseId ??
+        user?.personalPreferences?.defaultWarehouseId ??
+        ''
+    );
     setEmailAlerts(user?.personalPreferences?.emailAlerts !== false);
-  }, [user]);
+  }, [user, membership, company?._id]);
 
   useEffect(() => {
     api
@@ -270,10 +279,13 @@ const Profile = () => {
 
     try {
       setPasswordSaving(true);
-      await api.put('/auth/password', {
+      const res = await api.put('/auth/password', {
         currentPassword: requiresCurrentPassword ? currentPassword : '',
         newPassword,
       });
+      if (res.data?.token) {
+        localStorage.setItem('token', res.data.token);
+      }
       setCurrentPassword('');
       setNewPassword('');
       setConfirmPassword('');
@@ -465,7 +477,9 @@ const Profile = () => {
                   </select>
                 </div>
                 <div>
-                  <label className="block font-bold uppercase text-espresso-700 mb-1">Default Warehouse</label>
+                  <label className="block font-bold uppercase text-espresso-700 mb-1">
+                    Default Warehouse ({company?.code || 'Workspace'})
+                  </label>
                   <select value={defaultWarehouseId || ''} onChange={(e) => setDefaultWarehouseId(e.target.value)} className="w-full px-3 py-2 bg-white border border-espresso-200 rounded-xl">
                     <option value="">No preference</option>
                     {warehouses.map((w) => (

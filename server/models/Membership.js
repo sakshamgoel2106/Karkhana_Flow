@@ -23,8 +23,13 @@ const membershipSchema = new mongoose.Schema({
     default: 'ACTIVE',
     required: true
   },
-  // Removal approval request tracking
+  // Removal approval request tracking (member stays ACTIVE while request is pending)
   removalRequest: {
+    status: {
+      type: String,
+      enum: ['PENDING', 'APPROVED', 'REJECTED', null],
+      default: null,
+    },
     requestedBy: { 
       type: mongoose.Schema.Types.ObjectId, 
       ref: 'User' 
@@ -35,6 +40,15 @@ const membershipSchema = new mongoose.Schema({
     },
     requestedAt: { 
       type: Date 
+    },
+    reviewedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      default: null,
+    },
+    reviewedAt: {
+      type: Date,
+      default: null,
     }
   },
   employeeId: {
@@ -68,6 +82,13 @@ const membershipSchema = new mongoose.Schema({
     type: mongoose.Schema.Types.ObjectId, 
     ref: 'Warehouse' 
   }],
+  preferences: {
+    defaultWarehouseId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Warehouse',
+      default: null,
+    },
+  },
   invitedBy: { 
     type: mongoose.Schema.Types.ObjectId, 
     ref: 'User' 

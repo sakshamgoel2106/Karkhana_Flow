@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useAuth } from '../context/AuthContext';
+import { usePermissions } from '../hooks/usePermissions';
 import api, { parseApiError, getUserAvatarUrl } from '../lib/api';
 import { validateIndianMobile, validateEmailAddress } from '../lib/invoiceUtils';
 import ConfirmDialog from '../components/ConfirmDialog';
@@ -17,55 +18,6 @@ const ROLE_LABELS = {
   MANAGER: 'Manager',
   WORKER: 'Worker',
 };
-
-const ROLE_DESCRIPTIONS = {
-  COMPANY_ADMIN: 'Full company authority: manages company settings, team & roles, approvals, valuation, and all warehouses.',
-  MANAGER: 'Operations & oversight: views all or assigned warehouses, approves transfers & stock counts, views FIFO valuation & ledger.',
-  WORKER: 'Warehouse floor execution: records receipts, deliveries, transfers, and physical stock counts for assigned warehouses.',
-};
-
-const EFFECTIVE_PERMISSIONS_BY_ROLE = {
-  COMPANY_ADMIN: [
-    'Manage Company Settings, Billing, Tax & Bank Details',
-    'Invite, Create, Edit Roles & Approve Member Removals',
-    'Create & Archive Warehouses, Products, Suppliers',
-    'Approve Inter-Warehouse Transfers & Stock Count Adjustments',
-    'Create & Collect Payments on GST Tax Invoices',
-    'View Inventory Valuation, Stock Aging & Immutable Ledger',
-  ],
-  MANAGER: [
-    'View Team Members, Invitations & Activity History',
-    'Submit Team Member Removal Requests for Admin Review',
-    'Approve Inter-Warehouse Transfers & Physical Stock Counts',
-    'Create Suppliers, Purchase Orders, Receipts, Deliveries & Invoices',
-    'View Inventory Valuation, Stock Aging & Stock Ledger (within warehouse scope)',
-  ],
-  WORKER: [
-    'View Products & Warehouse Balances (within assigned warehouses)',
-    'Record Goods Receipts, Deliveries, Transfers & Customer Returns',
-    'Perform Blind Physical Stock Counts',
-  ],
-};
-
-const PERMISSION_MATRIX = [
-  { module: 'Dashboard', admin: 'View', manager: 'View', worker: 'View (Scoped)' },
-  { module: 'Products', admin: 'View, Create, Edit, Export', manager: 'View, Create, Edit, Export', worker: 'View' },
-  { module: 'Warehouses', admin: 'View, Create, Edit, Archive', manager: 'View (Scoped)', worker: 'View (Scoped)' },
-  { module: 'Inventory Overview', admin: 'View', manager: 'View (Scoped)', worker: 'View (Scoped)' },
-  { module: 'Suppliers & Purchases', admin: 'View, Create, Edit, Approve', manager: 'View, Create, Edit, Approve', worker: 'View' },
-  { module: 'Goods Receipts', admin: 'View, Create, Edit', manager: 'View, Create, Edit', worker: 'View, Create' },
-  { module: 'Deliveries', admin: 'View, Create, Edit', manager: 'View, Create, Edit', worker: 'View, Create' },
-  { module: 'Invoices & Payments', admin: 'View, Create, Edit, Export', manager: 'View, Create, Edit, Export', worker: 'View, Create' },
-  { module: 'Customer Returns', admin: 'View, Create', manager: 'View, Create', worker: 'View, Create' },
-  { module: 'Stock Transfers', admin: 'View, Create, Approve', manager: 'View, Create, Approve', worker: 'View, Create' },
-  { module: 'Stock Adjustments', admin: 'View, Create', manager: 'View, Create', worker: 'View, Create' },
-  { module: 'Stock Counting', admin: 'View, Create, Approve', manager: 'View, Create, Approve', worker: 'View, Count' },
-  { module: 'Stock Ledger', admin: 'View', manager: 'View (Scoped)', worker: 'Restricted' },
-  { module: 'Inventory Valuation', admin: 'View, Export', manager: 'View, Export (Scoped)', worker: 'Restricted' },
-  { module: 'Stock Aging', admin: 'View', manager: 'View (Scoped)', worker: 'Restricted' },
-  { module: 'Team Management', admin: 'Full Control', manager: 'View, Request Removal', worker: 'Restricted' },
-  { module: 'Company Settings', admin: 'View, Edit', manager: 'Restricted', worker: 'Restricted' },
-];
 
 const ACTION_LABELS = {
   MEMBER_INVITED: 'Member Invited',
@@ -107,10 +59,27 @@ const getStatusBadge = (status) => {
 };
 
 const TeamManagement = () => {
-  const { user, company, role, refreshUser } = useAuth();
-  const isCompanyAdmin =
-    role === 'COMPANY_ADMIN' || role === 'ADMIN' || user?.role === 'COMPANY_ADMIN' || user?.role === 'ADMIN';
-  const isManager = role === 'MANAGER' || user?.role === 'MANAGER' || isCompanyAdmin;
+  const { user, company, refreshUser } = useAuth();
+  const { can, permissionCatalog } = usePermissions();
+  const canViewTeam = can('team.view');
+  const canInviteOrCreate = can('team.invite') || can('team.create');
+  const canEditMembers = can('team.update') || can('team.changeRole') || can('team.assignWarehouses');
+  const canSuspendMembers = can('team.suspend');
+  const canRequestRemoval = can('team.requestRemoval');
+  const canApproveRemoval = can('team.approveRemoval');
+  const canRemoveMember = can('team.remove');
+  const isCompanyAdmin = can('company.updateSettings');
+  const isManager = canViewTeam;
+
+  const [fetchedCatalog, setFetchedCatalog] = useState(null);
+  const effectiveCatalog = permissionCatalog || fetchedCatalog;
+  const roleCatalogMap = useMemo(() => {
+    const map = {};
+    (effectiveCatalog?.roles || []).forEach((r) => {
+      map[r.role] = r;
+    });
+    return map;
+  }, [effectiveCatalog]);
 
   const [activeTab, setActiveTab] = useState('members');
   const [members, setMembers] = useState([]);
@@ -194,11 +163,13 @@ const TeamManagement = () => {
     }
     try {
       setLoading(true);
-      const [mRes, iRes, wRes] = await Promise.all([
+      const [mRes, iRes, wRes, cRes] = await Promise.all([
         api.get('/companies/members'),
         api.get('/companies/invitations').catch(() => ({ data: [] })),
         api.get('/warehouses').catch(() => ({ data: [] })),
+        !permissionCatalog ? api.get('/companies/permissions-catalog').catch(() => ({ data: null })) : Promise.resolve({ data: null }),
       ]);
+      if (cRes.data) setFetchedCatalog(cRes.data);
       const memList = mRes.data || [];
       setMembers(memList);
       setInvitations(iRes.data || []);
@@ -242,7 +213,7 @@ const TeamManagement = () => {
   }, [members, invitations]);
 
   const removalRequests = useMemo(
-    () => members.filter((m) => m.status === 'PENDING_REMOVAL'),
+    () => members.filter((m) => m.removalRequest?.status === 'PENDING' || m.status === 'PENDING_REMOVAL'),
     [members]
   );
 
@@ -484,7 +455,7 @@ const TeamManagement = () => {
             <RefreshCw size={14} className={loading ? 'animate-spin' : ''} /> Refresh
           </button>
 
-          {isCompanyAdmin && (
+          {canInviteOrCreate && (
             <div className="relative" onClick={(e) => e.stopPropagation()}>
               <button
                 type="button"
@@ -746,9 +717,16 @@ const TeamManagement = () => {
                           )}
                         </td>
                         <td className="px-4 py-3">
-                          <span className={`inline-flex px-2 py-0.5 rounded-full text-[10px] font-extrabold border ${st.cls}`}>
-                            {st.label}
-                          </span>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className={`inline-flex px-2 py-0.5 rounded-full text-[10px] font-extrabold border ${st.cls}`}>
+                              {st.label}
+                            </span>
+                            {m.removalRequest?.status === 'PENDING' && (
+                              <span className="inline-flex px-2 py-0.5 rounded-full text-[10px] font-extrabold border bg-orange-50 text-orange-800 border-orange-200">
+                                Removal Requested
+                              </span>
+                            )}
+                          </div>
                         </td>
                         <td className="px-4 py-3 font-mono text-espresso-600 whitespace-nowrap">
                           {new Date(m.joinedAt || m.createdAt).toLocaleDateString('en-IN')}
@@ -776,7 +754,7 @@ const TeamManagement = () => {
                                 >
                                   <Eye size={13} /> View Details
                                 </button>
-                                {isCompanyAdmin && (
+                                {canEditMembers && (
                                   <button
                                     type="button"
                                     onClick={() => { setOpenMenuId(null); openEditModal(m); }}
@@ -785,7 +763,7 @@ const TeamManagement = () => {
                                     <Edit3 size={13} /> Edit Role &amp; Access
                                   </button>
                                 )}
-                                {isCompanyAdmin && !isSelf && m.status !== 'PENDING_REMOVAL' && (
+                                {canSuspendMembers && !isSelf && m.status !== 'PENDING_REMOVAL' && (
                                   <button
                                     type="button"
                                     onClick={() => {
@@ -814,7 +792,11 @@ const TeamManagement = () => {
                                     <Ban size={13} /> {m.status === 'ACTIVE' ? 'Suspend Member' : 'Reactivate Member'}
                                   </button>
                                 )}
-                                {!isSelf && m.status !== 'PENDING_REMOVAL' && (
+                                {canRequestRemoval &&
+                                  !isSelf &&
+                                  m.status === 'ACTIVE' &&
+                                  m.removalRequest?.status !== 'PENDING' &&
+                                  (canApproveRemoval || m.role === 'WORKER') && (
                                   <button
                                     type="button"
                                     onClick={() => { setOpenMenuId(null); setRemovalModalMember(m); setRemovalReason(''); }}
@@ -823,7 +805,7 @@ const TeamManagement = () => {
                                     <AlertTriangle size={13} /> Request Removal
                                   </button>
                                 )}
-                                {isCompanyAdmin && !isSelf && (
+                                {canRemoveMember && !isSelf && (
                                   <button
                                     type="button"
                                     onClick={() => {
@@ -1001,7 +983,7 @@ const TeamManagement = () => {
                     </p>
                   </div>
 
-                  {isCompanyAdmin && (
+                  {canApproveRemoval && (
                     <div className="flex items-center gap-2 shrink-0">
                       <button
                         type="button"
@@ -1082,12 +1064,12 @@ const TeamManagement = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-espresso-100/70">
-                {PERMISSION_MATRIX.map((row) => (
-                  <tr key={row.module} className="hover:bg-espresso-50/50">
-                    <td className="px-5 py-3 font-bold text-espresso-900">{row.module}</td>
-                    <td className="px-5 py-3 text-emerald-700 font-semibold">{row.admin}</td>
-                    <td className="px-5 py-3 text-espresso-700">{row.manager}</td>
-                    <td className="px-5 py-3 text-espresso-500">{row.worker}</td>
+                {(effectiveCatalog?.modules || []).map((mod) => (
+                  <tr key={mod.key} className="hover:bg-espresso-50/50">
+                    <td className="px-5 py-3 font-bold text-espresso-900">{mod.label}</td>
+                    <td className="px-5 py-3 text-emerald-700 font-semibold">{mod.roleSummaries?.COMPANY_ADMIN || '—'}</td>
+                    <td className="px-5 py-3 text-espresso-700">{mod.roleSummaries?.MANAGER || '—'}</td>
+                    <td className="px-5 py-3 text-espresso-500">{mod.roleSummaries?.WORKER || '—'}</td>
                   </tr>
                 ))}
               </tbody>
@@ -1232,7 +1214,7 @@ const TeamManagement = () => {
                   Effective Permissions
                 </h4>
                 <ul className="space-y-1.5 bg-white border border-espresso-200 rounded-2xl p-3.5">
-                  {(EFFECTIVE_PERMISSIONS_BY_ROLE[drawerMember.role] || []).map((perm) => (
+                  {(roleCatalogMap[drawerMember.role]?.highlights || []).map((perm) => (
                     <li key={perm} className="flex items-start gap-2 text-espresso-700">
                       <CheckCircle2 size={13} className="text-emerald-600 shrink-0 mt-0.5" />
                       <span>{perm}</span>
@@ -1413,7 +1395,7 @@ const TeamManagement = () => {
                             className="accent-brand-600"
                           />
                         </div>
-                        <p className="text-[11px] text-espresso-600 mt-1">{ROLE_DESCRIPTIONS[rCode]}</p>
+                        <p className="text-[11px] text-espresso-600 mt-1">{roleCatalogMap[rCode]?.description || ''}</p>
                       </label>
                     ))}
                   </div>
@@ -1510,7 +1492,7 @@ const TeamManagement = () => {
                     <div className="pt-2 border-t border-espresso-200">
                       <span className="font-bold text-[10px] uppercase text-espresso-500 block mb-1">Effective Permissions</span>
                       <ul className="space-y-1">
-                        {(EFFECTIVE_PERMISSIONS_BY_ROLE[addForm.role] || []).map((perm) => (
+                        {(roleCatalogMap[addForm.role]?.highlights || []).map((perm) => (
                           <li key={perm} className="flex items-start gap-1.5 text-[11px] text-espresso-700">
                             <CheckCircle2 size={12} className="text-emerald-600 shrink-0 mt-0.5" /> {perm}
                           </li>

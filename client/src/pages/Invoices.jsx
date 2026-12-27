@@ -7,7 +7,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import * as XLSX from 'xlsx';
 import api, { parseApiError } from '../lib/api';
-import { useAuth } from '../context/AuthContext';
+import { usePermissions } from '../hooks/usePermissions';
 import { formatINR } from '../lib/invoiceUtils';
 import InvoiceDetailModal from '../components/InvoiceDetailModal';
 import CreateInvoiceModal from '../components/CreateInvoiceModal';
@@ -15,14 +15,21 @@ import EditInvoiceModal from '../components/EditInvoiceModal';
 import PaymentReceiptModal from '../components/PaymentReceiptModal';
 
 const Invoices = ({ defaultView = 'invoices' }) => {
-  const { user, role } = useAuth();
-  const isManager = ['COMPANY_ADMIN', 'ADMIN', 'MANAGER'].includes(role || user?.role);
+  const { can } = usePermissions();
+  const canCreateInvoice = can('invoices.create');
+  const canEditInvoice = can('invoices.update');
+  const canExportInvoices = can('invoices.export');
+  const canViewPayments = can('payments.view');
+  const canCreatePayment = can('payments.create');
+  const canExportPayments = can('payments.export');
+  const canReconcilePayments = can('payments.reconcile');
+  const canViewReturns = can('returns.view');
   const [searchParams, setSearchParams] = useSearchParams();
 
   const resolveView = (tabParam) => {
-    if (tabParam === 'payments') return 'payments';
-    if (tabParam === 'returns') return 'returns';
-    return defaultView || 'invoices';
+    if (tabParam === 'payments' && canViewPayments) return 'payments';
+    if (tabParam === 'returns' && canViewReturns) return 'returns';
+    return defaultView === 'payments' && !canViewPayments ? 'invoices' : (defaultView || 'invoices');
   };
 
   const [activeView, setActiveView] = useState(resolveView(searchParams.get('tab')));
@@ -88,9 +95,9 @@ const Invoices = ({ defaultView = 'invoices' }) => {
   }, [statusFilter, warehouseFilter]);
 
   useEffect(() => {
-    if (activeView === 'payments') fetchPayments();
-    if (activeView === 'returns') fetchReturns();
-  }, [activeView, paymentMethodFilter]);
+    if (activeView === 'payments' && canViewPayments) fetchPayments();
+    if (activeView === 'returns' && canViewReturns) fetchReturns();
+  }, [activeView, paymentMethodFilter, canViewPayments, canViewReturns]);
 
   const fetchWarehouses = async () => {
     try {
@@ -290,7 +297,7 @@ const Invoices = ({ defaultView = 'invoices' }) => {
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-            {isManager && (
+            {canReconcilePayments && (
               <button
                 type="button"
                 disabled={checkingReconcile}
@@ -300,7 +307,7 @@ const Invoices = ({ defaultView = 'invoices' }) => {
                 <ShieldAlert size={14} /> {checkingReconcile ? 'Checking...' : 'Ledger Check'}
               </button>
             )}
-            {activeView !== 'returns' && (
+            {((activeView === 'invoices' && canExportInvoices) || (activeView === 'payments' && canExportPayments)) && (
               <button
                 type="button"
                 onClick={activeView === 'invoices' ? handleExportInvoicesExcel : handleExportPaymentsExcel}
@@ -309,13 +316,15 @@ const Invoices = ({ defaultView = 'invoices' }) => {
                 <Download size={15} /> Export {activeView === 'invoices' ? 'Invoices' : 'Receipts'}
               </button>
             )}
-            <button
-              type="button"
-              onClick={() => setShowCreateModal(true)}
-              className="px-5 py-2.5 rounded-2xl bg-brand-600 hover:bg-brand-700 text-cream text-xs sm:text-sm font-extrabold shadow-terracotta inline-flex items-center gap-2 border border-brand-400/30"
-            >
-              <Plus size={17} /> New Invoice
-            </button>
+            {canCreateInvoice && (
+              <button
+                type="button"
+                onClick={() => setShowCreateModal(true)}
+                className="px-5 py-2.5 rounded-2xl bg-brand-600 hover:bg-brand-700 text-cream text-xs sm:text-sm font-extrabold shadow-terracotta inline-flex items-center gap-2 border border-brand-400/30"
+              >
+                <Plus size={17} /> New Invoice
+              </button>
+            )}
           </div>
         </div>
       </div>
@@ -359,21 +368,23 @@ const Invoices = ({ defaultView = 'invoices' }) => {
           </span>
         </button>
 
-        <button
-          type="button"
-          onClick={() => switchTab('payments')}
-          className={`flex items-center gap-2 px-4 py-2 rounded-2xl text-xs sm:text-sm font-extrabold transition-all ${
-            activeView === 'payments'
-              ? 'bg-brand-600 text-cream shadow-terracotta'
-              : 'bg-[#FFFDF9] hover:bg-espresso-100 text-espresso-700 border border-espresso-200'
-          }`}
-        >
-          <CreditCard size={15} />
-          <span>Payments &amp; Receipts</span>
-          <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-white/15">
-            {stats.totalPaymentTransactions || payments.length || 0}
-          </span>
-        </button>
+        {canViewPayments && (
+          <button
+            type="button"
+            onClick={() => switchTab('payments')}
+            className={`flex items-center gap-2 px-4 py-2 rounded-2xl text-xs sm:text-sm font-extrabold transition-all ${
+              activeView === 'payments'
+                ? 'bg-brand-600 text-cream shadow-terracotta'
+                : 'bg-[#FFFDF9] hover:bg-espresso-100 text-espresso-700 border border-espresso-200'
+            }`}
+          >
+            <CreditCard size={15} />
+            <span>Payments &amp; Receipts</span>
+            <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-white/15">
+              {stats.totalPaymentTransactions || payments.length || 0}
+            </span>
+          </button>
+        )}
 
         <button
           type="button"
@@ -622,7 +633,7 @@ const Invoices = ({ defaultView = 'invoices' }) => {
 
                           <td className="py-3.5 px-5 text-right whitespace-nowrap">
                             <div className="flex items-center justify-end gap-1.5">
-                              {!isPaid && !isCancelled && !isDraft && isManager && (
+                              {!isPaid && !isCancelled && !isDraft && canCreatePayment && (
                                 <button
                                   type="button"
                                   onClick={() => handleOpenDetail(inv, true)}
@@ -638,17 +649,19 @@ const Invoices = ({ defaultView = 'invoices' }) => {
                               >
                                 <Eye size={12} /> View
                               </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setInvoiceToEdit(inv);
-                                  setShowEditModal(true);
-                                }}
-                                className="p-1.5 rounded-xl text-espresso-600 hover:bg-amber-50 hover:text-amber-800"
-                                title="Edit Invoice"
-                              >
-                                <Edit3 size={14} />
-                              </button>
+                              {canEditInvoice && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setInvoiceToEdit(inv);
+                                    setShowEditModal(true);
+                                  }}
+                                  className="p-1.5 rounded-xl text-espresso-600 hover:bg-amber-50 hover:text-amber-800"
+                                  title="Edit Invoice"
+                                >
+                                  <Edit3 size={14} />
+                                </button>
+                              )}
                               <button
                                 type="button"
                                 onClick={() => handleDownloadInvoicePdf(inv)}

@@ -21,7 +21,7 @@ import {
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api, { parseApiError } from '../lib/api';
-import { useAuth } from '../context/AuthContext';
+import { usePermissions } from '../hooks/usePermissions';
 import LoadErrorState from '../components/LoadErrorState';
 import WarehouseArchiveDialog from '../components/warehouse/WarehouseArchiveDialog';
 import { getWarehouseTypeLabel, formatWarehouseAddress } from '../lib/warehouseUtils';
@@ -29,12 +29,9 @@ import { getWarehouseTypeLabel, formatWarehouseAddress } from '../lib/warehouseU
 export default function WarehouseDetails() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { user, role } = useAuth();
-  const isCompanyAdmin =
-    role === 'COMPANY_ADMIN' ||
-    role === 'ADMIN' ||
-    user?.role === 'COMPANY_ADMIN' ||
-    user?.role === 'ADMIN';
+  const { can } = usePermissions();
+  const canEditWarehouse = can('warehouses.update');
+  const canArchiveWarehouse = can('warehouses.archive');
 
   const [warehouse, setWarehouse] = useState(null);
   const [summary, setSummary] = useState(null);
@@ -214,37 +211,43 @@ export default function WarehouseDetails() {
               </Link>
             </>
           )}
-          {isCompanyAdmin && !warehouse.isArchived && (
+          {!warehouse.isArchived && (canEditWarehouse || canArchiveWarehouse) && (
             <>
-              <Link
-                to={`/warehouses/${warehouse._id}/edit`}
-                className="h-9 px-3.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-terracotta"
-              >
-                <Edit3 className="w-3.5 h-3.5" />
-                Edit Warehouse
-              </Link>
-              <button
-                type="button"
-                onClick={() =>
-                  setDialogState({
-                    action: warehouse.isActive ? 'deactivate' : 'activate',
-                    warehouse,
-                  })
-                }
-                className="h-9 px-3 rounded-xl border border-espresso-200 bg-white text-xs font-bold text-espresso-700 hover:bg-espresso-50"
-              >
-                {warehouse.isActive ? 'Deactivate' : 'Activate'}
-              </button>
-              <button
-                type="button"
-                onClick={() => setDialogState({ action: 'archive', warehouse })}
-                className="h-9 px-3 rounded-xl border border-red-200 bg-red-50 text-xs font-bold text-red-700 hover:bg-red-100"
-              >
-                Archive
-              </button>
+              {canEditWarehouse && (
+                <>
+                  <Link
+                    to={`/warehouses/${warehouse._id}/edit`}
+                    className="h-9 px-3.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-terracotta"
+                  >
+                    <Edit3 className="w-3.5 h-3.5" />
+                    Edit Warehouse
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setDialogState({
+                        action: warehouse.isActive ? 'deactivate' : 'activate',
+                        warehouse,
+                      })
+                    }
+                    className="h-9 px-3 rounded-xl border border-espresso-200 bg-white text-xs font-bold text-espresso-700 hover:bg-espresso-50"
+                  >
+                    {warehouse.isActive ? 'Deactivate' : 'Activate'}
+                  </button>
+                </>
+              )}
+              {canArchiveWarehouse && (
+                <button
+                  type="button"
+                  onClick={() => setDialogState({ action: 'archive', warehouse })}
+                  className="h-9 px-3 rounded-xl border border-red-200 bg-red-50 text-xs font-bold text-red-700 hover:bg-red-100"
+                >
+                  Archive
+                </button>
+              )}
             </>
           )}
-          {isCompanyAdmin && warehouse.isArchived && (
+          {canArchiveWarehouse && warehouse.isArchived && (
             <button
               type="button"
               onClick={() => setDialogState({ action: 'restore', warehouse })}

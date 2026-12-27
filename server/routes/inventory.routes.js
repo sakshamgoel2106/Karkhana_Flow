@@ -20,7 +20,8 @@ const {
   getDeliveryReturnable,
   createAndValidateReturn
 } = require('../controllers/inventory.controller');
-const { protect, requireCompany, authorize } = require('../middleware/auth.middleware');
+const { protect, requireCompany } = require('../middleware/auth.middleware');
+const { requirePermission, requireOperationPermission } = require('../middleware/permission.middleware');
 const { validate, validateObjectIds } = require('../middleware/validate.middleware');
 const { inventorySchemas } = require('../validations/schemas');
 
@@ -29,53 +30,53 @@ router.use(requireCompany);
 router.param('id', validateObjectIds('id'));
 
 router.route('/operations')
-  .post(validate(inventorySchemas.createOperation), createOperation)
-  .get(getOperations);
+  .post(requireOperationPermission('create'), validate(inventorySchemas.createOperation), createOperation)
+  .get(requireOperationPermission('list'), getOperations);
 
 router.route('/operations/:id')
-  .get(getOperationById)
-  .put(validate(inventorySchemas.updateOperation), updateOperation);
+  .get(requireOperationPermission('view'), getOperationById)
+  .put(requireOperationPermission('update'), validate(inventorySchemas.updateOperation), updateOperation);
 
 router.route('/operations/:id/validate')
-  .post(validateOperationController);
+  .post(requireOperationPermission('validate'), validateOperationController);
 
 router.route('/operations/:id/approve')
-  .put(authorize('COMPANY_ADMIN', 'ADMIN', 'MANAGER'), approveOperation);
+  .put(requireOperationPermission('approve'), approveOperation);
 
 router.route('/operations/:id/reject')
-  .put(authorize('COMPANY_ADMIN', 'ADMIN', 'MANAGER'), rejectOperation);
+  .put(requireOperationPermission('reject'), rejectOperation);
 
 router.route('/stock')
-  .get(getStock);
+  .get(requirePermission('inventory.view'), getStock);
 
 router.route('/ledger')
-  .get(authorize('COMPANY_ADMIN', 'ADMIN', 'MANAGER'), getLedger);
+  .get(requirePermission('ledger.view'), getLedger);
 
 router.route('/serials')
-  .get(getSerials);
+  .get(requirePermission('inventory.view'), getSerials);
 
 router.route('/serials/:serialNumber')
-  .get(getSerialByNumber);
+  .get(requirePermission('inventory.view'), getSerialByNumber);
 
 router.route('/lots')
-  .get(getLots);
+  .get(requirePermission('inventory.view'), getLots);
 
 router.route('/lots/fefo-suggest')
-  .get(getFefoSuggestion);
+  .get(requirePermission('inventory.view'), getFefoSuggestion);
 
 router.route('/deliveries/:id/returnable')
-  .get(getDeliveryReturnable);
+  .get(requirePermission('returns.view'), getDeliveryReturnable);
 
 router.route('/returns')
-  .post(validate(inventorySchemas.createReturn), createAndValidateReturn);
+  .post(requirePermission('returns.create'), validate(inventorySchemas.createReturn), createAndValidateReturn);
 
 router.route('/aging')
-  .get(authorize('COMPANY_ADMIN', 'ADMIN', 'MANAGER'), getStockAging);
+  .get(requirePermission('aging.view'), getStockAging);
 
 router.route('/valuation')
-  .get(authorize('COMPANY_ADMIN', 'ADMIN', 'MANAGER'), getValuation);
+  .get(requirePermission('valuation.view'), getValuation);
 
 router.route('/valuation/pdf')
-  .get(authorize('COMPANY_ADMIN', 'ADMIN', 'MANAGER'), getValuationPdf);
+  .get(requirePermission('valuation.export'), getValuationPdf);
 
 module.exports = router;

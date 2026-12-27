@@ -11,7 +11,8 @@ const {
   updateProduct,
   deleteProduct
 } = require('../controllers/product.controller');
-const { protect, requireCompany, authorize } = require('../middleware/auth.middleware');
+const { protect, requireCompany } = require('../middleware/auth.middleware');
+const { requirePermission } = require('../middleware/permission.middleware');
 const { validate, validateObjectIds } = require('../middleware/validate.middleware');
 const { productSchemas } = require('../validations/schemas');
 
@@ -20,24 +21,24 @@ router.use(requireCompany);
 router.param('id', validateObjectIds('id'));
 
 router.route('/')
-  .get(getProducts)
-  .post(authorize('COMPANY_ADMIN', 'ADMIN', 'MANAGER'), validate(productSchemas.create), createProduct);
+  .get(requirePermission('products.view'), getProducts)
+  .post(requirePermission('products.create'), validate(productSchemas.create), createProduct);
 
 router.route('/categories')
-  .get(getProductCategories);
+  .get(requirePermission('products.view'), getProductCategories);
 
 router.route('/lookup')
-  .get(lookupProductByCode);
+  .get(requirePermission('products.view'), lookupProductByCode);
 
 router.route('/bulk')
-  .post(authorize('COMPANY_ADMIN', 'ADMIN', 'MANAGER'), validate(productSchemas.bulkImport), createProductsBulk);
+  .post(requirePermission('products.create'), validate(productSchemas.bulkImport), createProductsBulk);
 
 router.route('/:id/tracking-eligibility')
-  .get(getTrackingEligibility);
+  .get(requirePermission('products.view'), getTrackingEligibility);
 
 router.route('/:id')
-  .get(getProductById)
-  .put(authorize('COMPANY_ADMIN', 'ADMIN', 'MANAGER'), validate(productSchemas.update), updateProduct)
-  .delete(authorize('COMPANY_ADMIN', 'ADMIN'), deleteProduct);
+  .get(requirePermission('products.view'), getProductById)
+  .put(requirePermission('products.update'), validate(productSchemas.update), updateProduct)
+  .delete(requirePermission('products.delete'), deleteProduct);
 
 module.exports = router;

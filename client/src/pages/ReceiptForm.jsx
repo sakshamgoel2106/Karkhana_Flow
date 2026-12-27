@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api, { parseApiError, isFractionalUnit } from '../lib/api';
-import { useAuth } from '../context/AuthContext';
+import { usePermissions } from '../hooks/usePermissions';
 import LoadErrorState from '../components/LoadErrorState';
 import SupplierSelector from '../components/purchase/SupplierSelector';
 import SupplierFormModal from '../components/SupplierFormModal';
@@ -55,13 +55,8 @@ export default function ReceiptForm() {
   const isEditDraft = Boolean(id);
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
-  const { user, role } = useAuth();
-  const isCompanyAdmin =
-    role === 'COMPANY_ADMIN' ||
-    role === 'ADMIN' ||
-    user?.role === 'COMPANY_ADMIN' ||
-    user?.role === 'ADMIN';
-  const isManager = role === 'MANAGER' || user?.role === 'MANAGER' || isCompanyAdmin;
+  const { can } = usePermissions();
+  const canCreateSupplier = can('suppliers.create');
 
   const urlPoId = searchParams.get('purchaseOrderId') || '';
   const urlMode = searchParams.get('mode');
@@ -646,7 +641,7 @@ export default function ReceiptForm() {
               suppliers={activeSuppliers}
               value={supplierId}
               onChange={(sup) => setSupplierId(sup?._id || '')}
-              canCreateSupplier={isManager}
+              canCreateSupplier={canCreateSupplier}
               onRequestAddSupplier={(prefillName) => {
                 setQuickSupplierName(prefillName || '');
                 setQuickSupplierOpen(true);

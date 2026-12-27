@@ -4,6 +4,7 @@ import {
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api, { parseApiError } from '../lib/api';
+import { usePermissions } from '../hooks/usePermissions';
 import { formatINR, toPaise, fromPaise } from '../lib/invoiceUtils';
 import InvoicePrintDocument from './sales/InvoicePrintDocument';
 import RecordPaymentPanel from './sales/RecordPaymentPanel';
@@ -11,6 +12,11 @@ import PaymentReceiptModal from './PaymentReceiptModal';
 import EditInvoiceModal from './EditInvoiceModal';
 
 const InvoiceDetailModal = ({ isOpen, onClose, invoice: initialInvoice, onPaymentSuccess, openRecordPaymentOnOpen = false }) => {
+  const { can } = usePermissions();
+  const canEditInvoice = can('invoices.update');
+  const canViewPayments = can('payments.view');
+  const canCreatePayment = can('payments.create');
+  const canUpdateClearance = can('payments.updateClearance');
   const [invoice, setInvoice] = useState(initialInvoice);
   const [showEditModal, setShowEditModal] = useState(false);
   const [copyType, setCopyType] = useState('ORIGINAL');
@@ -29,8 +35,8 @@ const InvoiceDetailModal = ({ isOpen, onClose, invoice: initialInvoice, onPaymen
         .then((res) => setInvoice(res.data))
         .catch(() => {});
     }
-    setRecordingPayment(Boolean(openRecordPaymentOnOpen));
-  }, [initialInvoice?._id, isOpen, openRecordPaymentOnOpen]);
+    setRecordingPayment(Boolean(openRecordPaymentOnOpen && canCreatePayment));
+  }, [initialInvoice?._id, isOpen, openRecordPaymentOnOpen, canCreatePayment]);
 
   if (!isOpen || !invoice) return null;
 
@@ -45,7 +51,7 @@ const InvoiceDetailModal = ({ isOpen, onClose, invoice: initialInvoice, onPaymen
   const isPaid = invoice.status === 'PAID' || remainingDue <= 0;
   const isCancelled = invoice.status === 'CANCELLED';
   const isDraft = invoice.status === 'DRAFT';
-  const canCollectPayment = !isPaid && !isCancelled && !isDraft;
+  const canCollectPayment = canCreatePayment && !isPaid && !isCancelled && !isDraft;
 
   const handlePrint = () => {
     const prevTitle = document.title;
@@ -148,13 +154,15 @@ const InvoiceDetailModal = ({ isOpen, onClose, invoice: initialInvoice, onPaymen
               {copiedLink ? 'Copied' : 'Copy #'}
             </button>
 
-            <button
-              type="button"
-              onClick={() => setShowEditModal(true)}
-              className="bg-slate-800 hover:bg-slate-700 text-white px-3 py-1.5 rounded-xl text-xs font-bold inline-flex items-center gap-1"
-            >
-              <Edit3 size={13} className="text-amber-400" /> Edit Bill
-            </button>
+            {canEditInvoice && (
+              <button
+                type="button"
+                onClick={() => setShowEditModal(true)}
+                className="bg-slate-800 hover:bg-slate-700 text-white px-3 py-1.5 rounded-xl text-xs font-bold inline-flex items-center gap-1"
+              >
+                <Edit3 size={13} className="text-amber-400" /> Edit Bill
+              </button>
+            )}
 
             {canCollectPayment && !recordingPayment && (
               <button
@@ -211,6 +219,7 @@ const InvoiceDetailModal = ({ isOpen, onClose, invoice: initialInvoice, onPaymen
           <InvoicePrintDocument invoice={invoice} copyType={copyType} />
 
           {/* Payment History Ledger (Hidden on Invoice Print — use Print Voucher per receipt) */}
+          {canViewPayments && (
           <div className="max-w-[210mm] mx-auto bg-white border border-[#AAB6BF] rounded-lg p-4 print:hidden">
             <div className="flex items-center justify-between mb-3">
               <div className="flex items-center gap-2">
@@ -269,7 +278,7 @@ const InvoiceDetailModal = ({ isOpen, onClose, invoice: initialInvoice, onPaymen
                           >
                             {p.status === 'PENDING_CLEARANCE' ? 'Pending Clearance' : p.status || 'SUCCESS'}
                           </span>
-                          {p.status === 'PENDING_CLEARANCE' && (
+                          {p.status === 'PENDING_CLEARANCE' && canUpdateClearance && (
                             <span className="ml-2 inline-flex gap-1">
                               <button
                                 type="button"
@@ -318,6 +327,7 @@ const InvoiceDetailModal = ({ isOpen, onClose, invoice: initialInvoice, onPaymen
               </div>
             )}
           </div>
+          )}
         </div>
       </div>
 

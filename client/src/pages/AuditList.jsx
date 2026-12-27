@@ -2,12 +2,13 @@ import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { ClipboardCheck, Plus, Eye, Edit, Box, Clock, CheckCircle2, AlertTriangle } from 'lucide-react';
 import api, { parseApiError } from '../lib/api';
-import { useAuth } from '../context/AuthContext';
+import { usePermissions } from '../hooks/usePermissions';
 import FeatureGuide from '../components/FeatureGuide';
 import LoadErrorState from '../components/LoadErrorState';
 
 const AuditList = () => {
-  const { user } = useAuth();
+  const { can } = usePermissions();
+  const canCreateAudit = can('audits.create');
   const [audits, setAudits] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -79,12 +80,14 @@ const AuditList = () => {
             proTip="Separation of duties is enforced: floor workers cannot approve their own counts without Manager or Company Admin review."
           />
 
-          <Link
-            to="/audits/new"
-            className="bg-brand-600 hover:bg-brand-700 text-cream px-4 py-2 rounded-xl text-xs sm:text-sm font-bold shadow-terracotta flex items-center gap-1.5 transition-all"
-          >
-            <Plus size={16} /> New Stock Count
-          </Link>
+          {canCreateAudit && (
+            <Link
+              to="/audits/new"
+              className="bg-brand-600 hover:bg-brand-700 text-cream px-4 py-2 rounded-xl text-xs sm:text-sm font-bold shadow-terracotta flex items-center gap-1.5 transition-all"
+            >
+              <Plus size={16} /> New Stock Count
+            </Link>
+          )}
         </div>
       </div>
 

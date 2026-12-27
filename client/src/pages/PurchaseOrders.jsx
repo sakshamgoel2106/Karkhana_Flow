@@ -3,7 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { ClipboardList, Plus, Search, RefreshCw, X } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api, { parseApiError } from '../lib/api';
-import { useAuth } from '../context/AuthContext';
+import { usePermissions } from '../hooks/usePermissions';
 import LoadErrorState from '../components/LoadErrorState';
 import PurchaseOrderFormModal from '../components/purchase/PurchaseOrderFormModal';
 import PurchaseOrderTable from '../components/purchase/PurchaseOrderTable';
@@ -12,13 +12,10 @@ import PurchaseOrderDetailsModal from '../components/purchase/PurchaseOrderDetai
 export default function PurchaseOrders() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const { user, role } = useAuth();
-  const isCompanyAdmin =
-    role === 'COMPANY_ADMIN' ||
-    role === 'ADMIN' ||
-    user?.role === 'COMPANY_ADMIN' ||
-    user?.role === 'ADMIN';
-  const isManager = role === 'MANAGER' || user?.role === 'MANAGER' || isCompanyAdmin;
+  const { can } = usePermissions();
+  const canCreatePo = can('purchases.create');
+  const canManagePo = can('purchases.create') || can('purchases.update') || can('purchases.approve');
+  const canCreateSupplier = can('suppliers.create');
 
   const [orders, setOrders] = useState([]);
   const [activeSuppliers, setActiveSuppliers] = useState([]);
@@ -213,7 +210,7 @@ export default function PurchaseOrders() {
             <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
             Refresh
           </button>
-          {isManager && (
+          {canCreatePo && (
             <button
               type="button"
               onClick={() =>
@@ -323,7 +320,7 @@ export default function PurchaseOrders() {
         <PurchaseOrderTable
           orders={filteredOrders}
           loading={loading}
-          isManager={isManager}
+          isManager={canManagePo}
           hasFilters={Boolean(search || statusFilter !== 'ALL' || supplierFilterId)}
           onClearFilters={clearFilters}
           onCreateNew={() =>
@@ -346,7 +343,7 @@ export default function PurchaseOrders() {
         activeSuppliers={activeSuppliers}
         warehouses={warehouses}
         products={products}
-        canCreateSupplier={isManager}
+        canCreateSupplier={canCreateSupplier}
         onSupplierCreated={(saved) => {
           if (saved?.status === 'ACTIVE') {
             setActiveSuppliers((prev) => [saved, ...prev.filter((s) => s._id !== saved._id)]);

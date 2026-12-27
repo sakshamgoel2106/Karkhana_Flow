@@ -4,7 +4,7 @@ import { Plus, Upload, Download, ChevronLeft, ChevronRight } from 'lucide-react'
 import * as XLSX from 'xlsx';
 import toast from 'react-hot-toast';
 import api, { parseApiError } from '../lib/api';
-import { useAuth } from '../context/AuthContext';
+import { usePermissions } from '../hooks/usePermissions';
 import LoadErrorState from '../components/LoadErrorState';
 import BulkImportModal from '../components/BulkImportModal';
 import WarehouseSummaryCards from '../components/warehouse/WarehouseSummaryCards';
@@ -15,12 +15,8 @@ import { getWarehouseTypeLabel, formatWarehouseAddress } from '../lib/warehouseU
 
 export default function Warehouses() {
   const navigate = useNavigate();
-  const { user, role } = useAuth();
-  const isCompanyAdmin =
-    role === 'COMPANY_ADMIN' ||
-    role === 'ADMIN' ||
-    user?.role === 'COMPANY_ADMIN' ||
-    user?.role === 'ADMIN';
+  const { can } = usePermissions();
+  const canManageWarehouses = can('warehouses.create') || can('warehouses.update') || can('warehouses.archive');
 
   const [warehouses, setWarehouses] = useState([]);
   const [summary, setSummary] = useState({
@@ -220,7 +216,7 @@ export default function Warehouses() {
             Export Excel
           </button>
 
-          {isCompanyAdmin && (
+          {canManageWarehouses && (
             <>
               <button
                 type="button"
@@ -275,7 +271,7 @@ export default function Warehouses() {
         <WarehouseTable
           warehouses={warehouses}
           loading={loading}
-          isCompanyAdmin={isCompanyAdmin}
+          isCompanyAdmin={canManageWarehouses}
           hasActiveFilters={hasActiveFilters}
           onClearFilters={handleClearFilters}
           onCreateNew={() => navigate('/warehouses/new')}

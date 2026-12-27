@@ -11,6 +11,7 @@ const requestIdMiddleware = require('./middleware/requestId.middleware');
 mongoose.plugin(tenantPlugin);
 
 const { notFound, errorHandler } = require('./middleware/error.middleware');
+const { AppError } = require('./utils/appError');
 const inventoryRoutes = require('./routes/inventory.routes');
 const productRoutes = require('./routes/product.routes');
 const warehouseRoutes = require('./routes/warehouse.routes');
@@ -69,7 +70,54 @@ app.use(
     },
   })
 );
-app.use(cors());
+const normalizeOrigin = (val) => String(val || '').trim().replace(/\/+$/, '');
+
+const buildAllowedOrigins = () => {
+  const configured = [
+    process.env.CLIENT_URL,
+    ...(String(process.env.ALLOWED_ORIGINS || '').split(',')),
+  ]
+    .map(normalizeOrigin)
+    .filter(Boolean);
+
+  if (process.env.NODE_ENV !== 'production') {
+    for (const devOrigin of [
+      'http://localhost:5173',
+      'http://localhost:5174',
+      'http://127.0.0.1:5173',
+      'http://127.0.0.1:5174',
+      'http://localhost:3000',
+    ]) {
+      if (!configured.includes(devOrigin)) {
+        configured.push(devOrigin);
+      }
+    }
+  }
+  return configured;
+};
+
+app.use(
+  cors({
+    origin(origin, callback) {
+      if (!origin) return callback(null, true);
+      const normalized = normalizeOrigin(origin);
+      const allowlist = buildAllowedOrigins();
+      if (allowlist.includes(normalized)) {
+        return callback(null, true);
+      }
+      return callback(
+        new AppError('Origin not allowed by CORS policy.', {
+          statusCode: 403,
+          code: 'CORS_ORIGIN_DENIED',
+        })
+      );
+    },
+    credentials: true,
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'x-company-id', 'x-idempotency-key'],
+    optionsSuccessStatus: 204,
+  })
+);
 app.use(express.json({ limit: '4mb' }));
 app.use(morgan('dev'));
 

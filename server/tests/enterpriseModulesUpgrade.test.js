@@ -441,6 +441,9 @@ describe('Enterprise Modules Upgrade: Valuation, Branding Assets, Company Settin
         .send({ currentPassword: 'StrongPassword#1', newPassword: 'NewStrongPassword#2' });
       expect(okPwRes.status).toBe(200);
       expect(okPwRes.body.passwordChangedAt).toBeTruthy();
+      if (okPwRes.body.token) {
+        adminToken = okPwRes.body.token;
+      }
 
       // Google-only user without local password can set initial password without currentPassword
       const googleUser = await User.create({

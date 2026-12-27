@@ -59,10 +59,19 @@ describe('Smart Stock Audit API', () => {
     await Stock.create({ company: company._id, owner: admin._id, product: productB._id, warehouse: warehouse._id, quantity: 100 });
   });
 
-  it('1. Staff creates audit and cannot see system quantity before or after submission', async () => {
-    const resCreate = await request(app)
+  it('1. Manager creates audit, staff counts & submits without seeing system quantity or variance', async () => {
+    const blockedCreate = await request(app)
       .post('/api/v1/audits')
       .set('Authorization', `Bearer ${staffToken}`)
+      .send({
+        warehouse: warehouse._id,
+        productIds: [productA._id]
+      });
+    expect(blockedCreate.statusCode).toBe(403);
+
+    const resCreate = await request(app)
+      .post('/api/v1/audits')
+      .set('Authorization', `Bearer ${managerToken}`)
       .send({
         warehouse: warehouse._id,
         productIds: [productA._id]
@@ -221,7 +230,7 @@ describe('Smart Stock Audit API', () => {
     expect(dbAudit.status).toBe('RECOUNT_REQUIRED');
   });
 
-  it('8. Recount preserves prior audit history and creates new draft', async () => {
+  it('8. Recount preserves prior audit history and creates new draft (Manager+, blocked for Worker)', async () => {
     const audit = await Audit.create({
       company: company._id,
       warehouse: warehouse._id,
@@ -230,9 +239,14 @@ describe('Smart Stock Audit API', () => {
       countedBy: staff._id
     });
 
-    const resRecount = await request(app)
+    const deniedRecount = await request(app)
       .post(`/api/v1/audits/${audit._id}/recount`)
       .set('Authorization', `Bearer ${staffToken}`);
+    expect(deniedRecount.statusCode).toBe(403);
+
+    const resRecount = await request(app)
+      .post(`/api/v1/audits/${audit._id}/recount`)
+      .set('Authorization', `Bearer ${managerToken}`);
     
     expect(resRecount.statusCode).toBe(201);
     expect(resRecount.body.status).toBe('DRAFT');

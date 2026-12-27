@@ -9,7 +9,8 @@ const {
   cancelPurchaseOrder,
   receivePurchaseOrder,
 } = require('../controllers/purchaseOrder.controller');
-const { protect, requireCompany, authorize } = require('../middleware/auth.middleware');
+const { protect, requireCompany } = require('../middleware/auth.middleware');
+const { requirePermission } = require('../middleware/permission.middleware');
 const { validate, validateObjectIds } = require('../middleware/validate.middleware');
 const { purchaseOrderSchemas } = require('../validations/schemas');
 
@@ -18,20 +19,20 @@ router.use(requireCompany);
 router.param('id', validateObjectIds('id'));
 
 router.route('/')
-  .get(getPurchaseOrders)
-  .post(authorize('COMPANY_ADMIN', 'ADMIN', 'MANAGER'), validate(purchaseOrderSchemas.create), createPurchaseOrder);
+  .get(requirePermission('purchases.view'), getPurchaseOrders)
+  .post(requirePermission('purchases.create'), validate(purchaseOrderSchemas.create), createPurchaseOrder);
 
 router.route('/:id')
-  .get(getPurchaseOrderById)
-  .put(authorize('COMPANY_ADMIN', 'ADMIN', 'MANAGER'), updatePurchaseOrder);
+  .get(requirePermission('purchases.view'), getPurchaseOrderById)
+  .put(requirePermission('purchases.update'), updatePurchaseOrder);
 
 router.route('/:id/approve')
-  .put(authorize('COMPANY_ADMIN', 'ADMIN', 'MANAGER'), approvePurchaseOrder);
+  .put(requirePermission('purchases.approve'), approvePurchaseOrder);
 
 router.route('/:id/cancel')
-  .put(authorize('COMPANY_ADMIN', 'ADMIN', 'MANAGER'), cancelPurchaseOrder);
+  .put(requirePermission('purchases.cancel'), cancelPurchaseOrder);
 
 router.route('/:id/receive')
-  .post(validate(purchaseOrderSchemas.receive), receivePurchaseOrder);
+  .post(requirePermission('receipts.create'), validate(purchaseOrderSchemas.receive), receivePurchaseOrder);
 
 module.exports = router;

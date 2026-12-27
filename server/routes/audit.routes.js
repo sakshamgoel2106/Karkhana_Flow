@@ -11,7 +11,8 @@ const {
   recountAudit
 } = require('../controllers/audit.controller');
 
-const { protect, requireCompany, authorize } = require('../middleware/auth.middleware');
+const { protect, requireCompany } = require('../middleware/auth.middleware');
+const { requirePermission } = require('../middleware/permission.middleware');
 const { validate, validateObjectIds } = require('../middleware/validate.middleware');
 const { auditSchemas } = require('../validations/schemas');
 
@@ -20,28 +21,25 @@ router.use(requireCompany);
 router.param('id', validateObjectIds('id'));
 
 router.route('/')
-  .post(validate(auditSchemas.create), createAudit)
-  .get(getAudits);
+  .post(requirePermission('audits.create'), validate(auditSchemas.create), createAudit)
+  .get(requirePermission('audits.view'), getAudits);
 
 router.route('/:id')
-  .get(getAuditById);
+  .get(requirePermission('audits.view'), getAuditById);
 
 router.route('/:id/count')
-  .put(validate(auditSchemas.updateCounts), updateAuditCounts);
+  .put(requirePermission('audits.count'), validate(auditSchemas.updateCounts), updateAuditCounts);
 
 router.route('/:id/submit')
-  .post(submitAudit);
+  .post(requirePermission('audits.submit'), submitAudit);
 
 router.route('/:id/recount')
-  .post(recountAudit);
-
-// Manager / Admin only routes
-router.use(authorize('COMPANY_ADMIN', 'ADMIN', 'MANAGER'));
+  .post(requirePermission('audits.recount'), recountAudit);
 
 router.route('/:id/approve')
-  .post(approveAudit);
+  .post(requirePermission('audits.approve'), approveAudit);
 
 router.route('/:id/reject')
-  .post(rejectAudit);
+  .post(requirePermission('audits.reject'), rejectAudit);
 
 module.exports = router;

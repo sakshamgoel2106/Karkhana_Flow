@@ -3,7 +3,7 @@ import { useNavigate, useParams, Link } from 'react-router-dom';
 import { ArrowLeft, AlertTriangle, Check, Loader2 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api, { parseApiError, focusFirstError } from '../lib/api';
-import { useAuth } from '../context/AuthContext';
+import { usePermissions } from '../hooks/usePermissions';
 import LoadErrorState from '../components/LoadErrorState';
 import WarehouseBasicInformation from '../components/warehouse/WarehouseBasicInformation';
 import WarehouseAddressFields from '../components/warehouse/WarehouseAddressFields';
@@ -41,12 +41,8 @@ export default function WarehouseForm() {
   const isEdit = Boolean(id);
   const navigate = useNavigate();
   const formRef = useRef(null);
-  const { user, role } = useAuth();
-  const isCompanyAdmin =
-    role === 'COMPANY_ADMIN' ||
-    role === 'ADMIN' ||
-    user?.role === 'COMPANY_ADMIN' ||
-    user?.role === 'ADMIN';
+  const { can } = usePermissions();
+  const canModifyWarehouse = isEdit ? can('warehouses.update') : can('warehouses.create');
 
   const [form, setForm] = useState(createInitialForm);
   const [initialSnapshot, setInitialSnapshot] = useState('');
@@ -270,7 +266,7 @@ export default function WarehouseForm() {
     }
   };
 
-  if (!isCompanyAdmin && !loading) {
+  if (!canModifyWarehouse && !loading) {
     return (
       <div className="max-w-3xl mx-auto py-8">
         <LoadErrorState

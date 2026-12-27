@@ -6,6 +6,7 @@ const Membership = require('../models/Membership');
 const tenantStorage = require('../utils/tenantStorage');
 const { getJwtSecret } = require('../config/env');
 const { AppError } = require('../utils/appError');
+const { normalizeRole } = require('../utils/permissionService');
 
 const protect = asyncHandler(async (req, res, next) => {
   let token;
@@ -49,6 +50,25 @@ const protect = asyncHandler(async (req, res, next) => {
       });
     }
 
+    // Invalidate tokens minted prior to password change/reset or global sign-out
+    const currentTokenVersion = req.user.tokenVersion ?? 0;
+    if (decoded.tv !== undefined && decoded.tv !== currentTokenVersion) {
+      throw new AppError('Your session has been invalidated. Please sign in again.', {
+        statusCode: 401,
+        code: 'SESSION_INVALIDATED',
+      });
+    }
+    if (
+      req.user.passwordChangedAt &&
+      decoded.iat &&
+      decoded.iat * 1000 < req.user.passwordChangedAt.getTime() - 1000
+    ) {
+      throw new AppError('Your session has expired due to a password change. Please sign in again.', {
+        statusCode: 401,
+        code: 'SESSION_INVALIDATED',
+      });
+    }
+
     // Resolve company membership (supports legitimate company switching via x-company-id)
     const rawCompanyHeader = req.headers['x-company-id'];
     const requestedCompanyId = typeof rawCompanyHeader === 'string' ? rawCompanyHeader.trim() : '';
@@ -63,23 +83,37 @@ const protect = asyncHandler(async (req, res, next) => {
         });
       }
 
-      membership = await Membership.findOne({
+      const rawMembership = await Membership.findOne({
         userId: req.user._id,
         companyId: requestedCompanyId,
-        status: { $in: ['ACTIVE', 'PENDING_REMOVAL'] }
       }).populate('companyId');
 
-      if (!membership || !membership.companyId) {
+      if (!rawMembership || !rawMembership.companyId) {
         throw new AppError('Not authorized to access the requested company.', {
           statusCode: 403,
           code: 'COMPANY_ACCESS_DENIED',
         });
       }
+      if (rawMembership.status === 'SUSPENDED') {
+        throw new AppError('Your membership is currently suspended.', {
+          statusCode: 403,
+          code: 'MEMBERSHIP_SUSPENDED',
+        });
+      }
+      if (rawMembership.status !== 'ACTIVE' && rawMembership.status !== 'PENDING_REMOVAL') {
+        throw new AppError('Active company membership required to access this resource.', {
+          statusCode: 403,
+          code: 'NO_COMPANY_MEMBERSHIP',
+        });
+      }
+      membership = rawMembership;
     } else {
       membership = await Membership.findOne({
         userId: req.user._id,
-        status: { $in: ['ACTIVE', 'PENDING_REMOVAL'] }
-      }).sort({ createdAt: 1 }).populate('companyId');
+        status: 'ACTIVE',
+      })
+        .sort({ joinedAt: 1, createdAt: 1 })
+        .populate('companyId');
     }
 
     if (membership && membership.companyId) {
@@ -107,9 +141,21 @@ const protect = asyncHandler(async (req, res, next) => {
   }
 });
 
-// Middleware requiring an active company membership
+// Middleware requiring an active company membership (legacy PENDING_REMOVAL stays operational until reviewed)
 const requireCompany = (req, res, next) => {
-  if (!req.company || !req.membership || req.membership.status !== 'ACTIVE') {
+  if (!req.company || !req.membership) {
+    return res.status(403).json({
+      code: 'NO_COMPANY_MEMBERSHIP',
+      message: 'Active company membership required to access this resource. Please create or join a company.'
+    });
+  }
+  if (req.membership.status === 'SUSPENDED') {
+    return res.status(403).json({
+      code: 'MEMBERSHIP_SUSPENDED',
+      message: 'Your membership is currently suspended.'
+    });
+  }
+  if (req.membership.status !== 'ACTIVE' && req.membership.status !== 'PENDING_REMOVAL') {
     return res.status(403).json({
       code: 'NO_COMPANY_MEMBERSHIP',
       message: 'Active company membership required to access this resource. Please create or join a company.'
@@ -118,17 +164,18 @@ const requireCompany = (req, res, next) => {
   next();
 };
 
-// Authorize based on business company roles: COMPANY_ADMIN, MANAGER, WORKER
+// Authorize based on normalized business company roles: COMPANY_ADMIN, MANAGER, WORKER
 const authorize = (...roles) => {
   return (req, res, next) => {
-    const currentRole = req.membership ? req.membership.role : req.user.role;
+    const currentRole = req.membership ? req.membership.role : req.user?.role;
+    const normalizedRoles = roles.map((r) => normalizeRole(r)).filter(Boolean);
+    const normalizedCurrent = normalizeRole(currentRole);
 
-    const normalizedRoles = roles.map(r => r === 'ADMIN' ? 'COMPANY_ADMIN' : r);
-    const normalizedCurrent = currentRole === 'ADMIN' ? 'COMPANY_ADMIN' : currentRole;
-
-    if (!normalizedRoles.includes(normalizedCurrent)) {
-      res.status(403);
-      throw new Error(`User role ${currentRole} is not authorized to access this resource`);
+    if (!normalizedCurrent || !normalizedRoles.includes(normalizedCurrent)) {
+      return next(new AppError('You do not have permission to perform this action.', {
+        statusCode: 403,
+        code: 'PERMISSION_DENIED',
+      }));
     }
     next();
   };
@@ -178,7 +225,7 @@ const getWarehouseScope = (req) => {
 };
 
 const createForbiddenError = (message) =>
-  new AppError(message, { statusCode: 403, code: 'FORBIDDEN_WAREHOUSE' });
+  new AppError(message || 'This warehouse is outside your assigned access.', { statusCode: 403, code: 'FORBIDDEN_WAREHOUSE' });
 
 /**
  * Throws 403 if the user is warehouse-restricted and does not have access to warehouseId.
@@ -190,12 +237,12 @@ const assertWarehouseAccess = (reqOrScope, warehouseId, label = 'warehouse') => 
 
   if (!scope.isRestricted) return true;
   if (!warehouseId) {
-    throw createForbiddenError(`Access denied: You do not have permission for this ${label}`);
+    throw createForbiddenError(`This ${label} is outside your assigned access.`);
   }
 
   const targetStr = (warehouseId._id || warehouseId).toString();
   if (!scope.allowedSet.has(targetStr)) {
-    throw createForbiddenError(`Access denied: You do not have permission for ${label} ${targetStr}`);
+    throw createForbiddenError(`This ${label} (${targetStr}) is outside your assigned access.`);
   }
   return true;
 };

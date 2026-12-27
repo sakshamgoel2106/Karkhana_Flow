@@ -8,16 +8,19 @@ import {
 } from 'lucide-react';
 import api, { parseApiError } from '../lib/api';
 import { INDIAN_STATES_AND_UTS, validateCustomerForm } from '../lib/invoiceUtils';
-import { useAuth } from '../context/AuthContext';
+import { usePermissions } from '../hooks/usePermissions';
 import FeatureGuide from './FeatureGuide';
 import InvoiceDetailModal from './InvoiceDetailModal';
 import LotReturnEditor from './LotReturnEditor';
 import toast from 'react-hot-toast';
 
 const OperationList = ({ title, type, newLink }) => {
-  const { user, role } = useAuth();
-  const isCompanyAdmin = role === 'COMPANY_ADMIN' || role === 'ADMIN' || user?.role === 'COMPANY_ADMIN' || user?.role === 'ADMIN';
-  const isManager = role === 'MANAGER' || user?.role === 'MANAGER' || isCompanyAdmin;
+  const { can } = usePermissions();
+  const canApproveTransfers = can('transfers.approve');
+  const canApproveAdjustments = can('adjustments.approve');
+  const canCreateReturn = can('returns.create');
+  const canBillDelivery = can('invoices.createFromDelivery') || can('invoices.create');
+  const isManager = canApproveTransfers || canApproveAdjustments;
 
   const [operations, setOperations] = useState([]);
   const [returnOperations, setReturnOperations] = useState([]);
@@ -445,7 +448,7 @@ const OperationList = ({ title, type, newLink }) => {
       </div>
 
       {/* Pending Transfer Approvals Action Banner */}
-      {type === 'TRANSFER' && pendingApprovalCount > 0 && isManager && (
+      {type === 'TRANSFER' && pendingApprovalCount > 0 && canApproveTransfers && (
         <div className="bg-gradient-to-r from-amber-500/10 via-amber-500/5 to-transparent border border-amber-300 p-4 rounded-2xl flex items-center justify-between gap-3 shadow-2xs">
           <div className="flex items-center gap-3">
             <div className="p-2 bg-amber-100 text-amber-800 rounded-xl">
@@ -800,7 +803,7 @@ const OperationList = ({ title, type, newLink }) => {
 
                     <td className="px-5 py-3.5 whitespace-nowrap text-right space-x-2">
                       {/* Customer Delivery Return Action */}
-                      {op.type === 'DELIVERY' && op.status === 'VALIDATED' && (
+                      {op.type === 'DELIVERY' && op.status === 'VALIDATED' && canCreateReturn && (
                         <button
                           type="button"
                           onClick={() => openReturnModal(op)}
@@ -823,7 +826,7 @@ const OperationList = ({ title, type, newLink }) => {
                             <Receipt size={13} className="text-emerald-600" />
                             Bill: {op.invoice.invoiceNumber || 'View'}
                           </button>
-                        ) : (
+                        ) : canBillDelivery ? (
                           <button
                             onClick={() => openGenerateBillModal(op)}
                             disabled={billingId === op._id}
@@ -833,12 +836,12 @@ const OperationList = ({ title, type, newLink }) => {
                             {op.status === 'DRAFT' ? <Truck size={13} className="text-brand-600" /> : <Receipt size={13} />}
                             {billingId === op._id ? 'Processing...' : (op.status === 'DRAFT' ? 'Deliver & Bill' : 'Generate Bill')}
                           </button>
-                        )
+                        ) : null
                       )}
 
                       {op.status === 'DRAFT' && op.approvalStatus !== 'REJECTED' && (
                         op.type === 'TRANSFER' && op.approvalStatus === 'PENDING' ? (
-                          isManager ? (
+                          canApproveTransfers ? (
                             <div className="inline-flex items-center gap-1.5">
                               <button
                                 onClick={() => handleValidate(op._id, true)}
@@ -864,6 +867,10 @@ const OperationList = ({ title, type, newLink }) => {
                               <Clock size={12} /> Awaiting Approval
                             </span>
                           )
+                        ) : op.type === 'ADJUSTMENT' && !canApproveAdjustments ? (
+                          <span className="text-xs text-amber-700 font-bold bg-amber-50 border border-amber-200 px-2.5 py-1 rounded-xl inline-flex items-center gap-1">
+                            <Clock size={12} /> Awaiting Manager Approval
+                          </span>
                         ) : (
                           <button
                             onClick={() => handleValidate(op._id, false)}

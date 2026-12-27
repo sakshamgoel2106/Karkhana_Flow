@@ -2,12 +2,13 @@ import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Building2, UserPlus, ShieldCheck, ArrowRight, Check, Key, Layers, AlertCircle, Sliders } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import api from '../lib/api';
+import api, { parseApiError } from '../lib/api';
+import { setActiveCompanyId } from '../lib/companyWorkspace';
 import toast from 'react-hot-toast';
 import { INDUSTRY_PRESET_LIST, getPresetDefinition, getTrackingModeMeta } from '../config/industryPresets';
 
 const CompanyOnboarding = () => {
-  const { user, refreshUser, logout } = useAuth();
+  const { user, refreshUser, acceptInvitation, logout } = useAuth();
   const navigate = useNavigate();
   const [activeMode, setActiveMode] = useState('create'); // 'create' or 'join'
 
@@ -55,7 +56,7 @@ const CompanyOnboarding = () => {
 
     try {
       setCreateLoading(true);
-      await api.post('/companies', {
+      const res = await api.post('/companies', {
         name: companyName.trim(),
         code: companyCode.trim().toUpperCase(),
         settings: {
@@ -65,6 +66,9 @@ const CompanyOnboarding = () => {
           requireTransferApproval: selectedPreset.defaults.requireTransferApproval,
         }
       });
+      if (res.data?.company?._id) {
+        setActiveCompanyId(String(res.data.company._id));
+      }
       toast.success('Company created successfully! Welcome to your workspace.');
       await refreshUser();
       navigate('/');
@@ -84,14 +88,11 @@ const CompanyOnboarding = () => {
 
     try {
       setJoinLoading(true);
-      const res = await api.post('/companies/invitations/accept', {
-        token: inviteToken.trim()
-      });
-      toast.success(res.data.message || 'Successfully joined company!');
-      await refreshUser();
+      const data = await acceptInvitation(inviteToken.trim());
+      toast.success(data?.message || 'Successfully joined company!');
       navigate('/');
     } catch (err) {
-      toast.error(err?.response?.data?.message || 'Failed to join company with this token');
+      toast.error(parseApiError(err, { fallback: 'Failed to join company with this token' }).message);
     } finally {
       setJoinLoading(false);
     }

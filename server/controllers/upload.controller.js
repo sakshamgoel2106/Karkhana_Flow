@@ -10,6 +10,7 @@ const {
   deleteImageKitAssetSafe,
 } = require('../services/imagekit.service');
 const { sanitizeCompanyForViewer } = require('../utils/companySanitizer');
+const { recordCompanyActivity } = require('../utils/activityLogger');
 
 /**
  * Extracts raw binary image buffer either from Multer req.file or fallback base64 body.
@@ -121,6 +122,17 @@ const uploadCompanyLogoHandler = asyncHandler(async (req, res) => {
     }
   }
 
+  await recordCompanyActivity({
+    companyId: company._id,
+    actorUser: req.user,
+    actorMembership: req.membership,
+    action: 'COMPANY_LOGO_UPDATED',
+    resourceType: 'Company',
+    resourceId: company._id,
+    requestId: req.requestId || '',
+    details: { fileName: uploaded.fileName },
+  });
+
   res.status(200).json({
     success: true,
     message: 'Company logo uploaded successfully',
@@ -166,6 +178,16 @@ const deleteCompanyLogoHandler = asyncHandler(async (req, res) => {
       await deleteImageKitAssetSafe(previousFileId);
     }
   }
+
+  await recordCompanyActivity({
+    companyId: company._id,
+    actorUser: req.user,
+    actorMembership: req.membership,
+    action: 'COMPANY_LOGO_REMOVED',
+    resourceType: 'Company',
+    resourceId: company._id,
+    requestId: req.requestId || '',
+  });
 
   res.status(200).json({
     success: true,

@@ -12,6 +12,7 @@ import {
 import toast from 'react-hot-toast';
 import api, { parseApiError } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
+import { usePermissions } from '../hooks/usePermissions';
 import LoadErrorState from '../components/LoadErrorState';
 
 const CHART_COLORS = ['#DE4C27', '#282320', '#10B981', '#D97706', '#0F766E', '#6366F1', '#B45309', '#7E6F63'];
@@ -24,6 +25,8 @@ const fmtQty = (val) =>
 
 const InventoryValuation = () => {
   const { company } = useAuth();
+  const { can } = usePermissions();
+  const canExportValuation = can('valuation.export');
   const [searchParams, setSearchParams] = useSearchParams();
   const urlWarehouse = searchParams.get('warehouse') || '';
 
@@ -431,23 +434,27 @@ const InventoryValuation = () => {
             <RefreshCw size={14} className={loading ? 'animate-spin' : ''} /> Refresh
           </button>
 
-          <button
-            type="button"
-            onClick={handleExportExcel}
-            disabled={!report || loading}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#FFFDF9] border border-espresso-200 hover:bg-espresso-50 text-espresso-800 rounded-xl text-xs font-bold transition-colors disabled:opacity-50"
-          >
-            <FileSpreadsheet size={14} className="text-emerald-600" /> Export Excel
-          </button>
+          {canExportValuation && (
+            <>
+              <button
+                type="button"
+                onClick={handleExportExcel}
+                disabled={!report || loading}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#FFFDF9] border border-espresso-200 hover:bg-espresso-50 text-espresso-800 rounded-xl text-xs font-bold transition-colors disabled:opacity-50"
+              >
+                <FileSpreadsheet size={14} className="text-emerald-600" /> Export Excel
+              </button>
 
-          <button
-            type="button"
-            onClick={handleExportPdf}
-            disabled={!report || loading || exportingPdf}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-brand-600 hover:bg-brand-700 text-cream rounded-xl text-xs font-bold shadow-terracotta transition-colors disabled:opacity-50"
-          >
-            <Download size={14} /> {exportingPdf ? 'Preparing PDF...' : 'Export PDF'}
-          </button>
+              <button
+                type="button"
+                onClick={handleExportPdf}
+                disabled={!report || loading || exportingPdf}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-brand-600 hover:bg-brand-700 text-cream rounded-xl text-xs font-bold shadow-terracotta transition-colors disabled:opacity-50"
+              >
+                <Download size={14} /> {exportingPdf ? 'Preparing PDF...' : 'Export PDF'}
+              </button>
+            </>
+          )}
         </div>
       </div>
 

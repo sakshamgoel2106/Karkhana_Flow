@@ -12,6 +12,12 @@ const { runWithTransaction } = require('../services/inventory.service');
 const { storeValidatedMediaAsset } = require('../services/mediaStorage.service');
 const { AppError } = require('../utils/appError');
 const { sanitizeCompanyForViewer } = require('../utils/companySanitizer');
+const { recordCompanyActivity } = require('../utils/activityLogger');
+const {
+  getPermissionCatalogForClient,
+  hasPermission,
+  normalizeRole,
+} = require('../utils/permissionService');
 const {
   PAN_REGEX,
   IFSC_REGEX,
@@ -107,6 +113,18 @@ const createCompany = asyncHandler(async (req, res) => {
       }
 
       return { company, membership };
+    });
+
+    await recordCompanyActivity({
+      companyId: result.company._id,
+      actorUser: req.user,
+      actorRole: 'COMPANY_ADMIN',
+      membership: result.membership,
+      action: 'COMPANY_CREATED',
+      resourceType: 'Company',
+      resourceId: result.company._id,
+      requestId: req.requestId || '',
+      details: { code: result.company.code },
     });
 
     res.status(201).json({
@@ -335,12 +353,13 @@ const updateCompanySettings = asyncHandler(async (req, res) => {
     const wh = await Warehouse.findOne({
       _id: settings.defaultWarehouseId,
       company: company._id,
+      isActive: true,
       isArchived: { $ne: true },
     })
       .select('_id')
       .lean();
     if (!wh) {
-      fieldErrors['settings.defaultWarehouseId'] = 'Default warehouse must belong to your active company.';
+      fieldErrors['settings.defaultWarehouseId'] = 'Default warehouse must be an active warehouse in your company.';
     }
   }
 
@@ -500,6 +519,17 @@ const updateCompanySettings = asyncHandler(async (req, res) => {
   }
 
   await company.save();
+
+  await recordCompanyActivity({
+    companyId: company._id,
+    actorUser: req.user,
+    actorMembership: req.membership,
+    action: 'COMPANY_SETTINGS_UPDATED',
+    resourceType: 'Company',
+    resourceId: company._id,
+    requestId: req.requestId || '',
+  });
+
   res.json({
     message: 'Company settings updated successfully',
     company: sanitizeCompanyForViewer(company, 'COMPANY_ADMIN'),
@@ -660,6 +690,13 @@ const updateMember = asyncHandler(async (req, res) => {
     });
     membership.warehouseAccessMode = resolved.warehouseAccessMode;
     membership.warehouseIds = resolved.warehouseIds;
+    if (
+      resolved.warehouseAccessMode === 'SELECTED' &&
+      membership.preferences?.defaultWarehouseId &&
+      !resolved.warehouseIds.some((id) => String(id) === String(membership.preferences.defaultWarehouseId))
+    ) {
+      membership.preferences.defaultWarehouseId = null;
+    }
   }
 
   if (employeeId !== undefined) {
@@ -753,7 +790,8 @@ const updateMember = asyncHandler(async (req, res) => {
 // @access  Private (COMPANY_ADMIN only)
 const updateMemberRole = asyncHandler(async (req, res) => {
   const { role } = req.body;
-  if (!['WORKER', 'MANAGER', 'COMPANY_ADMIN'].includes(role)) {
+  const normalizedNextRole = normalizeRole(role);
+  if (!normalizedNextRole || !['WORKER', 'MANAGER', 'COMPANY_ADMIN'].includes(normalizedNextRole)) {
     throw new AppError('Invalid role specified.', { statusCode: 400, code: 'INVALID_ROLE' });
   }
 
@@ -766,21 +804,21 @@ const updateMemberRole = asyncHandler(async (req, res) => {
     throw new AppError('Member not found.', { statusCode: 404, code: 'MEMBER_NOT_FOUND' });
   }
 
-  if (membership.role === 'COMPANY_ADMIN' && role !== 'COMPANY_ADMIN') {
+  if (normalizeRole(membership.role) === 'COMPANY_ADMIN' && normalizedNextRole !== 'COMPANY_ADMIN') {
     await assertNotLastActiveAdmin(req.company._id, membership, 'demote');
   }
 
   const prevRole = membership.role;
-  membership.role = role;
+  membership.role = normalizedNextRole;
   await membership.save();
 
-  if (prevRole !== role) {
+  if (prevRole !== normalizedNextRole) {
     await recordTeamActivity({
       companyId: req.company._id,
       actorUser: req.user,
       membership,
       action: 'ROLE_CHANGED',
-      details: { fromRole: prevRole, toRole: role },
+      details: { fromRole: prevRole, toRole: normalizedNextRole },
     });
   }
 
@@ -810,6 +848,13 @@ const updateMemberWarehouses = asyncHandler(async (req, res) => {
 
   membership.warehouseAccessMode = resolved.warehouseAccessMode;
   membership.warehouseIds = resolved.warehouseIds;
+  if (
+    resolved.warehouseAccessMode === 'SELECTED' &&
+    membership.preferences?.defaultWarehouseId &&
+    !resolved.warehouseIds.some((id) => String(id) === String(membership.preferences.defaultWarehouseId))
+  ) {
+    membership.preferences.defaultWarehouseId = null;
+  }
   await membership.save();
 
   await recordTeamActivity({
@@ -1146,47 +1191,89 @@ const acceptInvitation = asyncHandler(async (req, res) => {
     throw new Error(`This invitation was issued to ${invitation.email}. You are logged in as ${req.user.email}.`);
   }
 
-  const whMode = (invitation.warehouseIds || []).length > 0 ? 'SELECTED' : 'ALL';
+  // Guard against silently reactivating suspended memberships via an old invite
+  const preCheckMembership = await Membership.findOne({
+    userId: req.user._id,
+    companyId: invitation.companyId,
+  });
 
-  // Enroll user into company
+  if (preCheckMembership?.status === 'SUSPENDED') {
+    throw new AppError(
+      'Your membership in this company is currently suspended. Contact the Company Admin to reactivate it.',
+      { statusCode: 403, code: 'MEMBERSHIP_SUSPENDED' }
+    );
+  }
+
+  // Atomically claim single-use pending invitation to prevent concurrent double-acceptance
+  const claimedInvitation = await Invitation.findOneAndUpdate(
+    {
+      _id: invitation._id,
+      status: 'PENDING',
+      expiresAt: { $gt: new Date() },
+    },
+    {
+      $set: {
+        status: 'ACCEPTED',
+        acceptedBy: req.user._id,
+        acceptedAt: new Date(),
+      },
+    },
+    { new: true }
+  );
+
+  if (!claimedInvitation) {
+    throw new AppError('This invitation has already been used or expired.', {
+      statusCode: 409,
+      code: 'INVITATION_ALREADY_USED',
+    });
+  }
+
+  const whMode = (claimedInvitation.warehouseIds || []).length > 0 ? 'SELECTED' : 'ALL';
+
+  // Enroll user into company cleanly without modifying unrelated company memberships
   let membership = await Membership.findOne({
     userId: req.user._id,
-    companyId: invitation.companyId
+    companyId: claimedInvitation.companyId
   });
 
   if (membership) {
-    membership.role = invitation.role;
+    if (membership.status === 'SUSPENDED') {
+      throw new AppError('Your membership in this company is currently suspended.', {
+        statusCode: 403,
+        code: 'MEMBERSHIP_SUSPENDED',
+      });
+    }
+    membership.role = claimedInvitation.role;
     membership.warehouseAccessMode = whMode;
-    membership.warehouseIds = invitation.warehouseIds;
+    membership.warehouseIds = claimedInvitation.warehouseIds;
     membership.status = 'ACTIVE';
     membership.joinedAt = membership.joinedAt || new Date();
     await membership.save();
   } else {
     membership = new Membership({
       userId: req.user._id,
-      companyId: invitation.companyId,
-      role: invitation.role,
+      companyId: claimedInvitation.companyId,
+      role: claimedInvitation.role,
       warehouseAccessMode: whMode,
-      warehouseIds: invitation.warehouseIds,
+      warehouseIds: claimedInvitation.warehouseIds,
       status: 'ACTIVE',
       joinedAt: new Date(),
-      invitedBy: invitation.invitedBy
+      invitedBy: claimedInvitation.invitedBy
     });
     await membership.save();
   }
 
-  invitation.status = 'ACCEPTED';
-  invitation.acceptedBy = req.user._id;
-  invitation.acceptedAt = new Date();
-  await invitation.save();
+  const company = await Company.findById(claimedInvitation.companyId);
 
-  const company = await Company.findById(invitation.companyId);
-
-  await recordTeamActivity({
-    companyId: invitation.companyId,
+  await recordCompanyActivity({
+    companyId: claimedInvitation.companyId,
     actorUser: req.user,
+    actorRole: membership.role,
     membership,
     action: 'MEMBER_JOINED',
+    resourceType: 'Membership',
+    resourceId: membership._id,
+    requestId: req.requestId || '',
     details: { role: membership.role, warehouseAccessMode: membership.warehouseAccessMode },
   });
 
@@ -1333,9 +1420,9 @@ const addMemberDirect = asyncHandler(async (req, res) => {
   });
 });
 
-// @desc    Request member removal (Manager or Admin)
+// @desc    Request member removal (Manager or Admin; worker remains ACTIVE until approved)
 // @route   POST /api/v1/companies/members/:id/request-removal
-// @access  Private (COMPANY_ADMIN, MANAGER)
+// @access  Private (team.requestRemoval)
 const requestMemberRemoval = asyncHandler(async (req, res) => {
   const { reason } = req.body;
   const membership = await Membership.findOne({
@@ -1351,20 +1438,47 @@ const requestMemberRemoval = asyncHandler(async (req, res) => {
     throw new AppError('Cannot request removal of yourself.', { statusCode: 400, code: 'SELF_REMOVE_FORBIDDEN' });
   }
 
+  if (membership.status === 'SUSPENDED') {
+    throw new AppError('Suspended members cannot have a removal request submitted; reactivate or remove directly.', {
+      statusCode: 400,
+      code: 'MEMBER_SUSPENDED',
+    });
+  }
+
+  // Managers may only request removal of eligible Workers (never Managers or Company Admins)
+  const targetRole = normalizeRole(membership.role);
+  if (!hasPermission(req, 'team.approveRemoval') && targetRole !== 'WORKER') {
+    throw new AppError('Managers can only request removal for Worker accounts.', {
+      statusCode: 403,
+      code: 'PERMISSION_DENIED',
+    });
+  }
+
+  if (membership.removalRequest?.status === 'PENDING' || membership.status === 'PENDING_REMOVAL') {
+    throw new AppError('A removal request is already pending for this member.', {
+      statusCode: 409,
+      code: 'REMOVAL_REQUEST_ALREADY_PENDING',
+    });
+  }
+
   await assertNotLastActiveAdmin(req.company._id, membership, 'request removal of');
 
   const cleanReason = (reason && reason.trim()) ? reason.trim() : 'Requested by management';
-  membership.status = 'PENDING_REMOVAL';
+  // Preserve ACTIVE operational membership while awaiting Company Admin review
+  membership.status = 'ACTIVE';
   membership.removalRequest = {
+    status: 'PENDING',
     requestedBy: req.user._id,
     reason: cleanReason,
-    requestedAt: new Date()
+    requestedAt: new Date(),
+    reviewedBy: null,
+    reviewedAt: null,
   };
 
   await membership.save();
 
   const populated = await Membership.findById(membership._id)
-    .populate('userId', 'name displayName email phone avatarUrl lastLoginAt role')
+    .populate('userId', 'name displayName email phone avatarUrl avatar lastLoginAt role')
     .populate('warehouseIds', 'name code location')
     .populate('removalRequest.requestedBy', 'name email role');
 
@@ -1377,14 +1491,14 @@ const requestMemberRemoval = asyncHandler(async (req, res) => {
   });
 
   res.json({
-    message: 'Removal request submitted. Awaiting Company Admin approval.',
+    message: 'Removal request submitted. Member remains active until Company Admin review.',
     membership: populated
   });
 });
 
 // @desc    Approve member removal (COMPANY_ADMIN only)
 // @route   POST /api/v1/companies/members/:id/approve-removal
-// @access  Private (COMPANY_ADMIN only)
+// @access  Private (team.approveRemoval)
 const approveMemberRemoval = asyncHandler(async (req, res) => {
   const membership = await Membership.findOne({
     _id: req.params.id,
@@ -1399,7 +1513,8 @@ const approveMemberRemoval = asyncHandler(async (req, res) => {
     throw new AppError('Cannot approve removal of yourself.', { statusCode: 400, code: 'SELF_REMOVE_FORBIDDEN' });
   }
 
-  if (membership.status !== 'PENDING_REMOVAL') {
+  const isPending = membership.removalRequest?.status === 'PENDING' || membership.status === 'PENDING_REMOVAL';
+  if (!isPending) {
     throw new AppError('No pending removal request exists for this member.', {
       statusCode: 400,
       code: 'NO_PENDING_REMOVAL_REQUEST',
@@ -1423,7 +1538,7 @@ const approveMemberRemoval = asyncHandler(async (req, res) => {
 
 // @desc    Reject member removal (COMPANY_ADMIN only)
 // @route   POST /api/v1/companies/members/:id/reject-removal
-// @access  Private (COMPANY_ADMIN only)
+// @access  Private (team.approveRemoval)
 const rejectMemberRemoval = asyncHandler(async (req, res) => {
   const membership = await Membership.findOne({
     _id: req.params.id,
@@ -1434,7 +1549,8 @@ const rejectMemberRemoval = asyncHandler(async (req, res) => {
     throw new AppError('Member not found.', { statusCode: 404, code: 'MEMBER_NOT_FOUND' });
   }
 
-  if (membership.status !== 'PENDING_REMOVAL') {
+  const isPending = membership.removalRequest?.status === 'PENDING' || membership.status === 'PENDING_REMOVAL';
+  if (!isPending) {
     throw new AppError('No pending removal request exists for this member.', {
       statusCode: 400,
       code: 'NO_PENDING_REMOVAL_REQUEST',
@@ -1443,11 +1559,18 @@ const rejectMemberRemoval = asyncHandler(async (req, res) => {
 
   membership.status = 'ACTIVE';
   const prevReason = membership.removalRequest?.reason || '';
-  membership.removalRequest = undefined;
+  membership.removalRequest = {
+    status: 'REJECTED',
+    requestedBy: membership.removalRequest?.requestedBy || null,
+    reason: prevReason,
+    requestedAt: membership.removalRequest?.requestedAt || null,
+    reviewedBy: req.user._id,
+    reviewedAt: new Date(),
+  };
   await membership.save();
 
   const populated = await Membership.findById(membership._id)
-    .populate('userId', 'name displayName email phone avatarUrl lastLoginAt role')
+    .populate('userId', 'name displayName email phone avatarUrl avatar lastLoginAt role')
     .populate('warehouseIds', 'name code location');
 
   await recordTeamActivity({
@@ -1459,9 +1582,16 @@ const rejectMemberRemoval = asyncHandler(async (req, res) => {
   });
 
   res.json({
-    message: 'Removal request rejected. Member restored to active status.',
+    message: 'Removal request rejected. Member remains active in the company.',
     membership: populated
   });
+});
+
+// @desc    Return authoritative backend RBAC role/permission catalog
+// @route   GET /api/v1/companies/permissions-catalog
+// @access  Private (any active company member)
+const getPermissionsCatalog = asyncHandler(async (req, res) => {
+  res.json(getPermissionCatalogForClient());
 });
 
 // @desc    Get company-scoped Team Activity history
@@ -1514,4 +1644,5 @@ module.exports = {
   revokeInvitation,
   acceptInvitation,
   getTeamActivity,
+  getPermissionsCatalog,
 };

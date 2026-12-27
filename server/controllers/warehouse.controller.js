@@ -1,6 +1,7 @@
 const asyncHandler = require('express-async-handler');
 const Warehouse = require('../models/Warehouse');
 const { getWarehouseScope, assertWarehouseAccess } = require('../middleware/auth.middleware');
+const { hasPermission } = require('../utils/permissionService');
 const { AppError } = require('../utils/appError');
 const {
   WAREHOUSE_TYPE_CODES,
@@ -154,8 +155,7 @@ const getWarehouseDetailsSummary = asyncHandler(async (req, res) => {
 
   assertWarehouseAccess(req, warehouse._id, 'warehouse');
 
-  const role = req.membership?.role || req.user?.role;
-  const includeValuation = role === 'COMPANY_ADMIN' || role === 'ADMIN' || role === 'MANAGER';
+  const includeValuation = hasPermission(req, 'valuation.view');
 
   const summary = await getWarehouseSummary(warehouse._id, req.company._id, {
     includeValuation,

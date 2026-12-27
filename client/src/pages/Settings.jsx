@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useAuth } from '../context/AuthContext';
+import { usePermissions } from '../hooks/usePermissions';
 import api, { parseApiError, resolveAssetUrl } from '../lib/api';
 import { revokeObjectUrlSafe } from '../lib/imageUploadUtils';
 import { INDUSTRY_PRESET_LIST, getPresetDefinition, getTrackingModeMeta } from '../config/industryPresets';
@@ -155,9 +156,9 @@ function buildFormStateFromCompany(c) {
 }
 
 const Settings = () => {
-  const { user, company, role, refreshUser } = useAuth();
-  const isCompanyAdmin =
-    role === 'COMPANY_ADMIN' || role === 'ADMIN' || user?.role === 'COMPANY_ADMIN' || user?.role === 'ADMIN';
+  const { company, refreshUser } = useAuth();
+  const { can } = usePermissions();
+  const isCompanyAdmin = can('company.updateSettings');
 
   const [activeTab, setActiveTab] = useState('company');
   const [form, setForm] = useState(() => buildFormStateFromCompany(company) || {});

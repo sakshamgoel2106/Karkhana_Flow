@@ -13,8 +13,8 @@ const { validateIndianMobile } = require('../utils/indianTaxAndValidation');
 
 const client = new OAuth2Client(process.env.GOOGLE_CLIENT_ID);
 
-const generateToken = (id) => {
-  return jwt.sign({ id }, getJwtSecret(), {
+const generateToken = (id, tokenVersion = 0) => {
+  return jwt.sign({ id, tv: tokenVersion }, getJwtSecret(), {
     expiresIn: '30d',
   });
 };
@@ -58,7 +58,7 @@ const register = asyncHandler(async (req, res) => {
       name: user.name,
       email: user.email,
       role: user.role,
-      token: generateToken(user._id),
+      token: generateToken(user._id, user.tokenVersion ?? 0),
     });
   } else {
     res.status(400);
@@ -81,7 +81,7 @@ const login = asyncHandler(async (req, res) => {
       email: user.email,
       avatarUrl: user.avatarUrl || '',
       role: user.role,
-      token: generateToken(user._id),
+      token: generateToken(user._id, user.tokenVersion ?? 0),
     });
   } else {
     throw new AppError('Email or password is incorrect.', {
@@ -105,7 +105,41 @@ const getMe = asyncHandler(async (req, res) => {
   const activeRole = req.membership ? req.membership.role : req.user.role;
   const sanitizedActiveCompany = sanitizeCompanyForViewer(req.company, activeRole);
   const { resolveUserAvatarDelivery } = require('./upload.controller');
+  const { getRolePermissions, getPermissionCatalogForClient, normalizeRole } = require('../utils/permissionService');
+  const { getWarehouseScope } = require('../middleware/auth.middleware');
+  const Warehouse = require('../models/Warehouse');
   const resolvedAvatar = resolveUserAvatarDelivery(req.user);
+  const normalizedActiveRole = normalizeRole(activeRole) || 'WORKER';
+  const effectivePermissions = req.membership
+    ? (req.membership.status === 'ACTIVE' || req.membership.status === 'PENDING_REMOVAL'
+        ? getRolePermissions(req.membership.role)
+        : [])
+    : getRolePermissions(req.user?.role);
+
+  let resolvedDefaultWarehouseId = null;
+  if (req.membership && req.company) {
+    const candidateWhId =
+      req.membership.preferences?.defaultWarehouseId ||
+      req.user.personalPreferences?.defaultWarehouseId ||
+      null;
+    if (candidateWhId) {
+      const scope = getWarehouseScope(req);
+      const isPermitted = !scope.isRestricted || scope.allowedSet.has(String(candidateWhId));
+      if (isPermitted) {
+        const activeWh = await Warehouse.findOne({
+          _id: candidateWhId,
+          company: req.company._id,
+          isActive: true,
+          isArchived: { $ne: true },
+        })
+          .select('_id')
+          .lean();
+        if (activeWh) {
+          resolvedDefaultWarehouseId = activeWh._id;
+        }
+      }
+    }
+  }
 
   res.status(200).json({
     _id: req.user._id,
@@ -124,33 +158,43 @@ const getMe = asyncHandler(async (req, res) => {
     personalPreferences: {
       dateFormat: req.user.personalPreferences?.dateFormat || 'DD/MM/YYYY',
       timezone: req.user.personalPreferences?.timezone || 'Asia/Kolkata',
-      defaultWarehouseId: req.user.personalPreferences?.defaultWarehouseId || null,
+      defaultWarehouseId: resolvedDefaultWarehouseId,
       emailAlerts: req.user.personalPreferences?.emailAlerts !== false,
     },
-    role: activeRole,
+    role: normalizedActiveRole,
     systemRole: req.user.role,
+    permissions: effectivePermissions,
+    permissionCatalog: getPermissionCatalogForClient(),
     hasCompany: Boolean(req.company),
     activeCompany: sanitizedActiveCompany,
     activeMembership: req.membership ? {
       _id: req.membership._id,
-      role: req.membership.role,
+      role: normalizeRole(req.membership.role) || req.membership.role,
       status: req.membership.status,
+      removalRequest: req.membership.removalRequest || null,
       employeeId: req.membership.employeeId || '',
       designation: req.membership.designation || '',
-      businessPhone: req.user.phone ? req.membership.businessPhone || '' : req.membership.businessPhone || '',
+      businessPhone: req.membership.businessPhone || '',
       joinedAt: req.membership.joinedAt || req.membership.createdAt,
       warehouseAccessMode: req.membership.warehouseAccessMode || (
         (req.membership.warehouseIds || []).length > 0 ? 'SELECTED' : 'ALL'
       ),
       warehouseIds: req.membership.warehouseIds,
+      preferences: {
+        defaultWarehouseId: resolvedDefaultWarehouseId,
+      },
     } : null,
     companies: memberships.map(m => ({
       membershipId: m._id,
       company: sanitizeCompanyForViewer(m.companyId, m.role),
-      role: m.role,
+      role: normalizeRole(m.role) || m.role,
+      permissions: getRolePermissions(m.role),
       status: m.status,
       warehouseAccessMode: m.warehouseAccessMode || ((m.warehouseIds || []).length > 0 ? 'SELECTED' : 'ALL'),
-      warehouseIds: m.warehouseIds
+      warehouseIds: m.warehouseIds,
+      preferences: {
+        defaultWarehouseId: m.preferences?.defaultWarehouseId || null,
+      },
     }))
   });
 });
@@ -275,6 +319,7 @@ const resetPassword = asyncHandler(async (req, res) => {
 
   user.password = password;
   user.passwordChangedAt = new Date();
+  user.tokenVersion = (user.tokenVersion || 0) + 1;
   user.resetPasswordToken = undefined;
   user.resetPasswordTokenExpires = undefined;
   await user.save();
@@ -373,30 +418,40 @@ const updateProfile = asyncHandler(async (req, res) => {
     }
   }
 
+  let membershipDefaultUpdated = false;
+  let resolvedMembershipDefaultWh = req.membership?.preferences?.defaultWarehouseId || null;
+
   if (req.body.personalPreferences !== undefined) {
     const prefs = req.body.personalPreferences || {};
     const existing = user.personalPreferences?.toObject ? user.personalPreferences.toObject() : (user.personalPreferences || {});
-    let nextDefaultWh = existing.defaultWarehouseId || null;
 
     if (prefs.defaultWarehouseId !== undefined) {
       if (!prefs.defaultWarehouseId) {
-        nextDefaultWh = null;
+        resolvedMembershipDefaultWh = null;
+        membershipDefaultUpdated = true;
       } else {
-        const Warehouse = require('../models/Warehouse');
-        const { getWarehouseScope } = require('../middleware/auth.middleware');
-        const scope = getWarehouseScope(req);
-        if (scope.isRestricted && !scope.allowedSet.has(String(prefs.defaultWarehouseId))) {
-          fieldErrors['personalPreferences.defaultWarehouseId'] = 'Default warehouse must be one of your accessible warehouses.';
-        } else if (req.company?._id) {
-          const whExists = await Warehouse.findOne({
-            _id: prefs.defaultWarehouseId,
-            company: req.company._id,
-            isArchived: { $ne: true },
-          }).select('_id').lean();
-          if (!whExists) {
-            fieldErrors['personalPreferences.defaultWarehouseId'] = 'Selected default warehouse was not found.';
+        if (!req.company?._id || !req.membership) {
+          fieldErrors['personalPreferences.defaultWarehouseId'] = 'Select an active company workspace before setting a default warehouse.';
+        } else {
+          const Warehouse = require('../models/Warehouse');
+          const { getWarehouseScope } = require('../middleware/auth.middleware');
+          const scope = getWarehouseScope(req);
+          if (scope.isRestricted && !scope.allowedSet.has(String(prefs.defaultWarehouseId))) {
+            fieldErrors['personalPreferences.defaultWarehouseId'] = 'Default warehouse must be one of your accessible warehouses.';
           } else {
-            nextDefaultWh = whExists._id;
+            const whExists = await Warehouse.findOne({
+              _id: prefs.defaultWarehouseId,
+              company: req.company._id,
+              isArchived: { $ne: true },
+            }).select('_id isActive').lean();
+            if (!whExists) {
+              fieldErrors['personalPreferences.defaultWarehouseId'] = 'Selected default warehouse was not found.';
+            } else if (whExists.isActive === false) {
+              fieldErrors['personalPreferences.defaultWarehouseId'] = 'Inactive warehouses cannot be selected as default.';
+            } else {
+              resolvedMembershipDefaultWh = whExists._id;
+              membershipDefaultUpdated = true;
+            }
           }
         }
       }
@@ -407,7 +462,7 @@ const updateProfile = asyncHandler(async (req, res) => {
       ...(prefs.dateFormat ? { dateFormat: prefs.dateFormat } : {}),
       ...(prefs.timezone ? { timezone: String(prefs.timezone).trim() } : {}),
       ...(prefs.emailAlerts !== undefined ? { emailAlerts: Boolean(prefs.emailAlerts) } : {}),
-      defaultWarehouseId: nextDefaultWh,
+      defaultWarehouseId: null, // Never store company-scoped default warehouse globally on User
     };
   }
 
@@ -421,6 +476,13 @@ const updateProfile = asyncHandler(async (req, res) => {
   }
 
   const updatedUser = await user.save();
+  if (membershipDefaultUpdated && req.membership) {
+    req.membership.preferences = {
+      ...(req.membership.preferences?.toObject ? req.membership.preferences.toObject() : (req.membership.preferences || {})),
+      defaultWarehouseId: resolvedMembershipDefaultWh,
+    };
+    await req.membership.save();
+  }
   const { resolveUserAvatarDelivery } = require('./upload.controller');
   const resolvedAvatar = resolveUserAvatarDelivery(updatedUser);
 
@@ -433,7 +495,13 @@ const updateProfile = asyncHandler(async (req, res) => {
     avatarUrl: resolvedAvatar.url,
     avatar: resolvedAvatar,
     avatarAssetId: updatedUser.avatarAssetId || null,
-    personalPreferences: updatedUser.personalPreferences,
+    personalPreferences: {
+      ...(updatedUser.personalPreferences?.toObject ? updatedUser.personalPreferences.toObject() : updatedUser.personalPreferences),
+      defaultWarehouseId: resolvedMembershipDefaultWh,
+    },
+    activeMembershipPreferences: {
+      defaultWarehouseId: resolvedMembershipDefaultWh,
+    },
     role: req.membership ? req.membership.role : updatedUser.role,
     message: 'Profile updated successfully'
   });
@@ -528,12 +596,29 @@ const updatePassword = asyncHandler(async (req, res) => {
 
   user.password = newPassword;
   user.passwordChangedAt = new Date();
+  user.tokenVersion = (user.tokenVersion || 0) + 1;
   await user.save();
+
+  const refreshedToken = generateToken(user._id, user.tokenVersion);
 
   res.json({
     message: 'Password updated successfully.',
     passwordChangedAt: user.passwordChangedAt,
+    token: refreshedToken,
   });
+});
+
+// @desc    Revoke all existing sessions for the current user
+// @route   POST /api/v1/auth/logout-all
+// @access  Private
+const logoutAllSessions = asyncHandler(async (req, res) => {
+  const user = await User.findById(req.user._id);
+  if (!user) {
+    throw new AppError('User not found.', { statusCode: 404, code: 'USER_NOT_FOUND' });
+  }
+  user.tokenVersion = (user.tokenVersion || 0) + 1;
+  await user.save({ validateBeforeSave: false });
+  res.json({ message: 'Signed out from all active sessions.' });
 });
 
 // @desc    Authenticate and join company with a single-use invitation code (Passwordless / Auto-provisioned)
@@ -583,8 +668,23 @@ const inviteLogin = asyncHandler(async (req, res) => {
     throw new Error(`This invitation code was issued to ${invitation.email}. Please use the correct invited email.`);
   }
 
+  // Check for existing user first so suspended memberships are never silently reactivated
+  let existingUser = await User.findOne({ email: cleanEmail });
+  if (existingUser) {
+    const existingMembership = await Membership.findOne({
+      userId: existingUser._id,
+      companyId: invitation.companyId,
+    });
+    if (existingMembership?.status === 'SUSPENDED') {
+      throw new AppError(
+        'Your membership in this company is currently suspended. Contact the Company Admin to reactivate it.',
+        { statusCode: 403, code: 'MEMBERSHIP_SUSPENDED' }
+      );
+    }
+  }
+
   // Find or create User account
-  let user = await User.findOne({ email: cleanEmail });
+  let user = existingUser;
   if (!user) {
     const defaultName = name && name.trim() 
       ? name.trim() 
@@ -601,68 +701,94 @@ const inviteLogin = asyncHandler(async (req, res) => {
     if (password && password.trim()) {
       user.password = password.trim();
       user.passwordChangedAt = new Date();
+      user.tokenVersion = (user.tokenVersion || 0) + 1;
     }
     user.lastLoginAt = new Date();
     await user.save();
   }
 
-  const whMode = (invitation.warehouseIds || []).length > 0 ? 'SELECTED' : 'ALL';
+  // Atomically claim single-use pending invitation to prevent concurrent double-acceptance
+  const claimedInvitation = await Invitation.findOneAndUpdate(
+    {
+      _id: invitation._id,
+      status: 'PENDING',
+      expiresAt: { $gt: new Date() },
+    },
+    {
+      $set: {
+        status: 'ACCEPTED',
+        acceptedBy: user._id,
+        acceptedAt: new Date(),
+      },
+    },
+    { new: true }
+  );
+
+  if (!claimedInvitation) {
+    throw new AppError('This invitation code has already been used or expired.', {
+      statusCode: 409,
+      code: 'INVITATION_ALREADY_USED',
+    });
+  }
+
+  const whMode = (claimedInvitation.warehouseIds || []).length > 0 ? 'SELECTED' : 'ALL';
 
   // Enroll or update Membership
   let membership = await Membership.findOne({
     userId: user._id,
-    companyId: invitation.companyId
+    companyId: claimedInvitation.companyId
   });
 
   if (membership) {
-    membership.role = invitation.role;
+    if (membership.status === 'SUSPENDED') {
+      throw new AppError('Your membership in this company is currently suspended.', {
+        statusCode: 403,
+        code: 'MEMBERSHIP_SUSPENDED',
+      });
+    }
+    membership.role = claimedInvitation.role;
     membership.warehouseAccessMode = whMode;
-    membership.warehouseIds = invitation.warehouseIds;
+    membership.warehouseIds = claimedInvitation.warehouseIds;
     membership.status = 'ACTIVE';
     membership.joinedAt = membership.joinedAt || new Date();
     await membership.save();
   } else {
     membership = await Membership.create({
       userId: user._id,
-      companyId: invitation.companyId,
-      role: invitation.role,
+      companyId: claimedInvitation.companyId,
+      role: claimedInvitation.role,
       warehouseAccessMode: whMode,
-      warehouseIds: invitation.warehouseIds,
+      warehouseIds: claimedInvitation.warehouseIds,
       status: 'ACTIVE',
       joinedAt: new Date(),
-      invitedBy: invitation.invitedBy
+      invitedBy: claimedInvitation.invitedBy
     });
   }
 
-  const TeamActivity = require('../models/TeamActivity');
-  await TeamActivity.create({
-    company: invitation.companyId,
-    actor: user._id,
-    actorName: user.name,
-    actorEmail: user.email,
-    targetMembership: membership._id,
-    targetUser: user._id,
-    targetEmail: user.email,
-    targetName: user.name,
+  const { recordCompanyActivity } = require('../utils/activityLogger');
+  await recordCompanyActivity({
+    companyId: claimedInvitation.companyId,
+    actorUser: user,
+    actorRole: membership.role,
+    membership,
+    targetUser: user,
     action: 'MEMBER_JOINED',
+    resourceType: 'Membership',
+    resourceId: membership._id,
+    requestId: req.requestId || '',
     details: { role: membership.role, warehouseAccessMode: membership.warehouseAccessMode },
-  }).catch(() => {});
+  });
 
-  // Mark invitation as accepted
-  invitation.status = 'ACCEPTED';
-  invitation.acceptedBy = user._id;
-  invitation.acceptedAt = new Date();
-  await invitation.save();
-
-  const company = await Company.findById(invitation.companyId);
+  const company = await Company.findById(claimedInvitation.companyId);
 
   res.status(200).json({
     _id: user._id,
     name: user.name,
     email: user.email,
     role: membership.role,
-    token: generateToken(user._id),
-    company
+    token: generateToken(user._id, user.tokenVersion ?? 0),
+    company,
+    membership
   });
 });
 
@@ -678,5 +804,6 @@ module.exports = {
   updateProfile,
   uploadAvatar,
   removeAvatar,
-  updatePassword
+  updatePassword,
+  logoutAllSessions
 };

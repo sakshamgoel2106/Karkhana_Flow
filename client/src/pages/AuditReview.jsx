@@ -17,12 +17,12 @@ import {
   Info
 } from 'lucide-react';
 import api from '../lib/api';
-import { useAuth } from '../context/AuthContext';
+import { usePermissions } from '../hooks/usePermissions';
 
 const AuditReview = () => {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { user, role } = useAuth();
+  const { user, can, isCompanyAdmin } = usePermissions();
   
   const [audit, setAudit] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -68,8 +68,7 @@ const AuditReview = () => {
     }));
   };
 
-  const isCompanyAdmin = role === 'COMPANY_ADMIN' || role === 'ADMIN' || user?.role === 'ADMIN' || user?.role === 'COMPANY_ADMIN';
-  const hasApprovalAuthority = isCompanyAdmin || role === 'MANAGER' || user?.role === 'MANAGER';
+  const hasApprovalAuthority = can('audits.approve');
   const isManager = hasApprovalAuthority;
   const isPending = audit?.status === 'PENDING_REVIEW';
   const isStale = audit?.status === 'RECOUNT_REQUIRED';

@@ -9,7 +9,7 @@ const Audit = require('../models/Audit');
 
 const getWarehouseFleetSummary = async (companyId, allowedWarehouseIds = null) => {
   const match = { company: new mongoose.Types.ObjectId(companyId) };
-  if (Array.isArray(allowedWarehouseIds) && allowedWarehouseIds.length > 0) {
+  if (Array.isArray(allowedWarehouseIds)) {
     match._id = { $in: allowedWarehouseIds.map((id) => new mongoose.Types.ObjectId(id)) };
   }
 

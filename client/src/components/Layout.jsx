@@ -9,12 +9,13 @@ import {
   ChevronRight, ChevronLeft, Plus, Truck
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { getCompanyLogoUrl, getUserAvatarUrl } from '../lib/api';
+import { usePermissions } from '../hooks/usePermissions';
+import { getCompanyLogoUrl, getUserAvatarUrl, parseApiError } from '../lib/api';
 import toast from 'react-hot-toast';
 import SafeImage from './SafeImage';
 
 const Layout = () => {
-  const { user, company, role, logout, switchCompany } = useAuth();
+  const { user, company, role, logout, switchCompany, switchingCompany } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -124,63 +125,61 @@ const Layout = () => {
     setNotifications(prev => prev.map(n => ({ ...n, unread: false })));
   };
 
-  const isCompanyAdmin = role === 'COMPANY_ADMIN' || role === 'ADMIN' || user?.role === 'COMPANY_ADMIN' || user?.role === 'ADMIN';
-  const isManager = role === 'MANAGER' || user?.role === 'MANAGER' || isCompanyAdmin;
-  const displayRoleLabel = isCompanyAdmin ? 'Company Admin' : (isManager ? 'Manager' : 'Worker');
+  const { can, canAny, isCompanyAdmin, isManagerOrAdmin } = usePermissions();
+  const normalizedRole = role === 'ADMIN' ? 'COMPANY_ADMIN' : (role || 'WORKER');
+  const displayRoleLabel = normalizedRole === 'COMPANY_ADMIN' ? 'Company Admin' : (normalizedRole === 'MANAGER' ? 'Manager' : 'Worker');
 
   const navSections = [
-    {
-      label: 'Dashboard',
-      items: [
-        { to: '/', icon: <LayoutDashboard size={18} />, label: 'Dashboard' },
-      ],
-    },
+    ...(can('dashboard.view')
+      ? [{
+          label: 'Dashboard',
+          items: [{ to: '/', icon: <LayoutDashboard size={18} />, label: 'Dashboard' }],
+        }]
+      : []),
     {
       label: 'Inventory',
       items: [
-        { to: '/products', icon: <Package size={18} />, label: 'Products' },
-        { to: '/stock-overview', icon: <BarChart3 size={18} />, label: 'Stock Overview' },
-        { to: '/warehouses', icon: <MapPin size={18} />, label: 'Warehouses' },
-        { to: '/serials', icon: <Hash size={18} />, label: 'Serial Numbers' },
-        { to: '/lots', icon: <Layers size={18} />, label: 'Lots & Expiry' },
+        ...(can('products.view') ? [{ to: '/products', icon: <Package size={18} />, label: 'Products' }] : []),
+        ...(can('inventory.view') ? [{ to: '/stock-overview', icon: <BarChart3 size={18} />, label: 'Stock Overview' }] : []),
+        ...(can('warehouses.view') ? [{ to: '/warehouses', icon: <MapPin size={18} />, label: 'Warehouses' }] : []),
+        ...(can('inventory.view') ? [{ to: '/serials', icon: <Hash size={18} />, label: 'Serial Numbers' }] : []),
+        ...(can('inventory.view') ? [{ to: '/lots', icon: <Layers size={18} />, label: 'Lots & Expiry' }] : []),
       ],
     },
     {
       label: 'Purchases',
       items: [
-        { to: '/suppliers', icon: <Truck size={18} />, label: 'Suppliers' },
-        { to: '/purchase-orders', icon: <ClipboardList size={18} />, label: 'Purchase Orders' },
-        { to: '/receipts', icon: <ArrowDownToLine size={18} />, label: 'Goods Receipts' },
+        ...(can('suppliers.view') ? [{ to: '/suppliers', icon: <Truck size={18} />, label: 'Suppliers' }] : []),
+        ...(can('purchases.view') ? [{ to: '/purchase-orders', icon: <ClipboardList size={18} />, label: 'Purchase Orders' }] : []),
+        ...(can('receipts.view') ? [{ to: '/receipts', icon: <ArrowDownToLine size={18} />, label: 'Goods Receipts' }] : []),
       ],
     },
     {
       label: 'Sales & Billing',
       items: [
-        { to: '/deliveries', icon: <ArrowUpFromLine size={18} />, label: 'Deliveries' },
-        { to: '/invoices', icon: <Receipt size={18} className="text-emerald-400" />, label: 'Invoices & Bills' },
+        ...(can('deliveries.view') ? [{ to: '/deliveries', icon: <ArrowUpFromLine size={18} />, label: 'Deliveries' }] : []),
+        ...(can('invoices.view') ? [{ to: '/invoices', icon: <Receipt size={18} className="text-emerald-400" />, label: 'Invoices & Bills' }] : []),
       ],
     },
     {
       label: 'Stock Operations',
       items: [
-        { to: '/transfers', icon: <ArrowRightLeft size={18} />, label: 'Stock Transfers & Approvals' },
-        { to: '/adjustments', icon: <Sliders size={18} />, label: 'Stock Adjustments' },
-        { to: '/audits', icon: <ClipboardCheck size={18} />, label: 'Stock Counting' },
-        ...(isManager ? [{ to: '/ledger', icon: <BookOpen size={18} />, label: 'Stock Ledger' }] : []),
+        ...(can('transfers.view') ? [{ to: '/transfers', icon: <ArrowRightLeft size={18} />, label: 'Stock Transfers & Approvals' }] : []),
+        ...(can('adjustments.view') ? [{ to: '/adjustments', icon: <Sliders size={18} />, label: 'Stock Adjustments' }] : []),
+        ...(can('audits.view') ? [{ to: '/audits', icon: <ClipboardCheck size={18} />, label: 'Stock Counting' }] : []),
+        ...(can('ledger.view') ? [{ to: '/ledger', icon: <BookOpen size={18} />, label: 'Stock Ledger' }] : []),
       ],
     },
-    ...(isManager
-      ? [
-          {
-            label: 'Reports & Analytics',
-            items: [
-              { to: '/aging', icon: <Clock size={18} />, label: 'Stock Aging' },
-              { to: '/valuation', icon: <DollarSign size={18} />, label: 'Inventory Valuation' },
-            ],
-          },
-        ]
+    ...(canAny(['aging.view', 'valuation.view'])
+      ? [{
+          label: 'Reports & Analytics',
+          items: [
+            ...(can('aging.view') ? [{ to: '/aging', icon: <Clock size={18} />, label: 'Stock Aging' }] : []),
+            ...(can('valuation.view') ? [{ to: '/valuation', icon: <DollarSign size={18} />, label: 'Inventory Valuation' }] : []),
+          ],
+        }]
       : []),
-  ];
+  ].filter((sec) => sec.items.length > 0);
 
   // Derive current page title for breadcrumb
   const getCurrentPageTitle = () => {
@@ -243,7 +242,19 @@ const Layout = () => {
   const unreadCount = notifications.filter(n => n.unread).length;
 
   return (
-    <div className="flex h-screen bg-espresso-50 overflow-hidden">
+    <div className="flex h-screen bg-espresso-50 overflow-hidden relative">
+      {switchingCompany && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed inset-0 z-50 bg-espresso-950/35 backdrop-blur-[2px] flex items-center justify-center p-4"
+        >
+          <div className="bg-[#FFFDF9] border border-espresso-200 rounded-2xl px-6 py-4 shadow-2xl flex items-center gap-3">
+            <div className="w-5 h-5 border-2 border-brand-600 border-t-transparent rounded-full animate-spin" />
+            <span className="text-sm font-bold text-espresso-900">Switching workspace...</span>
+          </div>
+        </div>
+      )}
       {/* Mobile Backdrop */}
       {mobileMenuOpen && (
         <div
@@ -389,7 +400,7 @@ const Layout = () => {
             )}
 
             {/* Quick Action Button */}
-            {isManager && (
+            {canAny(['receipts.create', 'deliveries.create', 'transfers.create', 'audits.create']) && (
               <div className="relative" ref={quickAddRef}>
                 <button
                   onClick={() => setIsQuickAddOpen(!isQuickAddOpen)}
@@ -539,7 +550,7 @@ const Layout = () => {
                     )}
                   </div>
 
-                  {isManager && (
+                  {can('inventory.view') && (
                     <div className="px-4 py-2 border-t border-espresso-100 bg-espresso-50/70 text-center">
                       <Link
                         to="/stock-overview"
@@ -645,7 +656,7 @@ const Layout = () => {
                       </span>
                     </button>
 
-                    {isCompanyAdmin && (
+                    {can('company.viewSettings') && (
                       <button
                         type="button"
                         role="menuitem"
@@ -667,7 +678,7 @@ const Layout = () => {
                       </button>
                     )}
 
-                    {isManager && (
+                    {can('team.view') && (
                       <button
                         type="button"
                         role="menuitem"
@@ -707,7 +718,7 @@ const Layout = () => {
                               key={targetComp._id}
                               type="button"
                               role="menuitem"
-                              disabled={Boolean(switchingCompanyId)}
+                              disabled={Boolean(switchingCompanyId || switchingCompany)}
                               onClick={async () => {
                                 if (isCurrent) {
                                   setIsProfileOpen(false);
@@ -715,11 +726,14 @@ const Layout = () => {
                                 }
                                 try {
                                   setSwitchingCompanyId(targetComp._id);
-                                  await switchCompany(targetComp._id);
+                                  const switched = await switchCompany(targetComp._id);
+                                  if (switched?.aborted || switched?.stale) return;
                                   setIsProfileOpen(false);
                                   toast.success(`Switched to ${targetComp.name}`);
-                                } catch {
-                                  toast.error('Could not switch company workspace.');
+                                  navigate('/', { replace: true });
+                                } catch (err) {
+                                  const parsed = parseApiError(err, { fallback: 'Could not switch company workspace.' });
+                                  toast.error(parsed.message);
                                 } finally {
                                   setSwitchingCompanyId(null);
                                 }

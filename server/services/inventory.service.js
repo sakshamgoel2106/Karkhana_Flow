@@ -878,11 +878,14 @@ const _transferFIFO = async (product, sourceWarehouse, destWarehouse, quantityTo
  * Accepts optional options.session so linked workflows (reservations, audits, invoices)
  * execute inside a single shared MongoDB transaction.
  */
+const { hasPermission } = require('../utils/permissionService');
+
 const validateOperation = async (operationId, userId, userRole = null, options = {}) => {
   const { session: externalSession = null } = options;
 
   const validatedOp = await runWithTransaction(async (session) => {
-    const canApprove = userRole === 'COMPANY_ADMIN' || userRole === 'ADMIN' || userRole === 'MANAGER';
+    const canApprove =
+      hasPermission(userRole, 'transfers.approve') || hasPermission(userRole, 'adjustments.approve');
     const allowedApprovalStatuses = canApprove
       ? ['NOT_REQUIRED', 'APPROVED', 'PENDING']
       : ['NOT_REQUIRED', 'APPROVED'];
@@ -919,11 +922,21 @@ const validateOperation = async (operationId, userId, userRole = null, options =
         throw new Error('Cannot validate a cancelled or rejected operation');
       }
       if (existing.approvalStatus === 'PENDING' && !canApprove) {
-        const err = new Error('Transfer requires Company Admin or Manager approval before validation');
-        err.statusCode = 403;
+        const msg =
+          existing.type === 'ADJUSTMENT'
+            ? 'Stock adjustment requires Company Admin or Manager approval before applying.'
+            : 'Transfer requires Company Admin or Manager approval before validation.';
+        const err = new AppError(msg, { statusCode: 403, code: 'PERMISSION_DENIED' });
         throw err;
       }
       throw new Error('Operation cannot be validated in its current state');
+    }
+
+    if (operation.type === 'ADJUSTMENT' && !hasPermission(userRole, 'adjustments.approve')) {
+      throw new AppError('Only a Manager or Company Admin can approve or apply stock adjustments.', {
+        statusCode: 403,
+        code: 'PERMISSION_DENIED',
+      });
     }
 
     if (operation.approvalStatus === 'PENDING' && canApprove) {

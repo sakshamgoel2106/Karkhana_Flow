@@ -44,6 +44,8 @@ const {
   assertWarehouseAccess,
   applyWarehouseFilter
 } = require('../middleware/auth.middleware');
+const { hasPermission } = require('../utils/permissionService');
+const { recordCompanyActivity } = require('../utils/activityLogger');
 
 const assertOperationReadAccess = (req, operation) => {
   const scope = getWarehouseScope(req);
@@ -175,7 +177,12 @@ const createOperation = asyncHandler(async (req, res) => {
     purchaseOrder: type === 'RECEIPT' ? purchaseOrder : null,
   });
 
-  const requiresApproval = type === 'TRANSFER' && (req.company?.settings?.requireTransferApproval !== false);
+  const isTransferApprovalRequired =
+    type === 'TRANSFER' && (req.company?.settings?.requireTransferApproval !== false);
+  const isAdjustmentApprovalRequired =
+    type === 'ADJUSTMENT' &&
+    (!hasPermission(req, 'adjustments.approve') || req.company?.settings?.requireAdjustmentApproval === true);
+  const requiresApproval = isTransferApprovalRequired || isAdjustmentApprovalRequired;
   const normalizedItems = items.map((item) => ({
     ...item,
     serialNumbers: Array.isArray(item.serialNumbers)
@@ -289,15 +296,17 @@ const getOperations = asyncHandler(async (req, res) => {
   }
 
   const andClauses = [];
-  if (req.membership && req.membership.role !== 'COMPANY_ADMIN' && req.membership.warehouseIds?.length > 0) {
+  const scope = getWarehouseScope(req);
+  if (scope.isRestricted) {
     andClauses.push({
       $or: [
-        { sourceWarehouse: { $in: req.membership.warehouseIds } },
-        { destinationWarehouse: { $in: req.membership.warehouseIds } }
+        { sourceWarehouse: { $in: scope.allowedWarehouseIds } },
+        { destinationWarehouse: { $in: scope.allowedWarehouseIds } }
       ]
     });
   }
   if (warehouse) {
+    assertWarehouseAccess(scope, warehouse);
     andClauses.push({
       $or: [{ sourceWarehouse: warehouse }, { destinationWarehouse: warehouse }]
     });
@@ -458,7 +467,19 @@ const validateOperationController = asyncHandler(async (req, res) => {
   ]);
 
   try {
-    const operation = await validateOperation(req.params.id, userId, userRole);
+    const operation = await validateOperation(req.params.id, userId, req.membership || userRole);
+    if (operation?.type === 'ADJUSTMENT') {
+      await recordCompanyActivity({
+        companyId: req.company._id,
+        actorUser: req.user,
+        actorMembership: req.membership,
+        action: 'STOCK_ADJUSTED',
+        resourceType: 'Operation',
+        resourceId: operation._id,
+        requestId: req.requestId || '',
+        details: { itemCount: operation.items?.length || 0 },
+      });
+    }
     res.json({ message: 'Operation validated successfully', operation });
   } catch (error) {
     if (!error.statusCode && error.name !== 'AppError') {
@@ -988,6 +1009,17 @@ const approveOperation = asyncHandler(async (req, res) => {
     throw new Error('Operation is not pending approval');
   }
 
+  await recordCompanyActivity({
+    companyId: req.company._id,
+    actorUser: req.user,
+    actorMembership: req.membership,
+    action: operation.type === 'ADJUSTMENT' ? 'STOCK_ADJUSTED' : 'OPERATION_APPROVED',
+    resourceType: 'Operation',
+    resourceId: operation._id,
+    requestId: req.requestId || '',
+    details: { operationType: operation.type },
+  });
+
   res.json({ message: 'Operation approved', operation });
 });
 
@@ -1013,6 +1045,18 @@ const rejectOperation = asyncHandler(async (req, res) => {
     res.status(400);
     throw new Error('Operation is not pending approval');
   }
+
+  await recordCompanyActivity({
+    companyId: req.company._id,
+    actorUser: req.user,
+    actorMembership: req.membership,
+    action: 'OPERATION_REJECTED',
+    resourceType: 'Operation',
+    resourceId: operation._id,
+    requestId: req.requestId || '',
+    reason: reason || '',
+    details: { operationType: operation.type },
+  });
 
   res.json({ message: 'Operation rejected', operation });
 });

@@ -191,7 +191,7 @@ const findSimilarWarehouseNames = async ({ companyId, name, excludeId = null }) 
 const buildWarehouseListFilter = ({ companyId, allowedWarehouseIds = null, queryParams = {} }) => {
   const filter = { company: companyId };
 
-  if (Array.isArray(allowedWarehouseIds) && allowedWarehouseIds.length > 0) {
+  if (Array.isArray(allowedWarehouseIds)) {
     filter._id = { $in: allowedWarehouseIds };
   }
 

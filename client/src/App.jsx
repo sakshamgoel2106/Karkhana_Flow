@@ -3,6 +3,7 @@ import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { Toaster } from 'react-hot-toast';
 import Layout from './components/Layout';
 import ProtectedRoute from './components/ProtectedRoute';
+import PermissionRoute from './components/PermissionRoute';
 import { AuthProvider } from './context/AuthContext';
 import ErrorBoundary from './components/ErrorBoundary';
 import Login from './pages/auth/Login';
@@ -83,11 +84,11 @@ function App() {
             <Route path="/onboarding" element={<CompanyOnboarding />} />
 
             <Route path="/" element={<Layout />}>
-              <Route index element={<Dashboard />} />
+              <Route index element={<PermissionRoute permission="dashboard.view"><Dashboard /></PermissionRoute>} />
               
               {/* User Profile & Enterprise Settings */}
-              <Route path="profile" element={<Profile />} />
-              <Route path="settings" element={<Settings />} />
+              <Route path="profile" element={<PermissionRoute permission="profile.viewOwn"><Profile /></PermissionRoute>} />
+              <Route path="settings" element={<PermissionRoute permission="company.viewSettings"><Settings /></PermissionRoute>} />
 
               {/* Removed modules redirect safely to retained core pages */}
               <Route path="intelligence" element={<Navigate to="/stock-overview" replace />} />
@@ -99,44 +100,44 @@ function App() {
               <Route path="reservations" element={<Navigate to="/stock-overview" replace />} />
 
               {/* Team & Company Management */}
-              <Route path="team" element={<TeamManagement />} />
+              <Route path="team" element={<PermissionRoute permission="team.view"><TeamManagement /></PermissionRoute>} />
 
-              <Route path="products" element={<Products />} />
-              <Route path="products/new" element={<ProductForm />} />
-              <Route path="products/:id/edit" element={<ProductForm />} />
+              <Route path="products" element={<PermissionRoute permission="products.view"><Products /></PermissionRoute>} />
+              <Route path="products/new" element={<PermissionRoute permission="products.create"><ProductForm /></PermissionRoute>} />
+              <Route path="products/:id/edit" element={<PermissionRoute permission="products.update"><ProductForm /></PermissionRoute>} />
               
-              <Route path="warehouses" element={<Warehouses />} />
-              <Route path="warehouses/new" element={<WarehouseForm />} />
-              <Route path="warehouses/:id" element={<WarehouseDetails />} />
-              <Route path="warehouses/:id/edit" element={<WarehouseForm />} />
+              <Route path="warehouses" element={<PermissionRoute permission="warehouses.view"><Warehouses /></PermissionRoute>} />
+              <Route path="warehouses/new" element={<PermissionRoute permission="warehouses.create"><WarehouseForm /></PermissionRoute>} />
+              <Route path="warehouses/:id" element={<PermissionRoute permission="warehouses.view"><WarehouseDetails /></PermissionRoute>} />
+              <Route path="warehouses/:id/edit" element={<PermissionRoute permission="warehouses.update"><WarehouseForm /></PermissionRoute>} />
               
-              <Route path="stock-overview" element={<StockOverview />} />
-              <Route path="serials" element={<SerialLookup />} />
-              <Route path="lots" element={<LotLookup />} />
-              <Route path="ledger" element={<StockLedger />} />
+              <Route path="stock-overview" element={<PermissionRoute permission="inventory.view"><StockOverview /></PermissionRoute>} />
+              <Route path="serials" element={<PermissionRoute permission="inventory.view"><SerialLookup /></PermissionRoute>} />
+              <Route path="lots" element={<PermissionRoute permission="inventory.view"><LotLookup /></PermissionRoute>} />
+              <Route path="ledger" element={<PermissionRoute permission="ledger.view"><StockLedger /></PermissionRoute>} />
               
-              <Route path="receipts" element={<Receipts />} />
-              <Route path="receipts/new" element={<ReceiptForm />} />
-              <Route path="receipts/:id/edit" element={<ReceiptForm />} />
-              <Route path="purchase-orders" element={<PurchaseOrders />} />
-              <Route path="suppliers" element={<Suppliers />} />
-              <Route path="deliveries" element={<Deliveries />} />
-              <Route path="deliveries/new" element={<DeliveryForm />} />
-              <Route path="invoices" element={<Invoices />} />
+              <Route path="receipts" element={<PermissionRoute permission="receipts.view"><Receipts /></PermissionRoute>} />
+              <Route path="receipts/new" element={<PermissionRoute permission="receipts.create"><ReceiptForm /></PermissionRoute>} />
+              <Route path="receipts/:id/edit" element={<PermissionRoute permission="receipts.update"><ReceiptForm /></PermissionRoute>} />
+              <Route path="purchase-orders" element={<PermissionRoute permission="purchases.view"><PurchaseOrders /></PermissionRoute>} />
+              <Route path="suppliers" element={<PermissionRoute permission="suppliers.view"><Suppliers /></PermissionRoute>} />
+              <Route path="deliveries" element={<PermissionRoute permission="deliveries.view"><Deliveries /></PermissionRoute>} />
+              <Route path="deliveries/new" element={<PermissionRoute permission="deliveries.create"><DeliveryForm /></PermissionRoute>} />
+              <Route path="invoices" element={<PermissionRoute permission="invoices.view"><Invoices /></PermissionRoute>} />
               <Route path="payments" element={<Navigate to="/invoices?tab=payments" replace />} />
-              <Route path="transfers" element={<Transfers />} />
-              <Route path="transfers/new" element={<TransferForm />} />
-              <Route path="adjustments" element={<Adjustments />} />
-              <Route path="adjustments/new" element={<AdjustmentForm />} />
+              <Route path="transfers" element={<PermissionRoute permission="transfers.view"><Transfers /></PermissionRoute>} />
+              <Route path="transfers/new" element={<PermissionRoute permission="transfers.create"><TransferForm /></PermissionRoute>} />
+              <Route path="adjustments" element={<PermissionRoute permission="adjustments.view"><Adjustments /></PermissionRoute>} />
+              <Route path="adjustments/new" element={<PermissionRoute permission="adjustments.request"><AdjustmentForm /></PermissionRoute>} />
               
               {/* Reports */}
-              <Route path="aging" element={<StockAging />} />
-              <Route path="valuation" element={<InventoryValuation />} />
+              <Route path="aging" element={<PermissionRoute permission="aging.view"><StockAging /></PermissionRoute>} />
+              <Route path="valuation" element={<PermissionRoute permission="valuation.view"><InventoryValuation /></PermissionRoute>} />
               <Route path="approvals" element={<Navigate to="/transfers?tab=approvals" replace />} />
-              <Route path="audits" element={<AuditList />} />
-              <Route path="audits/new" element={<AuditForm />} />
-              <Route path="audits/:id/count" element={<AuditForm />} />
-              <Route path="audits/:id/review" element={<AuditReview />} />
+              <Route path="audits" element={<PermissionRoute permission="audits.view"><AuditList /></PermissionRoute>} />
+              <Route path="audits/new" element={<PermissionRoute permission="audits.create"><AuditForm /></PermissionRoute>} />
+              <Route path="audits/:id/count" element={<PermissionRoute permission="audits.count"><AuditForm /></PermissionRoute>} />
+              <Route path="audits/:id/review" element={<PermissionRoute permission="audits.view"><AuditReview /></PermissionRoute>} />
             </Route>
           </Route>
         </Routes>

@@ -4,7 +4,7 @@ import { Building2, Plus, RefreshCw, ChevronLeft, ChevronRight } from 'lucide-re
 import * as XLSX from 'xlsx';
 import toast from 'react-hot-toast';
 import api, { parseApiError } from '../lib/api';
-import { useAuth } from '../context/AuthContext';
+import { usePermissions } from '../hooks/usePermissions';
 import LoadErrorState from '../components/LoadErrorState';
 import SupplierFormModal from '../components/SupplierFormModal';
 import SupplierSummaryCards from '../components/supplier/SupplierSummaryCards';
@@ -16,13 +16,8 @@ import { formatSupplierAddress, formatPaymentTermsLabel } from '../lib/supplierU
 
 export default function Suppliers() {
   const navigate = useNavigate();
-  const { user, role } = useAuth();
-  const isCompanyAdmin =
-    role === 'COMPANY_ADMIN' ||
-    role === 'ADMIN' ||
-    user?.role === 'COMPANY_ADMIN' ||
-    user?.role === 'ADMIN';
-  const isManager = role === 'MANAGER' || user?.role === 'MANAGER' || isCompanyAdmin;
+  const { can, isManagerOrAdmin } = usePermissions();
+  const canManageSuppliers = can('suppliers.create') || can('suppliers.update');
 
   const [suppliers, setSuppliers] = useState([]);
   const [summary, setSummary] = useState({
@@ -224,7 +219,7 @@ export default function Suppliers() {
             <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
             Refresh
           </button>
-          {isManager && (
+          {can('suppliers.create') && (
             <button
               type="button"
               onClick={() => setModalState({ open: true, supplier: null })}
@@ -264,7 +259,7 @@ export default function Suppliers() {
         <SupplierTable
           suppliers={suppliers}
           loading={loading}
-          isManager={isManager}
+          isManager={canManageSuppliers}
           hasActiveFilters={hasActiveFilters}
           onClearFilters={handleClearFilters}
           onAddSupplier={() => setModalState({ open: true, supplier: null })}
@@ -337,7 +332,7 @@ export default function Suppliers() {
 
       <SupplierDetailsDrawer
         supplier={drawerSupplier}
-        isManager={isManager}
+        isManager={canManageSuppliers}
         onClose={() => setDrawerSupplier(null)}
         onEdit={(sup) => setModalState({ open: true, supplier: sup })}
         onCreatePo={handleNavigateCreatePo}
