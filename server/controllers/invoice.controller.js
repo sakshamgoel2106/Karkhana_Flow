@@ -45,10 +45,12 @@ const {
   resolveIndianState,
   normalizeCustomerPayload,
   toPaise,
+  fromPaise,
   hasMoreThanTwoDecimals,
   computePlaceOfSupply,
   calculateAuthoritativeInvoice,
   calculatePaymentBalanceState,
+  computeInvoiceFinancialSummary,
   numberToIndianWords,
 } = require('../utils/indianTaxAndValidation');
 const { buildInvoicePdfBuffer, buildReceiptPdfBuffer } = require('../utils/pdfDocumentGenerator');
@@ -58,10 +60,26 @@ const { recordCompanyActivity } = require('../utils/activityLogger');
 
 function sanitizeInvoiceForViewer(invoiceDoc, canViewPayments) {
   if (!invoiceDoc) return invoiceDoc;
-  if (canViewPayments) return invoiceDoc;
   const plain = invoiceDoc.toObject ? invoiceDoc.toObject() : { ...invoiceDoc };
+  const financialSummary = computeInvoiceFinancialSummary(plain);
+
+  if (canViewPayments) {
+    return {
+      ...plain,
+      financialSummary,
+    };
+  }
+
   const { payments: _p, paymentReference: _pr, bankName: _bn, payerDetails: _pd, ...rest } = plain;
-  return rest;
+  const {
+    settledPaidAmount: _sp,
+    pendingClearanceAmount: _pc,
+    ...publicSummary
+  } = financialSummary;
+  return {
+    ...rest,
+    financialSummary: publicSummary,
+  };
 }
 
 async function resolveInvoiceLineProducts(companyId, rawItems, session = null) {
@@ -274,41 +292,41 @@ const getInvoiceStats = asyncHandler(async (req, res) => {
   let paidCount = 0;
   let pendingCount = 0;
   let overdueCount = 0;
+  let draftCount = 0;
+  let issuedCount = 0;
   let totalPaymentTransactions = 0;
-  const now = new Date();
 
   for (const inv of invoices) {
     totalPaymentTransactions += (inv.payments?.length || 0);
     if (inv.status === 'CANCELLED') continue;
+    if (inv.status === 'DRAFT') {
+      draftCount += 1;
+      continue;
+    }
 
-    const effectivePaise = Math.max(0, toPaise(inv.totalAmount || 0) - toPaise(inv.creditAdjustments || 0));
-    totalBilledPaise += effectivePaise;
+    issuedCount += 1;
+    const balance = calculatePaymentBalanceState(inv);
+    totalBilledPaise += balance.effectivePaise;
+    totalPaidPaise += toPaise(balance.paidAmount || 0);
+    totalOutstandingPaise += balance.outstandingPaise;
 
-    if (inv.status === 'PAID') {
-      totalPaidPaise += effectivePaise;
+    if (balance.isFullyPaid) {
       paidCount += 1;
     } else {
-      const settledPaise = (inv.payments || []).length > 0
-        ? (inv.payments || [])
-            .filter((p) => p && (p.status === 'SUCCESS' || !p.status))
-            .reduce((s, p) => s + toPaise(p.amount || 0), 0)
-        : toPaise(inv.paidAmount || 0);
-      const cappedPaidPaise = Math.min(effectivePaise, settledPaise);
-      totalPaidPaise += cappedPaidPaise;
-      totalOutstandingPaise += Math.max(0, effectivePaise - cappedPaidPaise);
       pendingCount += 1;
-
-      if (inv.dueDate && new Date(inv.dueDate) < now && effectivePaise > cappedPaidPaise) {
+      if (balance.isOverdue) {
         overdueCount += 1;
       }
     }
   }
 
   res.json({
-    totalBilled: Math.round(totalBilledPaise / 100),
-    totalPaid: Math.round(totalPaidPaise / 100),
-    totalOutstanding: Math.round(totalOutstandingPaise / 100),
-    totalInvoices: invoices.length,
+    totalBilled: fromPaise(totalBilledPaise),
+    totalPaid: fromPaise(totalPaidPaise),
+    totalOutstanding: fromPaise(totalOutstandingPaise),
+    totalInvoices: issuedCount,
+    totalAllInvoices: invoices.length,
+    draftCount,
     ...(hasPermission(req, 'payments.view') ? { totalPaymentTransactions } : {}),
     paidCount,
     pendingCount,
@@ -636,7 +654,7 @@ const createInvoice = asyncHandler(async (req, res) => {
   }
 
   const populatedInvoice = await populateInvoiceQuery(Invoice.findById(savedInvoice._id));
-  res.status(201).json(populatedInvoice);
+  res.status(201).json(sanitizeInvoiceForViewer(populatedInvoice, hasPermission(req, 'payments.view')));
 });
 
 // @desc    Generate customer bill directly from a DELIVERY operation
@@ -823,11 +841,11 @@ const createInvoiceFromDelivery = asyncHandler(async (req, res) => {
   }
 
   if (txOutcome.existingInvoice) {
-    return res.json(txOutcome.existingInvoice);
+    return res.json(sanitizeInvoiceForViewer(txOutcome.existingInvoice, hasPermission(req, 'payments.view')));
   }
 
   const populatedInvoice = await populateInvoiceQuery(Invoice.findById(txOutcome.savedInvoice._id));
-  res.status(201).json(populatedInvoice);
+  res.status(201).json(sanitizeInvoiceForViewer(populatedInvoice, hasPermission(req, 'payments.view')));
 });
 
 // @desc    Record payment for an invoice with atomic concurrency, idempotency, and overpayment guards
@@ -908,14 +926,17 @@ const recordPayment = asyncHandler(async (req, res) => {
       }
 
       const payPaise = toPaise(paymentVal);
-      if (payPaise > balanceBefore.outstandingPaise) {
+      if (payPaise > balanceBefore.collectiblePaise) {
+        const hasPendingReservation = balanceBefore.pendingClearanceAmount > 0;
         throw new AppError(
-          `Payment amount ₹${paymentVal.toLocaleString('en-IN', { minimumFractionDigits: 2 })} exceeds remaining balance of ₹${balanceBefore.outstandingBalance.toLocaleString('en-IN', { minimumFractionDigits: 2 })}.`,
+          hasPendingReservation
+            ? `Pending clearance payment(s) reserve ₹${balanceBefore.pendingClearanceAmount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}. Maximum additional collectible amount is ₹${balanceBefore.collectibleAmount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}.`
+            : `Payment amount ₹${paymentVal.toLocaleString('en-IN', { minimumFractionDigits: 2 })} exceeds remaining balance of ₹${balanceBefore.collectibleAmount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}.`,
           {
             statusCode: 400,
             code: 'OVERPAYMENT_REJECTED',
             fieldErrors: {
-              amount: `Maximum collectible amount is ₹${balanceBefore.outstandingBalance.toFixed(2)}.`,
+              amount: `Maximum collectible amount is ₹${balanceBefore.collectibleAmount.toFixed(2)}.`,
             },
           }
         );
@@ -1016,7 +1037,7 @@ const recordPayment = asyncHandler(async (req, res) => {
       : `Payment of ₹${paymentVal.toLocaleString('en-IN', { minimumFractionDigits: 2 })} recorded successfully.`,
     receiptNumber: txResult.receiptNumber,
     idempotentReplay: txResult.idempotentReplay,
-    invoice: populatedInvoice,
+    invoice: sanitizeInvoiceForViewer(populatedInvoice, hasPermission(req, 'payments.view')),
   });
 });
 
@@ -1068,7 +1089,10 @@ const updatePaymentClearance = asyncHandler(async (req, res) => {
     requestId: req.requestId || '',
     details: { clearanceStatus: nextClearanceStatus },
   });
-  res.json({ message: 'Payment clearance updated', invoice: populatedInvoice });
+  res.json({
+    message: 'Payment clearance updated',
+    invoice: sanitizeInvoiceForViewer(populatedInvoice, hasPermission(req, 'payments.view')),
+  });
 });
 
 // @desc    Update invoice status (forbids bypassing payment ledger to set PAID)
@@ -1126,7 +1150,7 @@ const updateInvoiceStatus = asyncHandler(async (req, res) => {
       details: { invoiceNumber: updated.invoiceNumber },
     });
   }
-  res.json(updated);
+  res.json(sanitizeInvoiceForViewer(updated, hasPermission(req, 'payments.view')));
 });
 
 // @desc    Update invoice details (company details, items, financial adjustments, terms)
@@ -1282,7 +1306,7 @@ const updateInvoice = asyncHandler(async (req, res) => {
   await invoice.save();
 
   const populatedInvoice = await populateInvoiceQuery(Invoice.findById(invoice._id));
-  res.json(populatedInvoice);
+  res.json(sanitizeInvoiceForViewer(populatedInvoice, hasPermission(req, 'payments.view')));
 });
 
 // @desc    Download real vector A4 PDF for an invoice

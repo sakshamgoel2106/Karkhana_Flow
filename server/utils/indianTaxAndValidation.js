@@ -575,31 +575,120 @@ function calculateAuthoritativeInvoice(rawItems = [], options = {}) {
   };
 }
 
+const INVOICE_STATUSES = {
+  DRAFT: 'DRAFT',
+  SENT: 'SENT',
+  PARTIALLY_PAID: 'PARTIALLY_PAID',
+  PAID: 'PAID',
+  OVERDUE: 'OVERDUE',
+  CANCELLED: 'CANCELLED',
+};
+
 function calculatePaymentBalanceState(invoice = {}) {
-  const totalPaise = toPaise(invoice.totalAmount || 0);
+  const totalPaise = Math.max(0, toPaise(invoice.totalAmount || 0));
   const creditPaise = Math.max(0, toPaise(invoice.creditAdjustments || 0));
   const effectivePaise = Math.max(0, totalPaise - creditPaise);
 
-  const settledPaidPaise = (invoice.payments || [])
-    .filter((p) => p && (p.status === 'SUCCESS' || !p.status))
-    .reduce((sum, p) => sum + toPaise(p.amount || 0), 0);
+  const payments = Array.isArray(invoice.payments) ? invoice.payments : [];
+  const settledPaidPaise =
+    payments.length > 0
+      ? payments
+          .filter((p) => p && (p.status === 'SUCCESS' || !p.status))
+          .reduce((sum, p) => sum + toPaise(p.amount || 0), 0)
+      : Math.max(0, toPaise(invoice.paidAmount || 0));
 
-  const pendingClearancePaise = (invoice.payments || [])
+  const pendingClearancePaise = payments
     .filter((p) => p && p.status === 'PENDING_CLEARANCE')
     .reduce((sum, p) => sum + toPaise(p.amount || 0), 0);
 
+  const status = String(invoice.status || 'SENT').toUpperCase();
+  const isDraft = status === INVOICE_STATUSES.DRAFT;
+  const isCancelled = status === INVOICE_STATUSES.CANCELLED;
+  const isExplicitPaid = status === INVOICE_STATUSES.PAID;
+
   const cappedPaidPaise = Math.min(effectivePaise, settledPaidPaise);
-  const outstandingPaise = Math.max(0, effectivePaise - settledPaidPaise);
+  const rawOutstandingPaise =
+    isDraft || isCancelled || isExplicitPaid
+      ? 0
+      : Math.max(0, effectivePaise - cappedPaidPaise);
+
+  const collectiblePaise =
+    isDraft || isCancelled || isExplicitPaid
+      ? 0
+      : Math.max(0, rawOutstandingPaise - pendingClearancePaise);
+
+  const isOverdue =
+    !isDraft &&
+    !isCancelled &&
+    !isExplicitPaid &&
+    rawOutstandingPaise > 0 &&
+    Boolean(
+      status === INVOICE_STATUSES.OVERDUE ||
+        (invoice.dueDate && new Date(invoice.dueDate) < new Date())
+    );
+
+  const isFullyPaid =
+    !isDraft &&
+    !isCancelled &&
+    (isExplicitPaid || rawOutstandingPaise === 0);
+
+  const isPartiallyPaid =
+    !isDraft &&
+    !isCancelled &&
+    !isFullyPaid &&
+    (cappedPaidPaise > 0 || status === INVOICE_STATUSES.PARTIALLY_PAID);
+
+  let paymentStatus = status;
+  if (isCancelled) paymentStatus = INVOICE_STATUSES.CANCELLED;
+  else if (isDraft) paymentStatus = INVOICE_STATUSES.DRAFT;
+  else if (isFullyPaid) paymentStatus = INVOICE_STATUSES.PAID;
+  else if (isOverdue) paymentStatus = INVOICE_STATUSES.OVERDUE;
+  else if (isPartiallyPaid) paymentStatus = INVOICE_STATUSES.PARTIALLY_PAID;
+  else paymentStatus = INVOICE_STATUSES.SENT;
+
+  const canCollectPayment = !isDraft && !isCancelled && !isExplicitPaid && collectiblePaise > 0;
 
   return {
+    originalInvoiceTotal: fromPaise(totalPaise),
+    creditAdjustments: fromPaise(creditPaise),
+    effectiveInvoiceTotal: fromPaise(effectivePaise),
+    settledPaidAmount: fromPaise(cappedPaidPaise),
+    pendingClearanceAmount: fromPaise(pendingClearancePaise),
+    outstandingAmount: fromPaise(rawOutstandingPaise),
+    collectibleAmount: fromPaise(collectiblePaise),
+    paymentStatus,
+    isFullyPaid,
+    isPartiallyPaid,
+    isOverdue,
+    canCollectPayment,
+    // Backward-compatible aliases used by existing controllers & callers
     effectiveTotal: fromPaise(effectivePaise),
     settledPaidTotal: fromPaise(settledPaidPaise),
     paidAmount: fromPaise(cappedPaidPaise),
-    pendingClearanceAmount: fromPaise(pendingClearancePaise),
-    outstandingBalance: fromPaise(outstandingPaise),
-    outstandingPaise,
+    outstandingBalance: fromPaise(rawOutstandingPaise),
+    outstandingPaise: rawOutstandingPaise,
+    collectiblePaise,
     effectivePaise,
     settledPaidPaise,
+    pendingClearancePaise,
+  };
+}
+
+function computeInvoiceFinancialSummary(invoice = {}) {
+  const s = calculatePaymentBalanceState(invoice);
+  return {
+    originalInvoiceTotal: s.originalInvoiceTotal,
+    creditAdjustments: s.creditAdjustments,
+    effectiveInvoiceTotal: s.effectiveInvoiceTotal,
+    settledPaidAmount: s.settledPaidAmount,
+    pendingClearanceAmount: s.pendingClearanceAmount,
+    outstandingAmount: s.outstandingAmount,
+    collectibleAmount: s.collectibleAmount,
+    paymentStatus: s.paymentStatus,
+    isFullyPaid: s.isFullyPaid,
+    isPartiallyPaid: s.isPartiallyPaid,
+    isOverdue: s.isOverdue,
+    canCollectPayment: s.canCollectPayment,
   };
 }
 
@@ -658,7 +747,9 @@ module.exports = {
   round2,
   hasMoreThanTwoDecimals,
   computePlaceOfSupply,
+  INVOICE_STATUSES,
   calculateAuthoritativeInvoice,
   calculatePaymentBalanceState,
+  computeInvoiceFinancialSummary,
   numberToIndianWords,
 };

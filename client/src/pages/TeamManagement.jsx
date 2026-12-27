@@ -221,7 +221,15 @@ const TeamManagement = () => {
     const q = search.trim().toLowerCase();
     const list = members.filter((m) => {
       if (roleFilter !== 'ALL' && m.role !== roleFilter) return false;
-      if (statusFilter !== 'ALL' && m.status !== statusFilter) return false;
+      if (statusFilter !== 'ALL') {
+        if (statusFilter === 'PENDING_REMOVAL') {
+          if (m.removalRequest?.status !== 'PENDING' && m.status !== 'PENDING_REMOVAL') {
+            return false;
+          }
+        } else if (m.status !== statusFilter) {
+          return false;
+        }
+      }
       if (warehouseFilter !== 'ALL') {
         const mode = m.warehouseAccessMode || ((m.warehouseIds || []).length > 0 ? 'SELECTED' : 'ALL');
         if (warehouseFilter === 'UNRESTRICTED') {
@@ -968,6 +976,11 @@ const TeamManagement = () => {
                     <div className="flex items-center gap-2">
                       <span className="font-bold text-sm text-espresso-900">{reqItem.userId?.name}</span>
                       <span className="text-xs text-espresso-500">{reqItem.userId?.email}</span>
+                      {reqItem.status === 'SUSPENDED' && (
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-red-50 text-red-700 border border-red-200">
+                          Suspended
+                        </span>
+                      )}
                       <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-orange-50 text-orange-800 border border-orange-200">
                         Removal Pending
                       </span>

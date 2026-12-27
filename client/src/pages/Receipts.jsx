@@ -15,10 +15,15 @@ import {
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api, { parseApiError } from '../lib/api';
+import { usePermissions } from '../hooks/usePermissions';
 import LoadErrorState from '../components/LoadErrorState';
 
 export default function Receipts() {
   const navigate = useNavigate();
+  const { company, can } = usePermissions();
+  const canCreateReceipt = can('receipts.create');
+  const canEditDraft = can('receipts.update');
+  const canViewLedger = can('ledger.view');
   const [receipts, setReceipts] = useState([]);
   const [suppliers, setSuppliers] = useState([]);
   const [warehouses, setWarehouses] = useState([]);
@@ -37,28 +42,36 @@ export default function Receipts() {
     endDate: '',
   });
 
-  const loadReceiptsData = useCallback(async () => {
+  const loadReceiptsData = useCallback(async (signal) => {
     try {
       setLoading(true);
       setLoadError(null);
       const [opRes, supRes, whRes] = await Promise.all([
-        api.get('/inventory/operations?type=RECEIPT'),
-        api.get('/suppliers?includeArchived=true'),
-        api.get('/warehouses'),
+        api.get('/inventory/operations?type=RECEIPT', { signal }),
+        api.get('/suppliers?includeArchived=true', { signal }),
+        api.get('/warehouses', { signal }),
       ]);
+      if (signal?.aborted) return;
       setReceipts(Array.isArray(opRes.data) ? opRes.data : []);
       setSuppliers(Array.isArray(supRes.data) ? supRes.data : []);
       setWarehouses(Array.isArray(whRes.data) ? whRes.data : []);
     } catch (err) {
+      if (err?.code === 'ERR_CANCELED' || err?.name === 'CanceledError' || err?.name === 'AbortError' || signal?.aborted) {
+        return;
+      }
       setLoadError(parseApiError(err, { fallback: 'Could not load goods receipts.' }));
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) {
+        setLoading(false);
+      }
     }
   }, []);
 
   useEffect(() => {
-    loadReceiptsData();
-  }, [loadReceiptsData]);
+    const controller = new AbortController();
+    loadReceiptsData(controller.signal);
+    return () => controller.abort();
+  }, [loadReceiptsData, company?._id]);
 
   const handleValidateDraft = async (op) => {
     if (validatingId) return;
@@ -428,27 +441,31 @@ export default function Receipts() {
                           <Eye className="w-3.5 h-3.5" /> View
                         </button>
 
-                        {op.status === 'DRAFT' && (
+                        {op.status === 'DRAFT' && (canEditDraft || canCreateReceipt) && (
                           <>
-                            <button
-                              type="button"
-                              onClick={() => navigate(`/receipts/${op._id}/edit`)}
-                              className="h-8 px-2.5 rounded-lg border border-espresso-200 bg-white hover:bg-espresso-50 text-[11px] font-bold text-espresso-700 inline-flex items-center gap-1"
-                            >
-                              <Edit3 className="w-3.5 h-3.5" /> Edit Draft
-                            </button>
-                            <button
-                              type="button"
-                              disabled={validatingId === op._id}
-                              onClick={() => handleValidateDraft(op)}
-                              className="h-8 px-3 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-[11px] font-bold disabled:opacity-50"
-                            >
-                              {validatingId === op._id ? 'Validating...' : 'Validate'}
-                            </button>
+                            {canEditDraft && (
+                              <button
+                                type="button"
+                                onClick={() => navigate(`/receipts/${op._id}/edit`)}
+                                className="h-8 px-2.5 rounded-lg border border-espresso-200 bg-white hover:bg-espresso-50 text-[11px] font-bold text-espresso-700 inline-flex items-center gap-1"
+                              >
+                                <Edit3 className="w-3.5 h-3.5" /> Edit Draft
+                              </button>
+                            )}
+                            {canCreateReceipt && (
+                              <button
+                                type="button"
+                                disabled={validatingId === op._id}
+                                onClick={() => handleValidateDraft(op)}
+                                className="h-8 px-3 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-[11px] font-bold disabled:opacity-50"
+                              >
+                                {validatingId === op._id ? 'Validating...' : 'Validate'}
+                              </button>
+                            )}
                           </>
                         )}
 
-                        {op.destinationWarehouse?._id && (
+                        {op.destinationWarehouse?._id && canViewLedger && (
                           <Link
                             to={`/ledger?warehouse=${op.destinationWarehouse._id}`}
                             title="View Stock Ledger"

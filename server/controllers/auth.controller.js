@@ -94,9 +94,17 @@ const login = asyncHandler(async (req, res) => {
 
 const getMe = asyncHandler(async (req, res) => {
   const Membership = require('../models/Membership');
-  const memberships = await Membership.find({ userId: req.user._id, status: 'ACTIVE' })
-    .populate('companyId')
-    .lean();
+  const [memberships, restrictedMemberships] = await Promise.all([
+    Membership.find({ userId: req.user._id, status: 'ACTIVE' })
+      .populate('companyId')
+      .lean(),
+    Membership.find({
+      userId: req.user._id,
+      status: { $in: ['SUSPENDED', 'PENDING_REMOVAL'] },
+    })
+      .populate('companyId', 'name code')
+      .lean(),
+  ]);
 
   if (req.membership?.warehouseIds?.length > 0 && !req.membership.populated('warehouseIds')) {
     await req.membership.populate('warehouseIds', 'name code location');
@@ -111,7 +119,7 @@ const getMe = asyncHandler(async (req, res) => {
   const resolvedAvatar = resolveUserAvatarDelivery(req.user);
   const normalizedActiveRole = normalizeRole(activeRole) || 'WORKER';
   const effectivePermissions = req.membership
-    ? (req.membership.status === 'ACTIVE' || req.membership.status === 'PENDING_REMOVAL'
+    ? (req.membership.status === 'ACTIVE'
         ? getRolePermissions(req.membership.role)
         : [])
     : getRolePermissions(req.user?.role);
@@ -166,6 +174,13 @@ const getMe = asyncHandler(async (req, res) => {
     permissions: effectivePermissions,
     permissionCatalog: getPermissionCatalogForClient(),
     hasCompany: Boolean(req.company),
+    hasSuspendedMemberships: restrictedMemberships.some((m) => m.status === 'SUSPENDED'),
+    restrictedCompanies: restrictedMemberships.map((m) => ({
+      membershipId: m._id,
+      company: m.companyId ? sanitizeCompanyForViewer(m.companyId, m.role) : null,
+      role: normalizeRole(m.role) || m.role,
+      status: m.status,
+    })),
     activeCompany: sanitizedActiveCompany,
     activeMembership: req.membership ? {
       _id: req.membership._id,

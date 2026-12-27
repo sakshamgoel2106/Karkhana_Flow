@@ -100,7 +100,13 @@ const protect = asyncHandler(async (req, res, next) => {
           code: 'MEMBERSHIP_SUSPENDED',
         });
       }
-      if (rawMembership.status !== 'ACTIVE' && rawMembership.status !== 'PENDING_REMOVAL') {
+      if (rawMembership.status === 'PENDING_REMOVAL') {
+        throw new AppError('Your membership is currently pending removal review and restricted.', {
+          statusCode: 403,
+          code: 'MEMBERSHIP_PENDING_REMOVAL',
+        });
+      }
+      if (rawMembership.status !== 'ACTIVE') {
         throw new AppError('Active company membership required to access this resource.', {
           statusCode: 403,
           code: 'NO_COMPANY_MEMBERSHIP',

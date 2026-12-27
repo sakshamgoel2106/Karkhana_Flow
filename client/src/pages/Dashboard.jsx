@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { 
   Package, AlertTriangle, AlertCircle, Clock, DollarSign, 
@@ -9,14 +9,16 @@ import {
   ResponsiveContainer
 } from 'recharts';
 import api, { parseApiError } from '../lib/api';
+import { getInvoiceFinancialSummary, formatINR } from '../lib/invoiceUtils';
 import { usePermissions } from '../hooks/usePermissions';
 import FeatureGuide from '../components/FeatureGuide';
 
 const Dashboard = () => {
-  const { company, can } = usePermissions();
+  const { company, membership, role, permissions, can } = usePermissions();
   const [stats, setStats] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const requestSeqRef = useRef(0);
 
   const canViewPurchases = can('purchases.view');
   const canViewInvoices = can('invoices.view');
@@ -24,20 +26,22 @@ const Dashboard = () => {
   const canViewValuation = can('valuation.view');
   const isManager = canViewLedger || canViewValuation;
 
-  const fetchDashboardData = async () => {
+  const fetchDashboardData = async (signal) => {
+    const seq = ++requestSeqRef.current;
     try {
       setLoading(true);
 
       const coreRequests = [
-        can('products.view') ? api.get('/products') : Promise.resolve({ data: [] }),
-        can('inventory.view') ? api.get('/inventory/stock') : Promise.resolve({ data: [] }),
+        can('products.view') ? api.get('/products', { signal }) : Promise.resolve({ data: [] }),
+        can('inventory.view') ? api.get('/inventory/stock', { signal }) : Promise.resolve({ data: [] }),
         can('deliveries.view') || can('receipts.view') || can('transfers.view')
-          ? api.get('/inventory/operations')
+          ? api.get('/inventory/operations', { signal })
           : Promise.resolve({ data: [] }),
-        can('warehouses.view') ? api.get('/warehouses') : Promise.resolve({ data: [] }),
+        can('warehouses.view') ? api.get('/warehouses', { signal }) : Promise.resolve({ data: [] }),
       ];
 
       const [prodRes, stockRes, opRes, whRes] = await Promise.all(coreRequests);
+      if (seq !== requestSeqRef.current || signal?.aborted) return;
 
       const products = prodRes.data || [];
       const stock = stockRes.data || [];
@@ -49,12 +53,20 @@ const Dashboard = () => {
       let purchaseOrders = [];
       let invoices = [];
 
-      const [poResult, invResult, ledgerResult, valResult] = await Promise.allSettled([
-        canViewPurchases ? api.get('/purchase-orders') : Promise.resolve({ data: [] }),
-        canViewInvoices ? api.get('/invoices') : Promise.resolve({ data: [] }),
-        canViewLedger ? api.get('/inventory/ledger') : Promise.resolve({ data: [] }),
-        canViewValuation ? api.get('/inventory/valuation') : Promise.resolve({ data: [] }),
+      const [poResult, invResult, invStatsResult, ledgerResult, valResult] = await Promise.allSettled([
+        canViewPurchases ? api.get('/purchase-orders', { signal }) : Promise.resolve({ data: [] }),
+        canViewInvoices ? api.get('/invoices', { signal }) : Promise.resolve({ data: [] }),
+        canViewInvoices ? api.get('/invoices/stats', { signal }) : Promise.resolve({ data: null }),
+        canViewLedger ? api.get('/inventory/ledger', { signal }) : Promise.resolve({ data: [] }),
+        canViewValuation ? api.get('/inventory/valuation', { signal }) : Promise.resolve({ data: [] }),
       ]);
+      if (seq !== requestSeqRef.current || signal?.aborted) return;
+
+      const purchaseOrdersUnavailable = canViewPurchases && poResult.status === 'rejected';
+      const invoicesUnavailable =
+        canViewInvoices && (invResult.status === 'rejected' || invStatsResult.status === 'rejected');
+      const valuationUnavailable = canViewValuation && valResult.status === 'rejected';
+
       if (poResult.status === 'fulfilled') {
         const poData = poResult.value.data;
         purchaseOrders = Array.isArray(poData) ? poData : (poData?.purchaseOrders || []);
@@ -63,11 +75,14 @@ const Dashboard = () => {
         const invData = invResult.value.data;
         invoices = Array.isArray(invData) ? invData : (invData?.invoices || []);
       }
+      const invStats = invStatsResult.status === 'fulfilled' ? invStatsResult.value.data : null;
       if (ledgerResult.status === 'fulfilled') ledger = ledgerResult.value.data || [];
       if (valResult.status === 'fulfilled') valuation = valResult.value.data || [];
 
       // KPI Calculations
-      const totalPortfolioValue = valuation.reduce((acc, curr) => acc + (curr.totalValue || 0), 0);
+      const totalPortfolioValue = valuationUnavailable
+        ? null
+        : valuation.reduce((acc, curr) => acc + (curr.totalValue || 0), 0);
       const totalProducts = products.length;
       
       let totalStockQuantity = 0;
@@ -105,13 +120,22 @@ const Dashboard = () => {
       const openPurchaseOrders = purchaseOrders.filter((po) =>
         ['DRAFT', 'APPROVED', 'PARTIALLY_RECEIVED'].includes(po.status)
       );
-      const unpaidInvoices = invoices.filter((inv) =>
-        ['SENT', 'PARTIAL', 'OVERDUE'].includes(inv.status)
-      );
-      const outstandingReceivable = unpaidInvoices.reduce(
-        (sum, inv) => sum + Math.max(0, Number(inv.totalAmount || 0) - Number(inv.paidAmount || 0)),
-        0
-      );
+      const unpaidInvoices = invoices.filter((inv) => {
+        if (!['SENT', 'PARTIALLY_PAID', 'OVERDUE'].includes(inv.status)) return false;
+        const fin = getInvoiceFinancialSummary(inv);
+        return !fin.isFullyPaid && fin.outstandingAmount > 0;
+      });
+      const outstandingReceivable =
+        invStats && typeof invStats.totalOutstanding === 'number'
+          ? invStats.totalOutstanding
+          : unpaidInvoices.reduce(
+              (sum, inv) => sum + getInvoiceFinancialSummary(inv).outstandingAmount,
+              0
+            );
+      const unpaidInvoicesCount =
+        invStats && typeof invStats.pendingCount === 'number'
+          ? invStats.pendingCount
+          : unpaidInvoices.length;
 
       // Historical movement summary across real validated operations (Receipts vs Deliveries)
       const movementBuckets = {};
@@ -147,9 +171,12 @@ const Dashboard = () => {
         lowStockCount,
         outOfStockCount,
         pendingOperationsCount: pendingOperations.length,
-        openPurchaseOrdersCount: openPurchaseOrders.length,
-        unpaidInvoicesCount: unpaidInvoices.length,
-        outstandingReceivable,
+        openPurchaseOrdersCount: purchaseOrdersUnavailable ? null : openPurchaseOrders.length,
+        unpaidInvoicesCount: invoicesUnavailable ? null : unpaidInvoicesCount,
+        outstandingReceivable: invoicesUnavailable ? null : outstandingReceivable,
+        valuationUnavailable,
+        invoicesUnavailable,
+        purchaseOrdersUnavailable,
         warehouseChartData,
         movementChartData,
         recentOperations: operations.slice(0, 5),
@@ -159,16 +186,25 @@ const Dashboard = () => {
       });
       setError(null);
     } catch (err) {
+      if (err?.code === 'ERR_CANCELED' || err?.name === 'CanceledError' || err?.name === 'AbortError' || signal?.aborted) {
+        return;
+      }
+      if (seq !== requestSeqRef.current) return;
       const parsed = parseApiError(err, { fallback: 'Failed to load dashboard overview' });
       setError(parsed.message);
     } finally {
-      setLoading(false);
+      if (seq === requestSeqRef.current && !signal?.aborted) {
+        setLoading(false);
+      }
     }
   };
 
   useEffect(() => {
-    fetchDashboardData();
-  }, [company?._id, effectiveRole]);
+    const controller = new AbortController();
+    setStats(null);
+    fetchDashboardData(controller.signal);
+    return () => controller.abort();
+  }, [company?._id, membership?._id, membership?.warehouseIds?.length, role, permissions.length]);
 
   if (loading) {
     return (
@@ -195,13 +231,18 @@ const Dashboard = () => {
           <span className="font-bold text-sm">{error}</span>
         </div>
         <button
-          onClick={fetchDashboardData}
+          type="button"
+          onClick={() => fetchDashboardData()}
           className="px-4 py-2 bg-white text-red-700 font-bold text-xs rounded-xl border border-red-200 shadow-2xs hover:bg-red-100 transition-colors"
         >
           Retry Connection
         </button>
       </div>
     );
+  }
+
+  if (!stats) {
+    return null;
   }
 
   return (
@@ -284,11 +325,13 @@ const Dashboard = () => {
             </div>
             <div className="mt-3">
               <p className="text-2xl font-extrabold text-espresso-900 tracking-tight truncate tabular-nums">
-                ₹{stats.totalPortfolioValue >= 10000000
-                  ? `${(stats.totalPortfolioValue / 10000000).toFixed(2)} Cr`
-                  : stats.totalPortfolioValue >= 100000
-                    ? `${(stats.totalPortfolioValue / 100000).toFixed(2)} L`
-                    : stats.totalPortfolioValue?.toLocaleString('en-IN')}
+                {stats.valuationUnavailable || stats.totalPortfolioValue === null
+                  ? 'Unavailable'
+                  : stats.totalPortfolioValue >= 10000000
+                    ? `₹${(stats.totalPortfolioValue / 10000000).toFixed(2)} Cr`
+                    : stats.totalPortfolioValue >= 100000
+                      ? `₹${(stats.totalPortfolioValue / 100000).toFixed(2)} L`
+                      : formatINR(stats.totalPortfolioValue || 0)}
               </p>
               <p className="text-[11px] text-emerald-700 mt-0.5 flex items-center gap-1 font-semibold">
                 GAAP Balance Sheet
@@ -477,7 +520,11 @@ const Dashboard = () => {
           >
             <div>
               <p className="text-[11px] font-extrabold text-espresso-500 uppercase tracking-wider">Open Purchase Orders</p>
-              <p className="text-2xl font-extrabold text-espresso-900 mt-1 tabular-nums">{stats.openPurchaseOrdersCount}</p>
+              <p className="text-2xl font-extrabold text-espresso-900 mt-1 tabular-nums">
+                {stats.purchaseOrdersUnavailable || stats.openPurchaseOrdersCount === null
+                  ? 'Unavailable'
+                  : stats.openPurchaseOrdersCount}
+              </p>
               <p className="text-[11px] text-espresso-500 mt-0.5">Draft, Approved, or Partial POs</p>
             </div>
             <div className="p-2.5 rounded-xl bg-brand-50 text-brand-600 border border-brand-200/70">
@@ -491,9 +538,16 @@ const Dashboard = () => {
           >
             <div>
               <p className="text-[11px] font-extrabold text-espresso-500 uppercase tracking-wider">Outstanding Invoices</p>
-              <p className="text-2xl font-extrabold text-espresso-900 mt-1 tabular-nums">{stats.unpaidInvoicesCount}</p>
+              <p className="text-2xl font-extrabold text-espresso-900 mt-1 tabular-nums">
+                {stats.invoicesUnavailable || stats.unpaidInvoicesCount === null
+                  ? 'Unavailable'
+                  : stats.unpaidInvoicesCount}
+              </p>
               <p className="text-[11px] text-espresso-500 mt-0.5">
-                Due: ₹{Number(stats.outstandingReceivable || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}
+                Due:{' '}
+                {stats.invoicesUnavailable || stats.outstandingReceivable === null
+                  ? 'Unavailable'
+                  : formatINR(stats.outstandingReceivable || 0)}
               </p>
             </div>
             <div className="p-2.5 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200/70">

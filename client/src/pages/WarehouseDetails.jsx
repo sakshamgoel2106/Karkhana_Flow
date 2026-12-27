@@ -186,29 +186,35 @@ export default function WarehouseDetails() {
             <Package className="w-3.5 h-3.5" />
             View Stock
           </Link>
-          <Link
-            to={`/ledger?warehouse=${warehouse._id}`}
-            className="h-9 px-3 rounded-xl bg-white border border-espresso-200 text-xs font-bold text-espresso-700 hover:bg-espresso-50 inline-flex items-center gap-1.5"
-          >
-            <FileText className="w-3.5 h-3.5" />
-            View Ledger
-          </Link>
-          {isOperational && (
+          {can('ledger.view') && (
+            <Link
+              to={`/ledger?warehouse=${warehouse._id}`}
+              className="h-9 px-3 rounded-xl bg-white border border-espresso-200 text-xs font-bold text-espresso-700 hover:bg-espresso-50 inline-flex items-center gap-1.5"
+            >
+              <FileText className="w-3.5 h-3.5" />
+              View Ledger
+            </Link>
+          )}
+          {isOperational && (can('receipts.create') || can('transfers.create')) && (
             <>
-              <Link
-                to={`/receipts/new?warehouse=${warehouse._id}`}
-                className="h-9 px-3 rounded-xl bg-white border border-espresso-200 text-xs font-bold text-espresso-700 hover:bg-espresso-50 inline-flex items-center gap-1.5"
-              >
-                Create Receipt
-                <ExternalLink className="w-3 h-3" />
-              </Link>
-              <Link
-                to={`/transfers/new?warehouse=${warehouse._id}`}
-                className="h-9 px-3 rounded-xl bg-white border border-espresso-200 text-xs font-bold text-espresso-700 hover:bg-espresso-50 inline-flex items-center gap-1.5"
-              >
-                <ArrowRightLeft className="w-3.5 h-3.5" />
-                Create Transfer
-              </Link>
+              {can('receipts.create') && (
+                <Link
+                  to={`/receipts/new?warehouse=${warehouse._id}`}
+                  className="h-9 px-3 rounded-xl bg-white border border-espresso-200 text-xs font-bold text-espresso-700 hover:bg-espresso-50 inline-flex items-center gap-1.5"
+                >
+                  Create Receipt
+                  <ExternalLink className="w-3 h-3" />
+                </Link>
+              )}
+              {can('transfers.create') && (
+                <Link
+                  to={`/transfers/new?warehouse=${warehouse._id}`}
+                  className="h-9 px-3 rounded-xl bg-white border border-espresso-200 text-xs font-bold text-espresso-700 hover:bg-espresso-50 inline-flex items-center gap-1.5"
+                >
+                  <ArrowRightLeft className="w-3.5 h-3.5" />
+                  Create Transfer
+                </Link>
+              )}
             </>
           )}
           {!warehouse.isArchived && (canEditWarehouse || canArchiveWarehouse) && (

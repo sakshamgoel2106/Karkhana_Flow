@@ -2,15 +2,19 @@
 
 ## 1. Non-Destructive Enterprise Membership & Preference Migration
 
-Script: `server/scripts/migrateEnterpriseSettingsAndMemberships.js`
+Script: [migrateEnterpriseSettingsAndMemberships.js](file:///e:/BIG%20PROJECTS/stock_sense/server/scripts/migrateEnterpriseSettingsAndMemberships.js)
 
-This script safely performs two idempotent upgrades without deleting users, altering inventory balances, or dropping production indexes:
+This idempotent migration upgrades company settings and membership fields without deleting users, resetting balances, or auto-reactivating restricted accounts:
 
-1. **Company Settings Backfill:** Fills missing `registeredAddress`, `billingSettings.gstRegistrationStatus`, default prefixes, and precision settings on `Company` documents when absent.
-2. **Membership Access, Removal Status & Default Warehouse Migration:**
-   - Infers `warehouseAccessMode` (`ALL` vs `SELECTED`) from existing `warehouseIds` if unset.
-   - Transitions legacy `status: 'PENDING_REMOVAL'` into `status: 'ACTIVE'` + `removalRequest.status: 'PENDING'` while preserving `SUSPENDED` memberships strictly.
-   - Migrates legacy `User.personalPreferences.defaultWarehouseId` to `Membership.preferences.defaultWarehouseId` **only** when the referenced warehouse belongs to that membership's `companyId`, is active and non-archived, and the member has permission to access that warehouse. Legacy `User` records are preserved intact.
+1. **Company Settings Backfill:** Fills missing `registeredAddress`, `billingSettings.gstRegistrationStatus`, default prefixes, and formatting defaults on `Company` documents when absent.
+2. **Legacy `PENDING_REMOVAL` & `SUSPENDED` Preservation:**
+   - **Never automatically reactivates** `SUSPENDED` or legacy `PENDING_REMOVAL` memberships.
+   - Ensures legacy `PENDING_REMOVAL` records carry `removalRequest.status = 'PENDING'` and lists them in `report.memberships.legacyPendingReview` for explicit administrator review.
+   - Preserves `SUSPENDED` records (`report.memberships.suspendedPreserved`) and keeps all existing roles and warehouse assignments intact.
+3. **Company-Specific Default Warehouse Migration:**
+   - Copies `User.personalPreferences.defaultWarehouseId` to `Membership.preferences.defaultWarehouseId` **only** when the referenced warehouse belongs to that membership's `companyId`, is active (`isActive: true`), non-archived (`isArchived !== true`), and permitted under the member's warehouse scope.
+   - Invalid or cross-company references are skipped safely and reported under `defaultWarehousesSkippedInvalid`.
+   - Legacy `User` documents are never deleted.
 
 ### Running Dry-Run First (Required Before Apply)
 
@@ -19,21 +23,21 @@ cd server
 node scripts/migrateEnterpriseSettingsAndMemberships.js
 ```
 
-### Applying Migration
+### Applying Migration (Only Against Target Environment After Backup)
 
 ```bash
 cd server
 node scripts/migrateEnterpriseSettingsAndMemberships.js --apply
 ```
 
+The report outputs exact counts for `inspected`, `eligibleForSafeMigration`, `updated`, `unchanged`, `suspendedPreserved`, `legacyPendingReview`, `defaultWarehousesMigrated`, and `defaultWarehousesSkippedInvalid`.
+
 ## 2. Database Index Notes
 
-All company-owned models use compound company-scoped indexes (`{ company: 1, ... }`). Before applying any unique index updates in an older legacy deployment, run the existing index audit/dry-run utilities (`server/scripts/migrateCompanyIndexes.js`) first and never drop or force-merge duplicate business records automatically.
+All company-owned models use compound company-scoped indexes (`{ company: 1, ... }`). Never drop production unique indexes or silently merge duplicate records without first running `server/scripts/migrateCompanyIndexes.js` dry-run checks.
 
 ## 3. Rollback Instructions
 
-If you need to roll back application changes safely without losing business data:
-
-1. **Code Rollback:** Check out the prior verified commit on `main` (`git log -n 5` then redeploy or restart local servers).
-2. **Database Compatibility:** New fields added on `Membership` (`preferences.defaultWarehouseId`, `removalRequest.status`, `removalRequest.reviewedBy`, `removalRequest.reviewedAt`), `User` (`tokenVersion`), and `TeamActivity` (`actorRole`, `resourceType`, `resourceId`, `requestId`) are additive and backward-compatible with earlier application code. No destructive schema drops are required.
-3. **Browser Storage:** Because workspace selection moved from `localStorage.companyId` to tab-scoped `sessionStorage['kf:activeCompanyId']`, clearing browser `sessionStorage` or signing out and back in cleanly resets tab workspace state if rolling forward or back.
+1. **Application Rollback:** Switch/deploy the prior commit on `main`; do not drop database collections.
+2. **Additive Schema Compatibility:** All additions (`Membership.preferences.defaultWarehouseId`, `Membership.removalRequest.{status,reviewedBy,reviewedAt}`, `User.tokenVersion`, `TeamActivity.{actorRole,resourceType,resourceId,requestId}`) are additive and backward-compatible.
+3. **Browser Workspace Storage:** Per-tab selection uses `sessionStorage['kf:activeCompanyId']`; signing out clears tab workspace state cleanly.

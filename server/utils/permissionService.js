@@ -37,8 +37,7 @@ function resolveSubjectRole(subject) {
   // Express req object
   if (subject.membership !== undefined || subject.user !== undefined) {
     if (subject.membership) {
-      const mStatus = subject.membership.status;
-      if (mStatus !== 'ACTIVE' && mStatus !== 'PENDING_REMOVAL') {
+      if (subject.membership.status !== 'ACTIVE') {
         return null;
       }
       return normalizeRole(subject.membership.role);
@@ -48,7 +47,7 @@ function resolveSubjectRole(subject) {
   }
 
   // Direct Membership document/object
-  if (subject.status && subject.status !== 'ACTIVE' && subject.status !== 'PENDING_REMOVAL') {
+  if (subject.status && subject.status !== 'ACTIVE') {
     return null;
   }
   return normalizeRole(subject.role);

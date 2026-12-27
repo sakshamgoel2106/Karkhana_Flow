@@ -10,12 +10,25 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { usePermissions } from '../hooks/usePermissions';
-import { getCompanyLogoUrl, getUserAvatarUrl, parseApiError } from '../lib/api';
+import api, { getCompanyLogoUrl, getUserAvatarUrl, parseApiError } from '../lib/api';
 import toast from 'react-hot-toast';
 import SafeImage from './SafeImage';
 
 const Layout = () => {
-  const { user, company, role, logout, switchCompany, switchingCompany } = useAuth();
+  const { user, company, role, permissions, logout, switchCompany, switchingCompany } = useAuth();
+  const { can, canAny, isCompanyAdmin, isManagerOrAdmin } = usePermissions();
+  const canApproveTransfers = can('transfers.approve');
+  const canApproveAdjustments = can('adjustments.approve');
+  const canViewReceipts = can('receipts.view');
+  const canViewDeliveries = can('deliveries.view');
+  const canViewTransfers = can('transfers.view');
+  const canViewOperations = canAny([
+    'receipts.view',
+    'deliveries.view',
+    'transfers.view',
+    'adjustments.view',
+  ]);
+
   const navigate = useNavigate();
   const location = useLocation();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -30,38 +43,155 @@ const Layout = () => {
   const [isQuickAddOpen, setIsQuickAddOpen] = useState(false);
   
   const [notifications, setNotifications] = useState([]);
+  const [notifLoading, setNotifLoading] = useState(false);
+  const [notifError, setNotifError] = useState(null);
+  const [notifReloadTick, setNotifReloadTick] = useState(0);
   const [readNotifIds, setReadNotifIds] = useState(new Set());
+  const notifSeqRef = useRef(0);
+  const readNotifIdsRef = useRef(readNotifIds);
+  readNotifIdsRef.current = readNotifIds;
 
   useEffect(() => {
-    let cancelled = false;
+    const seq = ++notifSeqRef.current;
+    const controller = new AbortController();
+
+    // Clear previous company notifications immediately when workspace or permissions change
+    setNotifications([]);
+    setNotifError(null);
+    setReadNotifIds(new Set());
+
     const loadNotifications = async () => {
-      if (!company?._id) {
-        setNotifications([]);
+      if (!company?._id || !canViewOperations) {
+        setNotifLoading(false);
         return;
       }
+      setNotifLoading(true);
       try {
-        const res = await api.get('/inventory/operations');
-        if (cancelled) return;
+        const res = await api.get('/inventory/operations', { signal: controller.signal });
+        if (seq !== notifSeqRef.current || controller.signal.aborted) return;
+
         const ops = Array.isArray(res.data) ? res.data : [];
-        const liveAlerts = ops
-          .filter((op) => op.type === 'TRANSFER' && op.approvalStatus === 'PENDING')
-          .slice(0, 5)
-          .map((op) => ({
-            id: op._id,
-            title: 'Transfer Pending Approval',
-            message: `${op.sourceWarehouse?.name || 'Source'} -> ${op.destinationWarehouse?.name || 'Destination'} (${(op.items || []).length} line item${(op.items || []).length === 1 ? '' : 's'})`,
-            time: new Date(op.createdAt).toLocaleDateString('en-IN'),
-            unread: !readNotifIds.has(op._id),
-            link: '/transfers?tab=approvals'
-          }));
-        setNotifications(liveAlerts);
-      } catch {
-        if (!cancelled) setNotifications([]);
+        const alerts = [];
+        const seenIds = new Set();
+        const addUnique = (entry) => {
+          if (!entry?.id || seenIds.has(entry.id)) return;
+          seenIds.add(entry.id);
+          alerts.push({
+            ...entry,
+            unread: !readNotifIdsRef.current.has(entry.id),
+          });
+        };
+
+        // Approval alerts shown ONLY to users authorized to approve transfers/adjustments
+        if (canApproveTransfers) {
+          ops
+            .filter((op) => op.type === 'TRANSFER' && op.approvalStatus === 'PENDING' && op.status === 'DRAFT')
+            .slice(0, 4)
+            .forEach((op) =>
+              addUnique({
+                id: `tr-approve-${op._id}`,
+                title: 'Transfer Pending Approval',
+                message: `${op.sourceWarehouse?.name || 'Source'} -> ${op.destinationWarehouse?.name || 'Destination'} (${(op.items || []).length} item${(op.items || []).length === 1 ? '' : 's'})`,
+                time: new Date(op.createdAt).toLocaleDateString('en-IN'),
+                link: '/transfers?tab=approvals',
+              })
+            );
+        }
+
+        if (canApproveAdjustments) {
+          ops
+            .filter((op) => op.type === 'ADJUSTMENT' && op.approvalStatus === 'PENDING' && op.status === 'DRAFT')
+            .slice(0, 3)
+            .forEach((op) =>
+              addUnique({
+                id: `adj-approve-${op._id}`,
+                title: 'Adjustment Awaiting Approval',
+                message: `${op.destinationWarehouse?.name || 'Warehouse'} (${(op.items || []).length} item${(op.items || []).length === 1 ? '' : 's'})`,
+                time: new Date(op.createdAt).toLocaleDateString('en-IN'),
+                link: '/adjustments',
+              })
+            );
+        }
+
+        // Operational draft alerts for floor operators & managers within permitted views
+        if (canViewReceipts) {
+          ops
+            .filter((op) => op.type === 'RECEIPT' && op.status === 'DRAFT')
+            .slice(0, 2)
+            .forEach((op) =>
+              addUnique({
+                id: `rec-draft-${op._id}`,
+                title: 'Draft Goods Receipt',
+                message: `${op.destinationWarehouse?.name || 'Warehouse'} receipt ready for verification`,
+                time: new Date(op.createdAt).toLocaleDateString('en-IN'),
+                link: '/receipts',
+              })
+            );
+        }
+
+        if (canViewDeliveries) {
+          ops
+            .filter((op) => op.type === 'DELIVERY' && op.status === 'DRAFT')
+            .slice(0, 2)
+            .forEach((op) =>
+              addUnique({
+                id: `del-draft-${op._id}`,
+                title: 'Draft Delivery Order',
+                message: `${op.sourceWarehouse?.name || 'Warehouse'} dispatch awaiting confirmation`,
+                time: new Date(op.createdAt).toLocaleDateString('en-IN'),
+                link: '/deliveries',
+              })
+            );
+        }
+
+        if (canViewTransfers && !canApproveTransfers) {
+          ops
+            .filter((op) => op.type === 'TRANSFER' && op.approvalStatus === 'PENDING' && op.status === 'DRAFT')
+            .slice(0, 2)
+            .forEach((op) =>
+              addUnique({
+                id: `tr-status-${op._id}`,
+                title: 'Transfer Request Submitted',
+                message: `${op.sourceWarehouse?.name || 'Source'} -> ${op.destinationWarehouse?.name || 'Destination'} awaiting manager approval`,
+                time: new Date(op.createdAt).toLocaleDateString('en-IN'),
+                link: '/transfers',
+              })
+            );
+        }
+
+        setNotifications(alerts.slice(0, 8));
+        setNotifError(null);
+      } catch (err) {
+        if (
+          err?.code === 'ERR_CANCELED' ||
+          err?.name === 'CanceledError' ||
+          err?.name === 'AbortError' ||
+          controller.signal.aborted ||
+          seq !== notifSeqRef.current
+        ) {
+          return;
+        }
+        setNotifError(parseApiError(err, { fallback: 'Could not load notifications.' }).message);
+      } finally {
+        if (seq === notifSeqRef.current && !controller.signal.aborted) {
+          setNotifLoading(false);
+        }
       }
     };
+
     loadNotifications();
-    return () => { cancelled = true; };
-  }, [company?._id]);
+    return () => controller.abort();
+  }, [
+    company?._id,
+    permissions.length,
+    canViewOperations,
+    canApproveTransfers,
+    canApproveAdjustments,
+    canViewReceipts,
+    canViewDeliveries,
+    canViewTransfers,
+    notifReloadTick,
+  ]);
   
   const searchInputRef = useRef(null);
   const searchRef = useRef(null);
@@ -125,7 +255,6 @@ const Layout = () => {
     setNotifications(prev => prev.map(n => ({ ...n, unread: false })));
   };
 
-  const { can, canAny, isCompanyAdmin, isManagerOrAdmin } = usePermissions();
   const normalizedRole = role === 'ADMIN' ? 'COMPANY_ADMIN' : (role || 'WORKER');
   const displayRoleLabel = normalizedRole === 'COMPANY_ADMIN' ? 'Company Admin' : (normalizedRole === 'MANAGER' ? 'Manager' : 'Worker');
 
@@ -400,7 +529,7 @@ const Layout = () => {
             )}
 
             {/* Quick Action Button */}
-            {canAny(['receipts.create', 'deliveries.create', 'transfers.create', 'audits.create']) && (
+            {canAny(['receipts.create', 'deliveries.create', 'transfers.create', 'products.create']) && (
               <div className="relative" ref={quickAddRef}>
                 <button
                   onClick={() => setIsQuickAddOpen(!isQuickAddOpen)}
@@ -415,77 +544,89 @@ const Layout = () => {
                     <div className="px-3.5 py-1.5 text-[10px] font-extrabold uppercase text-espresso-400 tracking-wider">
                       Create Operation
                     </div>
-                    <Link
-                      to="/receipts/new"
-                      onClick={() => setIsQuickAddOpen(false)}
-                      className="flex items-center gap-2.5 px-3.5 py-2 text-xs font-semibold text-espresso-800 hover:bg-brand-50 hover:text-brand-700 transition-colors"
-                    >
-                      <ArrowDownToLine size={15} className="text-brand-600" /> Inbound Receipt
-                    </Link>
-                    <Link
-                      to="/deliveries/new"
-                      onClick={() => setIsQuickAddOpen(false)}
-                      className="flex items-center gap-2.5 px-3.5 py-2 text-xs font-semibold text-espresso-800 hover:bg-brand-50 hover:text-brand-700 transition-colors"
-                    >
-                      <ArrowUpFromLine size={15} className="text-emerald-600" /> Customer Delivery
-                    </Link>
-                    <Link
-                      to="/transfers/new"
-                      onClick={() => setIsQuickAddOpen(false)}
-                      className="flex items-center gap-2.5 px-3.5 py-2 text-xs font-semibold text-espresso-800 hover:bg-brand-50 hover:text-brand-700 transition-colors"
-                    >
-                      <ArrowRightLeft size={15} className="text-amber-600" /> Hub Transfer
-                    </Link>
-                    <div className="my-1 border-t border-espresso-100" />
-                    <Link
-                      to="/products/new"
-                      onClick={() => setIsQuickAddOpen(false)}
-                      className="flex items-center gap-2.5 px-3.5 py-2 text-xs font-semibold text-espresso-800 hover:bg-brand-50 hover:text-brand-700 transition-colors"
-                    >
-                      <Package size={15} className="text-espresso-600" /> Add New SKU
-                    </Link>
+                    {can('receipts.create') && (
+                      <Link
+                        to="/receipts/new"
+                        onClick={() => setIsQuickAddOpen(false)}
+                        className="flex items-center gap-2.5 px-3.5 py-2 text-xs font-semibold text-espresso-800 hover:bg-brand-50 hover:text-brand-700 transition-colors"
+                      >
+                        <ArrowDownToLine size={15} className="text-brand-600" /> Inbound Receipt
+                      </Link>
+                    )}
+                    {can('deliveries.create') && (
+                      <Link
+                        to="/deliveries/new"
+                        onClick={() => setIsQuickAddOpen(false)}
+                        className="flex items-center gap-2.5 px-3.5 py-2 text-xs font-semibold text-espresso-800 hover:bg-brand-50 hover:text-brand-700 transition-colors"
+                      >
+                        <ArrowUpFromLine size={15} className="text-emerald-600" /> Customer Delivery
+                      </Link>
+                    )}
+                    {can('transfers.create') && (
+                      <Link
+                        to="/transfers/new"
+                        onClick={() => setIsQuickAddOpen(false)}
+                        className="flex items-center gap-2.5 px-3.5 py-2 text-xs font-semibold text-espresso-800 hover:bg-brand-50 hover:text-brand-700 transition-colors"
+                      >
+                        <ArrowRightLeft size={15} className="text-amber-600" /> Hub Transfer
+                      </Link>
+                    )}
+                    {can('products.create') && canAny(['receipts.create', 'deliveries.create', 'transfers.create']) && (
+                      <div className="my-1 border-t border-espresso-100" />
+                    )}
+                    {can('products.create') && (
+                      <Link
+                        to="/products/new"
+                        onClick={() => setIsQuickAddOpen(false)}
+                        className="flex items-center gap-2.5 px-3.5 py-2 text-xs font-semibold text-espresso-800 hover:bg-brand-50 hover:text-brand-700 transition-colors"
+                      >
+                        <Package size={15} className="text-espresso-600" /> Add New SKU
+                      </Link>
+                    )}
                   </div>
                 )}
               </div>
             )}
 
             {/* Global Search Bar with Keyboard Hint */}
-            <div className="relative flex items-center" ref={searchRef}>
-              <div className={`overflow-hidden transition-all duration-300 ease-in-out flex items-center ${
-                isSearchOpen ? 'w-56 sm:w-72 opacity-100 mr-1.5' : 'w-0 opacity-0'
-              }`}>
-                <form onSubmit={handleSearch} className="w-full relative">
-                  <input
-                    ref={searchInputRef}
-                    type="text"
-                    placeholder="Search products by name or SKU..."
-                    className="w-full pl-3.5 pr-8 py-1.5 text-xs bg-espresso-100/80 border border-espresso-200 rounded-xl focus:bg-white focus:border-brand-600 focus:ring-2 focus:ring-brand-100 outline-none transition-all placeholder:text-espresso-400 font-medium text-espresso-900"
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                  />
-                  {searchQuery && (
-                    <button type="button" onClick={() => setSearchQuery('')} className="absolute right-2.5 top-2 text-espresso-400 hover:text-espresso-700">
-                      <X size={12} />
-                    </button>
-                  )}
-                </form>
+            {can('products.view') && (
+              <div className="relative flex items-center" ref={searchRef}>
+                <div className={`overflow-hidden transition-all duration-300 ease-in-out flex items-center ${
+                  isSearchOpen ? 'w-56 sm:w-72 opacity-100 mr-1.5' : 'w-0 opacity-0'
+                }`}>
+                  <form onSubmit={handleSearch} className="w-full relative">
+                    <input
+                      ref={searchInputRef}
+                      type="text"
+                      placeholder="Search products by name or SKU..."
+                      className="w-full pl-3.5 pr-8 py-1.5 text-xs bg-espresso-100/80 border border-espresso-200 rounded-xl focus:bg-white focus:border-brand-600 focus:ring-2 focus:ring-brand-100 outline-none transition-all placeholder:text-espresso-400 font-medium text-espresso-900"
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                    />
+                    {searchQuery && (
+                      <button type="button" onClick={() => setSearchQuery('')} className="absolute right-2.5 top-2 text-espresso-400 hover:text-espresso-700">
+                        <X size={12} />
+                      </button>
+                    )}
+                  </form>
+                </div>
+                <button
+                  onClick={() => {
+                    setIsSearchOpen(!isSearchOpen);
+                    if (!isSearchOpen) setTimeout(() => searchInputRef.current?.focus(), 50);
+                  }}
+                  className={`p-2 rounded-xl transition-all flex items-center gap-1.5 ${
+                    isSearchOpen ? 'bg-brand-100 text-brand-700' : 'text-espresso-600 hover:bg-espresso-100 hover:text-espresso-900'
+                  }`}
+                  title="Search (Ctrl + K)"
+                >
+                  <Search size={18} />
+                  <span className="hidden lg:inline text-[10px] font-mono font-semibold bg-espresso-100 border border-espresso-200 text-espresso-500 px-1.5 py-0.5 rounded-md">
+                    ⌘K
+                  </span>
+                </button>
               </div>
-              <button
-                onClick={() => {
-                  setIsSearchOpen(!isSearchOpen);
-                  if (!isSearchOpen) setTimeout(() => searchInputRef.current?.focus(), 50);
-                }}
-                className={`p-2 rounded-xl transition-all flex items-center gap-1.5 ${
-                  isSearchOpen ? 'bg-brand-100 text-brand-700' : 'text-espresso-600 hover:bg-espresso-100 hover:text-espresso-900'
-                }`}
-                title="Search (Ctrl + K)"
-              >
-                <Search size={18} />
-                <span className="hidden lg:inline text-[10px] font-mono font-semibold bg-espresso-100 border border-espresso-200 text-espresso-500 px-1.5 py-0.5 rounded-md">
-                  ⌘K
-                </span>
-              </button>
-            </div>
+            )}
 
             {/* Notifications Popover */}
             <div className="relative" ref={notifRef}>
@@ -524,7 +665,22 @@ const Layout = () => {
                   </div>
 
                   <div className="max-h-80 overflow-y-auto divide-y divide-espresso-100 custom-scrollbar">
-                    {notifications.length === 0 ? (
+                    {notifLoading ? (
+                      <div className="px-4 py-6 text-center text-xs text-espresso-500">
+                        Loading notifications...
+                      </div>
+                    ) : notifError ? (
+                      <div className="px-4 py-5 text-center space-y-2">
+                        <p className="text-xs font-semibold text-red-700">{notifError}</p>
+                        <button
+                          type="button"
+                          onClick={() => setNotifReloadTick((t) => t + 1)}
+                          className="px-3 py-1.5 rounded-lg bg-red-50 hover:bg-red-100 border border-red-200 text-[11px] font-bold text-red-700"
+                        >
+                          Retry
+                        </button>
+                      </div>
+                    ) : notifications.length === 0 ? (
                       <div className="px-4 py-6 text-center text-xs text-espresso-500">
                         No pending operational alerts in this workspace.
                       </div>
@@ -791,7 +947,7 @@ const Layout = () => {
         {/* Scrollable Viewport */}
         <main className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8 custom-scrollbar">
           <div className="max-w-[1440px] mx-auto">
-            <Outlet />
+            <Outlet key={company?._id || 'workspace'} />
           </div>
         </main>
       </div>

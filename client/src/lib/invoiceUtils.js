@@ -475,6 +475,103 @@ export function numberToIndianWords(amount) {
   return `${parts.join(' and ').replace(/\s+/g, ' ').trim()} Only`;
 }
 
+export const INVOICE_STATUSES = {
+  DRAFT: 'DRAFT',
+  SENT: 'SENT',
+  PARTIALLY_PAID: 'PARTIALLY_PAID',
+  PAID: 'PAID',
+  OVERDUE: 'OVERDUE',
+  CANCELLED: 'CANCELLED',
+};
+
+export function getInvoiceFinancialSummary(invoice = {}) {
+  const originalPaise = Math.max(0, toPaise(invoice?.totalAmount || 0));
+  const creditPaise = Math.max(0, toPaise(invoice?.creditAdjustments || 0));
+  const effectivePaise = Math.max(0, originalPaise - creditPaise);
+
+  const payments = Array.isArray(invoice?.payments) ? invoice.payments : [];
+  const settledPaidPaise =
+    payments.length > 0
+      ? payments
+          .filter((p) => p && (p.status === 'SUCCESS' || !p.status))
+          .reduce((sum, p) => sum + toPaise(p.amount || 0), 0)
+      : Math.max(0, toPaise(invoice?.paidAmount || 0));
+
+  const pendingClearancePaise = payments
+    .filter((p) => p && p.status === 'PENDING_CLEARANCE')
+    .reduce((sum, p) => sum + toPaise(p.amount || 0), 0);
+
+  const status = String(invoice?.status || 'SENT').toUpperCase();
+  const isDraft = status === INVOICE_STATUSES.DRAFT;
+  const isCancelled = status === INVOICE_STATUSES.CANCELLED;
+  const isExplicitPaid = status === INVOICE_STATUSES.PAID;
+
+  const backendSummary = invoice?.financialSummary;
+  const settledPaise =
+    backendSummary && typeof backendSummary.settledPaidAmount === 'number'
+      ? Math.min(effectivePaise, toPaise(backendSummary.settledPaidAmount))
+      : Math.min(effectivePaise, settledPaidPaise);
+  const pendingPaise =
+    backendSummary && typeof backendSummary.pendingClearanceAmount === 'number'
+      ? toPaise(backendSummary.pendingClearanceAmount)
+      : pendingClearancePaise;
+  const outstandingPaise =
+    backendSummary && typeof backendSummary.outstandingAmount === 'number'
+      ? toPaise(backendSummary.outstandingAmount)
+      : isDraft || isCancelled || isExplicitPaid
+        ? 0
+        : Math.max(0, effectivePaise - settledPaise);
+  const collectiblePaise =
+    backendSummary && typeof backendSummary.collectibleAmount === 'number'
+      ? toPaise(backendSummary.collectibleAmount)
+      : isDraft || isCancelled || isExplicitPaid
+        ? 0
+        : Math.max(0, outstandingPaise - pendingPaise);
+
+  const isOverdue =
+    typeof backendSummary?.isOverdue === 'boolean'
+      ? backendSummary.isOverdue
+      : !isDraft &&
+        !isCancelled &&
+        !isExplicitPaid &&
+        outstandingPaise > 0 &&
+        Boolean(status === INVOICE_STATUSES.OVERDUE || (invoice?.dueDate && new Date(invoice.dueDate) < new Date()));
+  const isFullyPaid =
+    typeof backendSummary?.isFullyPaid === 'boolean'
+      ? backendSummary.isFullyPaid
+      : !isDraft && !isCancelled && (isExplicitPaid || outstandingPaise === 0);
+  const isPartiallyPaid =
+    typeof backendSummary?.isPartiallyPaid === 'boolean'
+      ? backendSummary.isPartiallyPaid
+      : !isDraft && !isCancelled && !isFullyPaid && (settledPaise > 0 || status === INVOICE_STATUSES.PARTIALLY_PAID);
+  const canCollectPayment =
+    typeof backendSummary?.canCollectPayment === 'boolean'
+      ? backendSummary.canCollectPayment
+      : !isDraft && !isCancelled && !isExplicitPaid && collectiblePaise > 0;
+
+  return {
+    originalInvoiceTotal: fromPaise(originalPaise),
+    creditAdjustments: fromPaise(creditPaise),
+    effectiveInvoiceTotal: fromPaise(effectivePaise),
+    settledPaidAmount: fromPaise(settledPaise),
+    pendingClearanceAmount: fromPaise(pendingPaise),
+    outstandingAmount: fromPaise(outstandingPaise),
+    collectibleAmount: fromPaise(collectiblePaise),
+    outstandingPaise,
+    collectiblePaise,
+    effectiveTotalPaise: effectivePaise,
+    settledPaidPaise: settledPaise,
+    pendingClearancePaise: pendingPaise,
+    paymentStatus: backendSummary?.paymentStatus || status,
+    isDraft,
+    isCancelled,
+    isFullyPaid,
+    isPartiallyPaid,
+    isOverdue,
+    canCollectPayment,
+  };
+}
+
 export function buildUpiPaymentUri({ upiId, payeeName, amount, invoiceNumber }) {
   const cleanUpi = String(upiId || '').trim();
   const cleanAmount = Number(amount || 0);

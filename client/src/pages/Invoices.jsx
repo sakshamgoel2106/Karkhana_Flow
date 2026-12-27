@@ -8,7 +8,7 @@ import toast from 'react-hot-toast';
 import * as XLSX from 'xlsx';
 import api, { parseApiError } from '../lib/api';
 import { usePermissions } from '../hooks/usePermissions';
-import { formatINR } from '../lib/invoiceUtils';
+import { formatINR, getInvoiceFinancialSummary } from '../lib/invoiceUtils';
 import InvoiceDetailModal from '../components/InvoiceDetailModal';
 import CreateInvoiceModal from '../components/CreateInvoiceModal';
 import EditInvoiceModal from '../components/EditInvoiceModal';
@@ -215,21 +215,26 @@ const Invoices = ({ defaultView = 'invoices' }) => {
       toast.error('No invoices to export');
       return;
     }
-    const exportRows = invoices.map((inv) => ({
-      'Invoice Number': inv.invoiceNumber,
-      'Invoice Date': new Date(inv.invoiceDate).toLocaleDateString('en-IN'),
-      'Due Date': inv.dueDate ? new Date(inv.dueDate).toLocaleDateString('en-IN') : 'On Receipt',
-      'Customer Name': inv.customer?.companyName || inv.customer?.name || '',
-      'Customer Phone': inv.customer?.phone || '',
-      'Customer GSTIN': inv.customer?.gstin || '',
-      'Warehouse': inv.sourceWarehouse?.name || '',
-      'Subtotal (INR)': inv.subtotal,
-      'Total Tax (INR)': inv.taxBreakdown?.totalTax || 0,
-      'Grand Total (INR)': inv.totalAmount,
-      'Paid Amount (INR)': inv.paidAmount || 0,
-      'Outstanding (INR)': Math.max(0, (inv.totalAmount || 0) - (inv.paidAmount || 0)),
-      Status: inv.status,
-    }));
+    const exportRows = invoices.map((inv) => {
+      const fin = getInvoiceFinancialSummary(inv);
+      return {
+        'Invoice Number': inv.invoiceNumber,
+        'Invoice Date': new Date(inv.invoiceDate).toLocaleDateString('en-IN'),
+        'Due Date': inv.dueDate ? new Date(inv.dueDate).toLocaleDateString('en-IN') : 'On Receipt',
+        'Customer Name': inv.customer?.companyName || inv.customer?.name || '',
+        'Customer Phone': inv.customer?.phone || '',
+        'Customer GSTIN': inv.customer?.gstin || '',
+        'Warehouse': inv.sourceWarehouse?.name || '',
+        'Subtotal (INR)': inv.subtotal,
+        'Total Tax (INR)': inv.taxBreakdown?.totalTax || 0,
+        'Credit Adjustments (INR)': fin.creditAdjustments,
+        'Grand Total (INR)': fin.originalInvoiceTotal,
+        'Effective Total (INR)': fin.effectiveInvoiceTotal,
+        'Paid Amount (INR)': fin.settledPaidAmount,
+        'Outstanding (INR)': fin.outstandingAmount,
+        Status: inv.status,
+      };
+    });
     const ws = XLSX.utils.json_to_sheet(exportRows);
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'Invoices');
@@ -410,9 +415,11 @@ const Invoices = ({ defaultView = 'invoices' }) => {
                 <Receipt size={17} className="text-brand-600" />
               </div>
               <div className="text-2xl font-black text-espresso-900 font-mono tabular-nums">
-                ₹{(stats.totalBilled || 0).toLocaleString('en-IN')}
+                {formatINR(stats.totalBilled || 0)}
               </div>
-              <div className="mt-1 text-xs text-espresso-500">{stats.totalInvoices || 0} invoices</div>
+              <div className="mt-1 text-xs text-espresso-500">
+                {stats.totalInvoices || 0} issued{stats.draftCount > 0 ? ` • ${stats.draftCount} draft` : ''}
+              </div>
             </div>
 
             <div className="bg-[#FFFDF9] rounded-3xl p-5 border border-emerald-200/80 shadow-editorial">
@@ -421,7 +428,7 @@ const Invoices = ({ defaultView = 'invoices' }) => {
                 <CheckCircle2 size={17} className="text-emerald-600" />
               </div>
               <div className="text-2xl font-black text-emerald-700 font-mono tabular-nums">
-                ₹{(stats.totalPaid || 0).toLocaleString('en-IN')}
+                {formatINR(stats.totalPaid || 0)}
               </div>
               <div className="mt-1 text-xs text-emerald-700">{stats.paidCount || 0} paid in full</div>
             </div>
@@ -432,7 +439,7 @@ const Invoices = ({ defaultView = 'invoices' }) => {
                 <Clock size={17} className="text-amber-600" />
               </div>
               <div className="text-2xl font-black text-amber-700 font-mono tabular-nums">
-                ₹{(stats.totalOutstanding || 0).toLocaleString('en-IN')}
+                {formatINR(stats.totalOutstanding || 0)}
               </div>
               <div className="mt-1 text-xs text-amber-800">{stats.pendingCount || 0} pending invoices</div>
             </div>
@@ -542,12 +549,13 @@ const Invoices = ({ defaultView = 'invoices' }) => {
                   </thead>
                   <tbody className="divide-y divide-espresso-100 bg-[#FFFDF9]">
                     {invoices.map((inv) => {
-                      const isPaid = inv.status === 'PAID';
-                      const isPartiallyPaid = inv.status === 'PARTIALLY_PAID';
-                      const isCancelled = inv.status === 'CANCELLED';
-                      const isDraft = inv.status === 'DRAFT';
-                      const isOverdue = !isPaid && !isCancelled && !isDraft && inv.dueDate && new Date(inv.dueDate) < new Date();
-                      const balance = Math.max(0, (inv.totalAmount || 0) - (inv.paidAmount || 0));
+                      const fin = getInvoiceFinancialSummary(inv);
+                      const isPaid = fin.isFullyPaid;
+                      const isPartiallyPaid = fin.isPartiallyPaid;
+                      const isCancelled = fin.isCancelled;
+                      const isDraft = fin.isDraft;
+                      const isOverdue = fin.isOverdue;
+                      const balance = fin.outstandingAmount;
 
                       return (
                         <tr key={inv._id} className="hover:bg-brand-50/30 transition-colors">

@@ -5,7 +5,7 @@ import {
 import toast from 'react-hot-toast';
 import api, { parseApiError } from '../lib/api';
 import { usePermissions } from '../hooks/usePermissions';
-import { formatINR, toPaise, fromPaise } from '../lib/invoiceUtils';
+import { formatINR, getInvoiceFinancialSummary } from '../lib/invoiceUtils';
 import InvoicePrintDocument from './sales/InvoicePrintDocument';
 import RecordPaymentPanel from './sales/RecordPaymentPanel';
 import PaymentReceiptModal from './PaymentReceiptModal';
@@ -40,18 +40,12 @@ const InvoiceDetailModal = ({ isOpen, onClose, invoice: initialInvoice, onPaymen
 
   if (!isOpen || !invoice) return null;
 
-  const effectivePaise = Math.max(0, toPaise(invoice.totalAmount || 0) - toPaise(invoice.creditAdjustments || 0));
-  const settledPaidPaise =
-    (invoice.payments || []).length > 0
-      ? (invoice.payments || [])
-          .filter((p) => p && (p.status === 'SUCCESS' || !p.status))
-          .reduce((s, p) => s + toPaise(p.amount || 0), 0)
-      : toPaise(invoice.paidAmount || 0);
-  const remainingDue = fromPaise(Math.max(0, effectivePaise - settledPaidPaise));
-  const isPaid = invoice.status === 'PAID' || remainingDue <= 0;
-  const isCancelled = invoice.status === 'CANCELLED';
-  const isDraft = invoice.status === 'DRAFT';
-  const canCollectPayment = canCreatePayment && !isPaid && !isCancelled && !isDraft;
+  const fin = getInvoiceFinancialSummary(invoice);
+  const remainingDue = fin.outstandingAmount;
+  const isPaid = fin.isFullyPaid;
+  const isCancelled = fin.isCancelled;
+  const isDraft = fin.isDraft;
+  const canCollectPayment = canCreatePayment && fin.canCollectPayment;
 
   const handlePrint = () => {
     const prevTitle = document.title;

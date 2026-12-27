@@ -2,7 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { CreditCard, CheckCircle2, RefreshCw } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api, { parseApiError } from '../../lib/api';
-import { formatINR, toPaise, fromPaise } from '../../lib/invoiceUtils';
+import { formatINR, toPaise, fromPaise, getInvoiceFinancialSummary } from '../../lib/invoiceUtils';
 
 const PAYMENT_CHANNELS = [
   { value: 'UPI', label: 'UPI / QR Transfer' },
@@ -18,18 +18,9 @@ const PAYMENT_CHANNELS = [
 ];
 
 const RecordPaymentPanel = ({ invoice, onCancel, onSuccess }) => {
-  const effectiveTotalPaise = Math.max(
-    0,
-    toPaise(invoice?.totalAmount || 0) - toPaise(invoice?.creditAdjustments || 0)
-  );
-  const settledPaidPaise =
-    (invoice?.payments || []).length > 0
-      ? (invoice.payments || [])
-          .filter((p) => p && (p.status === 'SUCCESS' || !p.status))
-          .reduce((sum, p) => sum + toPaise(p.amount || 0), 0)
-      : toPaise(invoice?.paidAmount || 0);
-  const outstandingPaise = Math.max(0, effectiveTotalPaise - settledPaidPaise);
-  const outstandingRupees = fromPaise(outstandingPaise);
+  const summary = getInvoiceFinancialSummary(invoice);
+  const outstandingPaise = summary.collectiblePaise;
+  const outstandingRupees = summary.collectibleAmount;
 
   const [amount, setAmount] = useState(outstandingRupees.toFixed(2));
   const [paymentMethod, setPaymentMethod] = useState('UPI');
@@ -174,12 +165,18 @@ const RecordPaymentPanel = ({ invoice, onCancel, onSuccess }) => {
           <div className="flex flex-wrap items-center gap-4 bg-white px-4 py-2 rounded-xl border border-emerald-200 text-xs font-mono">
             <div>
               <span className="text-[10px] font-sans text-espresso-500 block">Invoice Total</span>
-              <strong className="text-espresso-900">{formatINR(fromPaise(effectiveTotalPaise))}</strong>
+              <strong className="text-espresso-900">{formatINR(summary.effectiveInvoiceTotal)}</strong>
             </div>
             <div>
               <span className="text-[10px] font-sans text-espresso-500 block">Prev. Paid</span>
-              <strong className="text-emerald-700">{formatINR(fromPaise(settledPaidPaise))}</strong>
+              <strong className="text-emerald-700">{formatINR(summary.settledPaidAmount)}</strong>
             </div>
+            {summary.pendingClearanceAmount > 0 && (
+              <div>
+                <span className="text-[10px] font-sans text-amber-600 block">Pending Clearance</span>
+                <strong className="text-amber-700">{formatINR(summary.pendingClearanceAmount)}</strong>
+              </div>
+            )}
             <div>
               <span className="text-[10px] font-sans text-espresso-500 block">Paying Now</span>
               <strong className="text-brand-700">{formatINR(fromPaise(payingPaise))}</strong>

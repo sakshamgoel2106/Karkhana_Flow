@@ -77,12 +77,22 @@ export const AuthProvider = ({ children }) => {
         parsed.status === 403 &&
         (parsed.code === 'INVALID_COMPANY_HEADER' ||
           parsed.code === 'COMPANY_ACCESS_DENIED' ||
+          parsed.code === 'MEMBERSHIP_SUSPENDED' ||
+          parsed.code === 'MEMBERSHIP_PENDING_REMOVAL' ||
           parsed.code === 'NO_COMPANY_MEMBERSHIP')
       ) {
+        const prevFailedCode = parsed.code;
+        const prevFailedMessage = parsed.message;
         clearCompanyContext();
         try {
           const retryRes = await api.get('/auth/me');
           syncUserPayload(retryRes.data);
+          if (
+            (prevFailedCode === 'MEMBERSHIP_SUSPENDED' || prevFailedCode === 'MEMBERSHIP_PENDING_REMOVAL') &&
+            retryRes.data?.hasCompany
+          ) {
+            toast.error(prevFailedMessage, { id: 'workspace-restricted-fallback' });
+          }
           return retryRes.data;
         } catch (retryErr) {
           const retryParsed = parseApiError(retryErr, { context: 'auth' });

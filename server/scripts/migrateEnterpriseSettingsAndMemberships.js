@@ -11,7 +11,18 @@ const runEnterpriseUpgradeMigration = async ({ apply = false } = {}) => {
   const report = {
     mode: apply ? 'APPLY' : 'DRY_RUN',
     companies: { inspected: 0, updated: 0, skipped: 0, changes: [] },
-    memberships: { inspected: 0, updated: 0, skipped: 0, changes: [] },
+    memberships: {
+      inspected: 0,
+      eligibleForSafeMigration: 0,
+      updated: 0,
+      unchanged: 0,
+      skipped: 0,
+      suspendedPreserved: 0,
+      legacyPendingReview: [],
+      defaultWarehousesMigrated: 0,
+      defaultWarehousesSkippedInvalid: 0,
+      changes: [],
+    },
   };
 
   const companies = await Company.find({}).lean();
@@ -104,16 +115,30 @@ const runEnterpriseUpgradeMigration = async ({ apply = false } = {}) => {
     const setFields = {};
     const assignedCount = Array.isArray(member.warehouseIds) ? member.warehouseIds.length : 0;
 
+    if (member.status === 'SUSPENDED') {
+      report.memberships.suspendedPreserved += 1;
+    }
+
     if (!member.warehouseAccessMode) {
       setFields.warehouseAccessMode = assignedCount > 0 ? 'SELECTED' : 'ALL';
     }
     if (!member.joinedAt) {
       setFields.joinedAt = member.createdAt || new Date();
     }
-    // Preserve SUSPENDED accounts strictly; transition legacy PENDING_REMOVAL into non-blocking active + pending removalRequest
+
+    // Never automatically reactivate legacy blocked PENDING_REMOVAL memberships.
+    // Preserve status='PENDING_REMOVAL' and flag for explicit administrator review.
     if (member.status === 'PENDING_REMOVAL') {
-      setFields.status = 'ACTIVE';
-      setFields['removalRequest.status'] = 'PENDING';
+      if (member.removalRequest?.status !== 'PENDING') {
+        setFields['removalRequest.status'] = 'PENDING';
+      }
+      report.memberships.legacyPendingReview.push({
+        membershipId: String(member._id),
+        companyId: String(member.companyId),
+        userId: String(member.userId),
+        role: member.role,
+        reason: member.removalRequest?.reason || '',
+      });
     } else if (member.removalRequest?.requestedAt && !member.removalRequest?.status && member.status === 'ACTIVE') {
       setFields['removalRequest.status'] = 'PENDING';
     }
@@ -127,14 +152,19 @@ const runEnterpriseUpgradeMigration = async ({ apply = false } = {}) => {
       const hasWhAccess = effectiveMode === 'ALL' || member.role === 'COMPANY_ADMIN' || allowedSet.has(legacyWhId);
       if (wh && String(wh.company) === String(member.companyId) && hasWhAccess) {
         setFields['preferences.defaultWarehouseId'] = wh._id;
+        report.memberships.defaultWarehousesMigrated += 1;
+      } else {
+        report.memberships.defaultWarehousesSkippedInvalid += 1;
       }
     }
 
     if (Object.keys(setFields).length === 0) {
+      report.memberships.unchanged += 1;
       report.memberships.skipped += 1;
       continue;
     }
 
+    report.memberships.eligibleForSafeMigration += 1;
     if (apply) {
       await Membership.updateOne({ _id: member._id }, { $set: setFields });
     }

@@ -1557,7 +1557,11 @@ const rejectMemberRemoval = asyncHandler(async (req, res) => {
     });
   }
 
-  membership.status = 'ACTIVE';
+  // Keep SUSPENDED status independent of removal request rejection.
+  // Only legacy PENDING_REMOVAL transitions to ACTIVE upon explicit rejection.
+  if (membership.status === 'PENDING_REMOVAL') {
+    membership.status = 'ACTIVE';
+  }
   const prevReason = membership.removalRequest?.reason || '';
   membership.removalRequest = {
     status: 'REJECTED',
@@ -1582,7 +1586,10 @@ const rejectMemberRemoval = asyncHandler(async (req, res) => {
   });
 
   res.json({
-    message: 'Removal request rejected. Member remains active in the company.',
+    message:
+      membership.status === 'SUSPENDED'
+        ? 'Removal request rejected. Member remains suspended until explicitly reactivated.'
+        : 'Removal request rejected. Member remains active in the company.',
     membership: populated
   });
 });
