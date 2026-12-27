@@ -19,7 +19,7 @@ const AuditList = () => {
       setAudits(res.data || []);
       setError(null);
     } catch (err) {
-      setError(parseApiError(err, { fallback: 'Failed to load audits.' }));
+      setError(parseApiError(err, { fallback: 'Failed to load stock count sessions.' }));
     } finally {
       setLoading(false);
     }
@@ -56,41 +56,41 @@ const AuditList = () => {
               <ClipboardCheck size={22} />
             </div>
             <h1 className="text-2xl sm:text-3xl font-extrabold text-espresso-900 tracking-tight">
-              Smart Stock Audits
+              Stock Counting
             </h1>
           </div>
           <p className="text-xs sm:text-sm text-espresso-500 mt-1">
-            Physical cycle counting protocol with segregation of duties and automated ledger reconciliations.
+            Verify physical inventory and resolve stock differences.
           </p>
         </div>
 
         <div className="flex items-center gap-2.5">
           <FeatureGuide
-            title="Physical Stock Audits & Cycle Counting"
-            subtitle="Blind counting & discrepancy reconciliation"
-            category="Inventory Assurance"
-            whatItIs="Cycle counting protocol that decouples physical floor counting from administrative approval. Floor workers record actual batch quantities, and the system automatically calculates physical variances against theoretical stock."
-            whyItMatters="Essential for ISO compliance, statutory balance sheet audits, and detecting shrinkage. Company Admins and Managers hold full approval authority over stock adjustments."
+            title="Physical Stock Counting &amp; Verification"
+            subtitle="Blind physical counting &amp; variance reconciliation"
+            category="Stock Assurance"
+            whatItIs="Physical stock counting workflow that separates floor counting from manager approval. Staff record verified shelf quantities, and the system calculates physical variances against recorded ledger stock."
+            whyItMatters="Keeps physical shelf balances accurate and creates immutable ledger adjustments when approved by a Manager or Company Admin."
             howToUse={[
-              "Create an audit session for a specific warehouse.",
-              "Warehouse staff enters physical counts across SKUs.",
-              "Company Admin or Manager reviews discrepancies (loss/gain) and either approves adjustments or flags a recount."
+              "Start a stock count session for a specific warehouse.",
+              "Enter physically verified counts across SKUs.",
+              "Company Admin or Manager reviews stock differences and either approves adjustments or flags a recount."
             ]}
-            proTip="Separation of duties is strictly enforced: floor workers cannot approve their own counts, while Company Admins maintain supreme override authority."
+            proTip="Separation of duties is enforced: floor workers cannot approve their own counts without Manager or Company Admin review."
           />
 
           <Link
             to="/audits/new"
             className="bg-brand-600 hover:bg-brand-700 text-cream px-4 py-2 rounded-xl text-xs sm:text-sm font-bold shadow-terracotta flex items-center gap-1.5 transition-all"
           >
-            <Plus size={16} /> New Audit Session
+            <Plus size={16} /> New Stock Count
           </Link>
         </div>
       </div>
 
       {error && (
         <LoadErrorState
-          title="Could not load audit sessions"
+          title="Could not load stock count sessions"
           message={typeof error === 'string' ? error : error.message}
           requestId={error.requestId}
           onRetry={fetchAudits}

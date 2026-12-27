@@ -4,20 +4,22 @@ import {
   Package, MapPin, BarChart3, LayoutDashboard,
   ArrowDownToLine, ArrowUpFromLine, ArrowRightLeft, Sliders,
   LogOut, UserCircle, BookOpen, Menu, X, Hash, Layers, ClipboardList,
-  Clock, TrendingUp, DollarSign, Bookmark, ClipboardCheck,
-  Search, Bell, Settings, Users, Building2, Receipt, CreditCard,
-  ChevronRight, ChevronLeft, Plus, Factory, Wrench, Truck
+  Clock, DollarSign, ClipboardCheck,
+  Search, Bell, Settings, Users, Receipt, Building2, Check,
+  ChevronRight, ChevronLeft, Plus, Truck
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import api from '../lib/api';
+import { getCompanyLogoUrl, getUserAvatarUrl } from '../lib/api';
 import toast from 'react-hot-toast';
+import SafeImage from './SafeImage';
 
 const Layout = () => {
-  const { user, company, role, logout } = useAuth();
+  const { user, company, role, logout, switchCompany } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [switchingCompanyId, setSwitchingCompanyId] = useState(null);
   
   // Header state
   const [searchQuery, setSearchQuery] = useState('');
@@ -64,9 +66,11 @@ const Layout = () => {
   const searchRef = useRef(null);
   const notifRef = useRef(null);
   const profileRef = useRef(null);
+  const profileButtonRef = useRef(null);
+  const profileMenuRef = useRef(null);
   const quickAddRef = useRef(null);
 
-  // Keyboard shortcut Ctrl+K / Cmd+K for global search
+  // Keyboard shortcut Ctrl+K / Cmd+K for global search & Escape handling
   useEffect(() => {
     const handleKeyDown = (e) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
@@ -75,15 +79,19 @@ const Layout = () => {
         setTimeout(() => searchInputRef.current?.focus(), 50);
       }
       if (e.key === 'Escape') {
+        const wasProfileOpen = isProfileOpen;
         setIsSearchOpen(false);
         setIsNotifOpen(false);
         setIsProfileOpen(false);
         setIsQuickAddOpen(false);
+        if (wasProfileOpen) {
+          setTimeout(() => profileButtonRef.current?.focus(), 0);
+        }
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, []);
+  }, [isProfileOpen]);
 
   useEffect(() => {
     const handleClickOutside = (event) => {
@@ -131,18 +139,17 @@ const Layout = () => {
       label: 'Inventory',
       items: [
         { to: '/products', icon: <Package size={18} />, label: 'Products' },
-        { to: '/warehouses', icon: <MapPin size={18} />, label: 'Warehouses' },
         { to: '/stock-overview', icon: <BarChart3 size={18} />, label: 'Stock Overview' },
+        { to: '/warehouses', icon: <MapPin size={18} />, label: 'Warehouses' },
         { to: '/serials', icon: <Hash size={18} />, label: 'Serial Numbers' },
         { to: '/lots', icon: <Layers size={18} />, label: 'Lots & Expiry' },
-        ...(isManager ? [{ to: '/ledger', icon: <BookOpen size={18} />, label: 'Stock Ledger' }] : []),
       ],
     },
     {
       label: 'Purchases',
       items: [
-        { to: '/purchase-orders', icon: <ClipboardList size={18} />, label: 'Purchase Orders' },
         { to: '/suppliers', icon: <Truck size={18} />, label: 'Suppliers' },
+        { to: '/purchase-orders', icon: <ClipboardList size={18} />, label: 'Purchase Orders' },
         { to: '/receipts', icon: <ArrowDownToLine size={18} />, label: 'Goods Receipts' },
       ],
     },
@@ -150,47 +157,29 @@ const Layout = () => {
       label: 'Sales & Billing',
       items: [
         { to: '/deliveries', icon: <ArrowUpFromLine size={18} />, label: 'Deliveries' },
-        { to: '/invoices', icon: <Receipt size={18} className="text-emerald-400" />, label: 'Invoices' },
-        { to: '/payments', icon: <CreditCard size={18} />, label: 'Payments and Returns' },
+        { to: '/invoices', icon: <Receipt size={18} className="text-emerald-400" />, label: 'Invoices & Bills' },
       ],
     },
     {
       label: 'Stock Operations',
       items: [
-        { to: '/transfers', icon: <ArrowRightLeft size={18} />, label: 'Transfers and Approvals' },
-        { to: '/adjustments', icon: <Sliders size={18} />, label: 'Adjustments' },
-        { to: '/reservations', icon: <Bookmark size={18} />, label: 'Reservations' },
-        { to: '/audits', icon: <ClipboardCheck size={18} />, label: 'Stock Audits' },
-      ],
-    },
-    {
-      label: 'Manufacturing & Service',
-      items: [
-        { to: '/production', icon: <Factory size={18} />, label: 'Production Runs' },
-        { to: '/boms', icon: <Layers size={18} />, label: 'Bill of Materials' },
-        { to: '/service-jobs', icon: <Wrench size={18} />, label: 'Service Jobs' },
+        { to: '/transfers', icon: <ArrowRightLeft size={18} />, label: 'Stock Transfers & Approvals' },
+        { to: '/adjustments', icon: <Sliders size={18} />, label: 'Stock Adjustments' },
+        { to: '/audits', icon: <ClipboardCheck size={18} />, label: 'Stock Counting' },
+        ...(isManager ? [{ to: '/ledger', icon: <BookOpen size={18} />, label: 'Stock Ledger' }] : []),
       ],
     },
     ...(isManager
       ? [
           {
-            label: 'Reports',
+            label: 'Reports & Analytics',
             items: [
               { to: '/aging', icon: <Clock size={18} />, label: 'Stock Aging' },
               { to: '/valuation', icon: <DollarSign size={18} />, label: 'Inventory Valuation' },
-              { to: '/forecasting', icon: <TrendingUp size={18} />, label: 'Stock Planning & Forecasting' },
             ],
           },
         ]
       : []),
-    {
-      label: 'Administration',
-      items: [
-        ...(isManager ? [{ to: '/team', icon: <Users size={18} />, label: 'Team Management' }] : []),
-        { to: '/settings', icon: <Settings size={18} />, label: 'Company Settings' },
-        { to: '/profile', icon: <UserCircle size={18} />, label: 'My Profile' },
-      ],
-    },
   ];
 
   // Derive current page title for breadcrumb
@@ -206,21 +195,14 @@ const Layout = () => {
     if (path.startsWith('/ledger')) return 'Stock Ledger';
     if (path.startsWith('/purchase-orders')) return 'Purchase Orders';
     if (path.startsWith('/suppliers')) return 'Suppliers';
-    if (path.startsWith('/production')) return 'Production Runs';
-    if (path.startsWith('/boms')) return 'Bill of Materials';
-    if (path.startsWith('/service-jobs')) return 'Service Jobs';
     if (path.startsWith('/receipts')) return 'Goods Receipts';
     if (path.startsWith('/deliveries')) return 'Deliveries';
-    if (path.startsWith('/invoices')) return 'Invoices';
-    if (path.startsWith('/payments')) return 'Payments & Returns';
-    if (path.startsWith('/transfers')) return 'Transfers & Approvals';
+    if (path.startsWith('/invoices') || path.startsWith('/payments')) return 'Invoices & Bills';
+    if (path.startsWith('/transfers') || path.startsWith('/approvals')) return 'Stock Transfers & Approvals';
     if (path.startsWith('/adjustments')) return 'Stock Adjustments';
     if (path.startsWith('/aging')) return 'Stock Aging';
-    if (path.startsWith('/forecasting') || path.startsWith('/intelligence')) return 'Stock Planning & Forecasting';
-    if (path.startsWith('/valuation')) return 'Inventory Valuation';
-    if (path.startsWith('/reservations')) return 'Stock Reservations';
-    if (path.startsWith('/approvals')) return 'Transfers & Approvals';
-    if (path.startsWith('/audits')) return 'Stock Audits';
+    if (path.startsWith('/valuation')) return 'Stock Valuation';
+    if (path.startsWith('/audits')) return 'Stock Counting';
     if (path.startsWith('/profile')) return 'My Profile';
     if (path.startsWith('/settings')) return 'Company Settings';
     return 'KarkhanaFlow';
@@ -339,16 +321,17 @@ const Layout = () => {
           <div className="flex items-center gap-3">
             <div className="relative shrink-0">
               <div className="h-9 w-9 rounded-xl bg-gradient-to-tr from-brand-600 to-brand-400 text-cream font-bold text-sm flex items-center justify-center shadow-sm overflow-hidden">
-                {user?.avatar ? (
-                  <img src={user.avatar} alt={user?.name} className="h-full w-full object-cover" />
-                ) : (
-                  <span>{user?.name?.charAt(0)?.toUpperCase() || 'U'}</span>
-                )}
+                <SafeImage
+                  src={getUserAvatarUrl(user)}
+                  alt={user?.name}
+                  className="h-full w-full object-cover"
+                  fallback={<span>{(user?.displayName || user?.name)?.charAt(0)?.toUpperCase() || 'U'}</span>}
+                />
               </div>
               <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 bg-emerald-400 rounded-full border-2 border-espresso-950"></span>
             </div>
             <div className={`flex-1 min-w-0 ${sidebarCollapsed ? 'md:hidden' : ''}`}>
-              <p className="text-xs font-bold text-cream truncate">{user?.name}</p>
+              <p className="text-xs font-bold text-cream truncate">{user?.displayName || user?.name}</p>
               <div className="flex items-center gap-1.5 mt-0.5">
                 <span className="text-[10px] font-semibold text-brand-300 bg-brand-500/20 border border-brand-400/25 px-1.5 py-0.2 rounded-md truncate max-w-[110px]">
                   {displayRoleLabel}
@@ -559,11 +542,11 @@ const Layout = () => {
                   {isManager && (
                     <div className="px-4 py-2 border-t border-espresso-100 bg-espresso-50/70 text-center">
                       <Link
-                        to="/forecasting"
+                        to="/stock-overview"
                         onClick={() => setIsNotifOpen(false)}
                         className="text-xs font-bold text-brand-600 hover:text-brand-700 inline-flex items-center gap-1"
                       >
-                        <TrendingUp size={13} /> View Stock Planning &amp; Forecasting
+                        <BarChart3 size={13} /> View Stock Overview
                       </Link>
                     </div>
                   )}
@@ -574,53 +557,212 @@ const Layout = () => {
             {/* User Profile Dropdown */}
             <div className="relative" ref={profileRef}>
               <button
-                onClick={() => setIsProfileOpen(!isProfileOpen)}
-                className={`h-9 w-9 rounded-xl bg-gradient-to-tr from-brand-50 to-brand-100 border border-brand-200 text-brand-700 flex items-center justify-center font-bold text-sm transition-all hover:ring-2 hover:ring-brand-300 ${
+                ref={profileButtonRef}
+                type="button"
+                aria-label="Open account menu"
+                aria-haspopup="menu"
+                aria-expanded={isProfileOpen}
+                onClick={() => setIsProfileOpen((open) => !open)}
+                className={`h-9 w-9 rounded-full bg-gradient-to-tr from-brand-50 to-brand-100 border border-brand-200 text-brand-700 flex items-center justify-center font-bold text-sm transition-all hover:ring-2 hover:ring-brand-300 overflow-hidden ${
                   isProfileOpen ? 'ring-2 ring-brand-500' : ''
                 }`}
               >
-                {user?.avatar ? (
-                  <img src={user.avatar} alt={user?.name} className="h-full w-full object-cover rounded-xl" />
-                ) : (
-                  <span>{user?.name?.charAt(0)?.toUpperCase() || 'U'}</span>
-                )}
+                <SafeImage
+                  src={getUserAvatarUrl(user)}
+                  alt={user?.name}
+                  className="h-full w-full object-cover"
+                  fallback={<span>{(user?.displayName || user?.name)?.charAt(0)?.toUpperCase() || 'U'}</span>}
+                />
               </button>
 
               {isProfileOpen && (
-                <div className="absolute right-0 mt-2 w-60 bg-[#FFFDF9] rounded-2xl shadow-editorial-lg border border-espresso-200 py-1.5 z-50 animate-in fade-in zoom-in-95 duration-150">
-                  <div className="px-4 py-3 border-b border-espresso-100">
-                    <p className="text-xs font-extrabold text-espresso-900 truncate">{user?.name}</p>
-                    <p className="text-[11px] text-espresso-500 truncate">{user?.email}</p>
-                    <div className="mt-1.5 inline-block text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-md bg-brand-50 text-brand-700 border border-brand-200">
-                      {displayRoleLabel}
+                <div
+                  ref={profileMenuRef}
+                  role="menu"
+                  aria-label="Account navigation"
+                  onKeyDown={(e) => {
+                    const items = Array.from(profileMenuRef.current?.querySelectorAll('[role="menuitem"]') || []);
+                    if (items.length === 0) return;
+                    const idx = items.indexOf(document.activeElement);
+                    if (e.key === 'ArrowDown') {
+                      e.preventDefault();
+                      items[(idx + 1) % items.length]?.focus();
+                    } else if (e.key === 'ArrowUp') {
+                      e.preventDefault();
+                      items[(idx - 1 + items.length) % items.length]?.focus();
+                    }
+                  }}
+                  className="absolute right-0 mt-2 w-72 sm:w-80 max-w-[calc(100vw-1rem)] bg-[#FFFDF9] rounded-2xl shadow-editorial-lg border border-espresso-200 py-2 z-50"
+                >
+                  {/* Header */}
+                  <div className="px-4 py-3 border-b border-espresso-100 flex items-start gap-3">
+                    <div className="h-11 w-11 rounded-full bg-brand-100 border border-brand-200 text-brand-700 flex items-center justify-center font-extrabold text-base shrink-0 overflow-hidden">
+                      <SafeImage
+                        src={getUserAvatarUrl(user)}
+                        alt={user?.name}
+                        className="h-full w-full object-cover"
+                        fallback={<span>{(user?.displayName || user?.name)?.charAt(0)?.toUpperCase() || 'U'}</span>}
+                      />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-extrabold text-espresso-900 truncate">
+                        {user?.displayName || user?.name}
+                      </p>
+                      <p className="text-xs text-espresso-500 truncate">{user?.email}</p>
+                      <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                        {company && (
+                          <span className="inline-flex items-center gap-1 text-[10px] font-bold text-espresso-700 bg-espresso-100 px-2 py-0.5 rounded-md truncate max-w-[140px]">
+                            <Building2 size={10} className="text-brand-600 shrink-0" />
+                            <span className="truncate">{company.name}</span>
+                          </span>
+                        )}
+                        <span className="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-md bg-brand-50 text-brand-700 border border-brand-200">
+                          {displayRoleLabel}
+                        </span>
+                      </div>
                     </div>
                   </div>
-                  <div className="py-1">
+
+                  {/* Account & Authorized Workspace Menu */}
+                  <div className="py-1.5 px-1.5 space-y-0.5">
                     <button
-                      onClick={() => { setIsProfileOpen(false); navigate('/profile'); }}
-                      className="w-full flex items-center gap-2.5 px-4 py-2 text-xs font-semibold text-espresso-700 hover:bg-espresso-50 transition-colors"
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setIsProfileOpen(false);
+                        navigate('/profile');
+                        profileButtonRef.current?.focus();
+                      }}
+                      className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold transition-colors ${
+                        location.pathname.startsWith('/profile')
+                          ? 'bg-brand-50 text-brand-700 font-bold'
+                          : 'text-espresso-800 hover:bg-espresso-100/70'
+                      }`}
                     >
-                      <UserCircle size={15} className="text-espresso-500" /> Account Settings
+                      <span className="flex items-center gap-2.5">
+                        <UserCircle size={15} className={location.pathname.startsWith('/profile') ? 'text-brand-600' : 'text-espresso-500'} />
+                        My Profile
+                      </span>
                     </button>
-                    <button
-                      onClick={() => { setIsProfileOpen(false); navigate('/settings'); }}
-                      className="w-full flex items-center gap-2.5 px-4 py-2 text-xs font-semibold text-espresso-700 hover:bg-espresso-50 transition-colors"
-                    >
-                      <Settings size={15} className="text-espresso-500" /> Company Policy
-                    </button>
+
+                    {isCompanyAdmin && (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setIsProfileOpen(false);
+                          navigate('/settings');
+                          profileButtonRef.current?.focus();
+                        }}
+                        className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold transition-colors ${
+                          location.pathname.startsWith('/settings')
+                            ? 'bg-brand-50 text-brand-700 font-bold'
+                            : 'text-espresso-800 hover:bg-espresso-100/70'
+                        }`}
+                      >
+                        <span className="flex items-center gap-2.5">
+                          <Settings size={15} className={location.pathname.startsWith('/settings') ? 'text-brand-600' : 'text-espresso-500'} />
+                          Company Settings
+                        </span>
+                      </button>
+                    )}
+
                     {isManager && (
                       <button
-                        onClick={() => { setIsProfileOpen(false); navigate('/team'); }}
-                        className="w-full flex items-center gap-2.5 px-4 py-2 text-xs font-semibold text-espresso-700 hover:bg-espresso-50 transition-colors"
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setIsProfileOpen(false);
+                          navigate('/team');
+                          profileButtonRef.current?.focus();
+                        }}
+                        className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold transition-colors ${
+                          location.pathname.startsWith('/team')
+                            ? 'bg-brand-50 text-brand-700 font-bold'
+                            : 'text-espresso-800 hover:bg-espresso-100/70'
+                        }`}
                       >
-                        <Users size={15} className="text-espresso-500" /> Manage Team
+                        <span className="flex items-center gap-2.5">
+                          <Users size={15} className={location.pathname.startsWith('/team') ? 'text-brand-600' : 'text-espresso-500'} />
+                          Team Management
+                        </span>
                       </button>
                     )}
                   </div>
-                  <div className="py-1 border-t border-espresso-100">
+
+                  {/* Multi-Company Switcher (only shown when belonging to multiple companies) */}
+                  {Array.isArray(user?.companies) && user.companies.length > 1 && (
+                    <div className="py-1.5 px-1.5 border-t border-espresso-100">
+                      <div className="px-3 py-1 text-[10px] font-extrabold uppercase tracking-wider text-espresso-400">
+                        Switch Company
+                      </div>
+                      <div className="max-h-40 overflow-y-auto space-y-0.5">
+                        {user.companies.map((entry) => {
+                          const targetComp = entry.company;
+                          if (!targetComp?._id) return null;
+                          const isCurrent = String(targetComp._id) === String(company?._id);
+                          const logoSrc = getCompanyLogoUrl(targetComp);
+                          return (
+                            <button
+                              key={targetComp._id}
+                              type="button"
+                              role="menuitem"
+                              disabled={Boolean(switchingCompanyId)}
+                              onClick={async () => {
+                                if (isCurrent) {
+                                  setIsProfileOpen(false);
+                                  return;
+                                }
+                                try {
+                                  setSwitchingCompanyId(targetComp._id);
+                                  await switchCompany(targetComp._id);
+                                  setIsProfileOpen(false);
+                                  toast.success(`Switched to ${targetComp.name}`);
+                                } catch {
+                                  toast.error('Could not switch company workspace.');
+                                } finally {
+                                  setSwitchingCompanyId(null);
+                                }
+                              }}
+                              className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-xs transition-colors ${
+                                isCurrent
+                                  ? 'bg-espresso-100 text-espresso-900 font-bold'
+                                  : 'text-espresso-700 hover:bg-espresso-50 font-semibold'
+                              }`}
+                            >
+                              <div className="flex items-center gap-2 min-w-0">
+                                <div className="h-6 w-6 rounded-md bg-white border border-espresso-200 flex items-center justify-center shrink-0 overflow-hidden text-[10px] font-bold text-espresso-700">
+                                  {logoSrc ? (
+                                    <img src={logoSrc} alt={targetComp.name} className="max-h-full max-w-full object-contain" />
+                                  ) : (
+                                    <span>{targetComp.name?.slice(0, 2).toUpperCase()}</span>
+                                  )}
+                                </div>
+                                <div className="min-w-0 text-left">
+                                  <div className="truncate">{targetComp.name}</div>
+                                  <div className="text-[10px] text-espresso-400 font-mono">
+                                    {targetComp.code} • {entry.role === 'COMPANY_ADMIN' ? 'Admin' : entry.role}
+                                  </div>
+                                </div>
+                              </div>
+                              {isCurrent && <Check size={14} className="text-brand-600 shrink-0" />}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Bottom Sign Out */}
+                  <div className="pt-1.5 px-1.5 border-t border-espresso-100">
                     <button
-                      onClick={handleLogout}
-                      className="w-full flex items-center gap-2.5 px-4 py-2 text-xs font-bold text-red-600 hover:bg-red-50 transition-colors"
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setIsProfileOpen(false);
+                        handleLogout();
+                      }}
+                      className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-bold text-red-600 hover:bg-red-50 transition-colors"
                     >
                       <LogOut size={15} /> Sign Out
                     </button>

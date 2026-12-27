@@ -1,811 +1,326 @@
 import React, { useState, useEffect } from 'react';
-import { 
-  X, Printer, CheckCircle2, Clock, AlertTriangle, 
-  Building2, Phone, Mail, MapPin, Receipt, CreditCard, 
-  DollarSign, ArrowUpRight, ShieldCheck, QrCode, Copy, Check,
-  Share2, FileText, Send, Sparkles, ExternalLink, Truck,
-  BadgeCheck, Stamp, Plus, Calendar, UserCheck, Edit3
+import {
+  X, Printer, CreditCard, Copy, Check, Edit3, Download, Plus, CheckCircle2, XCircle
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api, { parseApiError } from '../lib/api';
-import { numberToIndianWords, getProductHSN } from '../lib/invoiceUtils';
+import { formatINR, toPaise, fromPaise } from '../lib/invoiceUtils';
+import InvoicePrintDocument from './sales/InvoicePrintDocument';
+import RecordPaymentPanel from './sales/RecordPaymentPanel';
 import PaymentReceiptModal from './PaymentReceiptModal';
 import EditInvoiceModal from './EditInvoiceModal';
 
-const InvoiceDetailModal = ({ isOpen, onClose, invoice: initialInvoice, onPaymentSuccess }) => {
+const InvoiceDetailModal = ({ isOpen, onClose, invoice: initialInvoice, onPaymentSuccess, openRecordPaymentOnOpen = false }) => {
   const [invoice, setInvoice] = useState(initialInvoice);
   const [showEditModal, setShowEditModal] = useState(false);
-
-  useEffect(() => {
-    setInvoice(initialInvoice);
-  }, [initialInvoice]);
-
-  const [copyType, setCopyType] = useState('ORIGINAL'); // ORIGINAL, DUPLICATE, TRIPLICATE
+  const [copyType, setCopyType] = useState('ORIGINAL');
   const [recordingPayment, setRecordingPayment] = useState(false);
-  
-  // Payment form states
-  const remainingDue = Math.max(0, (invoice?.totalAmount || 0) - (invoice?.paidAmount || 0));
-  const [paymentAmount, setPaymentAmount] = useState(remainingDue);
-  const [paymentMethod, setPaymentMethod] = useState('UPI');
-  const [transactionReference, setTransactionReference] = useState('');
-  const [bankName, setBankName] = useState('');
-  const [payerDetails, setPayerDetails] = useState('');
-  const [paymentDate, setPaymentDate] = useState(new Date().toISOString().slice(0, 10));
-  const [paymentNotes, setPaymentNotes] = useState('');
-  const [submittingPayment, setSubmittingPayment] = useState(false);
-  const [paymentError, setPaymentError] = useState(null);
-  const [paymentTimedOut, setPaymentTimedOut] = useState(false);
-  const [checkingPaymentStatus, setCheckingPaymentStatus] = useState(false);
-  
   const [copiedLink, setCopiedLink] = useState(false);
   const [selectedReceipt, setSelectedReceipt] = useState(null);
   const [showReceiptModal, setShowReceiptModal] = useState(false);
+  const [downloadingPdf, setDownloadingPdf] = useState(false);
+  const [updatingClearanceId, setUpdatingClearanceId] = useState(null);
+
+  useEffect(() => {
+    setInvoice(initialInvoice);
+    if (isOpen && initialInvoice?._id) {
+      api
+        .get(`/invoices/${initialInvoice._id}`)
+        .then((res) => setInvoice(res.data))
+        .catch(() => {});
+    }
+    setRecordingPayment(Boolean(openRecordPaymentOnOpen));
+  }, [initialInvoice?._id, isOpen, openRecordPaymentOnOpen]);
 
   if (!isOpen || !invoice) return null;
 
-  const isPaid = invoice.status === 'PAID';
-  const isPartiallyPaid = invoice.status === 'PARTIALLY_PAID';
-  const isOverdue = invoice.status === 'OVERDUE' || (!isPaid && invoice.dueDate && new Date(invoice.dueDate) < new Date());
+  const effectivePaise = Math.max(0, toPaise(invoice.totalAmount || 0) - toPaise(invoice.creditAdjustments || 0));
+  const settledPaidPaise =
+    (invoice.payments || []).length > 0
+      ? (invoice.payments || [])
+          .filter((p) => p && (p.status === 'SUCCESS' || !p.status))
+          .reduce((s, p) => s + toPaise(p.amount || 0), 0)
+      : toPaise(invoice.paidAmount || 0);
+  const remainingDue = fromPaise(Math.max(0, effectivePaise - settledPaidPaise));
+  const isPaid = invoice.status === 'PAID' || remainingDue <= 0;
+  const isCancelled = invoice.status === 'CANCELLED';
+  const isDraft = invoice.status === 'DRAFT';
+  const canCollectPayment = !isPaid && !isCancelled && !isDraft;
 
   const handlePrint = () => {
+    const prevTitle = document.title;
+    const safeTitle = String(invoice.invoiceNumber || 'Invoice').replace(/[\\/]/g, '-');
+    document.title = safeTitle;
     window.print();
+    setTimeout(() => {
+      document.title = prevTitle;
+    }, 500);
+  };
+
+  const handleDownloadPdf = async () => {
+    try {
+      setDownloadingPdf(true);
+      const res = await api.get(`/invoices/${invoice._id}/pdf`, { responseType: 'blob' });
+      const blob = new Blob([res.data], { type: 'application/pdf' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${String(invoice.invoiceNumber || 'Invoice').replace(/[\\/]/g, '-')}.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      toast.success('Invoice PDF downloaded.');
+    } catch (err) {
+      toast.error(parseApiError(err, { fallback: 'Failed to download invoice PDF.' }).message);
+    } finally {
+      setDownloadingPdf(false);
+    }
+  };
+
+  const handleClearanceChange = async (paymentId, nextStatus) => {
+    try {
+      setUpdatingClearanceId(paymentId);
+      const res = await api.patch(`/invoices/${invoice._id}/payments/${paymentId}/clearance`, {
+        status: nextStatus,
+      });
+      setInvoice(res.data.invoice);
+      onPaymentSuccess?.(res.data.invoice);
+      toast.success(`Payment status updated to ${nextStatus.replace('_', ' ')}.`);
+    } catch (err) {
+      toast.error(parseApiError(err, { fallback: 'Could not update payment clearance.' }).message);
+    } finally {
+      setUpdatingClearanceId(null);
+    }
   };
 
   const handleCopyInvoiceNumber = () => {
     navigator.clipboard.writeText(invoice.invoiceNumber);
     setCopiedLink(true);
-    toast.success(`Copied ${invoice.invoiceNumber} to clipboard!`);
+    toast.success(`Copied ${invoice.invoiceNumber}`);
     setTimeout(() => setCopiedLink(false), 2000);
   };
-
-  const checkPaymentStatus = async () => {
-    setCheckingPaymentStatus(true);
-    try {
-      const beforeCount = (invoice.payments || []).length;
-      const res = await api.get(`/invoices/${invoice._id}`);
-      const refreshed = res.data;
-      setInvoice(refreshed);
-      if ((refreshed.payments || []).length > beforeCount) {
-        toast.success('Payment was already recorded on the server.');
-        setPaymentTimedOut(false);
-        setPaymentError(null);
-        setRecordingPayment(false);
-        if (onPaymentSuccess) onPaymentSuccess(refreshed);
-      } else {
-        setPaymentTimedOut(false);
-        setPaymentError('No new payment was recorded yet. You can safely submit again.');
-      }
-    } catch (err) {
-      setPaymentError(parseApiError(err, { fallback: 'Could not verify payment status.' }).message);
-    } finally {
-      setCheckingPaymentStatus(false);
-    }
-  };
-
-  const handleRecordPaymentSubmit = async (e) => {
-    e.preventDefault();
-    if (paymentTimedOut) {
-      setPaymentError('Previous payment submission timed out. Check payment status before submitting again.');
-      return;
-    }
-    if (!paymentAmount || Number(paymentAmount) <= 0) {
-      setPaymentError('Payment amount must be greater than zero.');
-      return;
-    }
-
-    try {
-      setSubmittingPayment(true);
-      setPaymentError(null);
-      const res = await api.post(`/invoices/${invoice._id}/payment`, {
-        amount: Number(paymentAmount),
-        paymentMethod,
-        transactionReference,
-        bankName,
-        payerDetails,
-        paymentDate: new Date(paymentDate),
-        notes: paymentNotes
-      });
-      toast.success(`Payment Receipt ${res.data.receiptNumber || ''} generated successfully!`);
-      setRecordingPayment(false);
-      setPaymentTimedOut(false);
-      setTransactionReference('');
-      setBankName('');
-      setPayerDetails('');
-      setPaymentNotes('');
-      if (onPaymentSuccess) onPaymentSuccess(res.data.invoice || res.data);
-    } catch (err) {
-      const parsed = parseApiError(err, { fallback: 'Failed to record payment.' });
-      setPaymentError(parsed.message);
-      if (parsed.isTimeout) {
-        setPaymentTimedOut(true);
-      }
-    } finally {
-      setSubmittingPayment(false);
-    }
-  };
-
-  const handleOpenReceipt = (payment) => {
-    setSelectedReceipt(payment);
-    setShowReceiptModal(true);
-  };
-
-  // Generate UPI QR URI for real scan-to-pay
-  const companyName = invoice.company?.name || 'Company';
-  const companyAddress = [
-    invoice.company?.address,
-    invoice.company?.city,
-    invoice.company?.state,
-    invoice.company?.pincode
-  ].filter(Boolean).join(', ');
-  const companyInitials = companyName.slice(0, 2).toUpperCase();
-  const upiVpa = invoice.company?.email || 'billing@company.local';
-  const upiString = `upi://pay?pa=${encodeURIComponent(upiVpa)}&pn=${encodeURIComponent(companyName)}&am=${invoice.totalAmount}&cu=INR&tn=${invoice.invoiceNumber}`;
-  const upiQrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=110x110&data=${encodeURIComponent(upiString)}`;
-
-  // Realistic NIC e-Invoice QR code payload
-  const eInvoiceString = `GSTIN:${invoice.company?.gstin || 'UNREGISTERED'};INV:${invoice.invoiceNumber};DT:${new Date(invoice.invoiceDate).toISOString().slice(0,10)};VAL:${invoice.totalAmount};POS:${invoice.isInterState ? 'INTERSTATE' : 'INTRASTATE'}`;
-  const eInvoiceQrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=110x110&data=${encodeURIComponent(eInvoiceString)}`;
-
-  // Group line items by HSN for statutory HSN tax summary table
-  const hsnGroups = {};
-  (invoice.items || []).forEach(item => {
-    const hsn = getProductHSN(item.name, item.sku);
-    if (!hsnGroups[hsn]) {
-      hsnGroups[hsn] = {
-        hsn,
-        taxableValue: 0,
-        taxRate: item.taxRate || 18,
-        cgst: 0,
-        sgst: 0,
-        igst: 0,
-        totalTax: 0
-      };
-    }
-    const taxable = (item.quantity * item.unitPrice) - (item.discount || 0);
-    hsnGroups[hsn].taxableValue += taxable;
-    if (invoice.isInterState) {
-      hsnGroups[hsn].igst += item.taxAmount || 0;
-    } else {
-      hsnGroups[hsn].cgst += (item.taxAmount || 0) / 2;
-      hsnGroups[hsn].sgst += (item.taxAmount || 0) / 2;
-    }
-    hsnGroups[hsn].totalTax += item.taxAmount || 0;
-  });
 
   const paymentList = invoice.payments || [];
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-espresso-950/80 backdrop-blur-md overflow-y-auto animate-in fade-in duration-200">
-      
-      {/* Container */}
-      <div className="bg-[#FFFDF9] rounded-3xl shadow-editorial-lg border border-espresso-200 w-full max-w-4xl max-h-[96vh] flex flex-col overflow-hidden my-auto print:shadow-none print:border-none print:m-0 print:max-h-none print:w-full print:rounded-none">
-        
-        {/* ── Top Executive Action Bar (Hidden when printed) ── */}
-        <div className="px-6 py-3.5 bg-espresso-950 text-cream flex flex-wrap items-center justify-between gap-3 border-b border-white/10 print:hidden">
-          
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-espresso-950/80 backdrop-blur-md overflow-y-auto print:static print:p-0 print:bg-white">
+      <div className="bg-[#FFFDF9] rounded-3xl shadow-editorial-lg border border-espresso-200 w-full max-w-5xl max-h-[96vh] flex flex-col overflow-hidden my-auto print:shadow-none print:border-none print:m-0 print:max-h-none print:w-full print:rounded-none print:overflow-visible">
+        {/* Top Action Bar (Hidden in Print) */}
+        <div className="px-5 py-3.5 bg-[#17212B] text-white flex flex-wrap items-center justify-between gap-3 border-b border-white/10 print:hidden">
           <div className="flex items-center gap-3">
-            <div className="p-2 rounded-xl bg-brand-500/20 text-brand-300 border border-brand-400/30">
-              <Receipt size={18} />
-            </div>
             <div>
               <div className="flex items-center gap-2">
-                <h2 className="text-sm font-black text-cream font-mono tracking-wider">{invoice.invoiceNumber}</h2>
-                <span className="text-[10px] px-2 py-0.5 rounded-full bg-espresso-800 border border-white/15 text-cream/80 font-semibold uppercase">
-                  Rule 46 Compliant
+                <h2 className="text-sm font-black font-mono tracking-wider">{invoice.invoiceNumber}</h2>
+                <span className="text-[10px] px-2 py-0.5 rounded-full bg-white/10 font-bold uppercase">
+                  {invoice.status.replace(/_/g, ' ')}
                 </span>
-                {isPaid ? (
-                  <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-950 border border-emerald-500/40 text-emerald-300 font-extrabold uppercase">
-                    Paid in Full
-                  </span>
-                ) : isPartiallyPaid ? (
-                  <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-950 border border-amber-500/40 text-amber-300 font-extrabold uppercase">
-                    Partially Paid
-                  </span>
-                ) : null}
               </div>
-              <p className="text-xs text-cream/65">{invoice.customer?.name} • Issued {new Date(invoice.invoiceDate).toLocaleDateString('en-IN')}</p>
+              <p className="text-xs text-slate-300">
+                {invoice.customer?.companyName || invoice.customer?.name} • Balance:{' '}
+                <strong className="font-mono">{formatINR(remainingDue)}</strong>
+              </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
-            
-            {/* Copy Type Selector */}
-            <div className="flex items-center p-0.5 bg-espresso-800 rounded-lg border border-white/10 text-[11px] font-bold">
-              <button 
-                onClick={() => setCopyType('ORIGINAL')}
-                className={`px-2 py-1 rounded ${copyType === 'ORIGINAL' ? 'bg-brand-600 text-cream' : 'text-cream/60 hover:text-cream'}`}
-              >
-                Original
-              </button>
-              <button 
-                onClick={() => setCopyType('DUPLICATE')}
-                className={`px-2 py-1 rounded ${copyType === 'DUPLICATE' ? 'bg-brand-600 text-cream' : 'text-cream/60 hover:text-cream'}`}
-              >
-                Duplicate
-              </button>
-              <button 
-                onClick={() => setCopyType('TRIPLICATE')}
-                className={`px-2 py-1 rounded ${copyType === 'TRIPLICATE' ? 'bg-indigo-600 text-white' : 'text-slate-400 hover:text-white'}`}
-              >
-                Triplicate
-              </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center p-0.5 bg-slate-800 rounded-lg border border-white/10 text-[11px] font-bold">
+              {['ORIGINAL', 'DUPLICATE', 'TRIPLICATE'].map((ct) => (
+                <button
+                  key={ct}
+                  type="button"
+                  onClick={() => setCopyType(ct)}
+                  className={`px-2 py-1 rounded ${
+                    copyType === ct ? 'bg-[#173B47] text-white' : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  {ct.charAt(0) + ct.slice(1).toLowerCase()}
+                </button>
+              ))}
             </div>
 
             <button
+              type="button"
               onClick={handleCopyInvoiceNumber}
-              className="px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white text-xs font-semibold flex items-center gap-1.5 transition-colors border border-slate-700/60"
+              className="px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold inline-flex items-center gap-1"
             >
               {copiedLink ? <Check size={13} className="text-emerald-400" /> : <Copy size={13} />}
-              <span>{copiedLink ? 'Copied' : 'Copy'}</span>
+              {copiedLink ? 'Copied' : 'Copy #'}
             </button>
 
             <button
+              type="button"
               onClick={() => setShowEditModal(true)}
-              className="bg-slate-800 hover:bg-slate-700 text-white px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-md transition-colors border border-slate-700/80"
-              title="Edit Client Company Details, Line Items or GST Slabs"
+              className="bg-slate-800 hover:bg-slate-700 text-white px-3 py-1.5 rounded-xl text-xs font-bold inline-flex items-center gap-1"
             >
               <Edit3 size={13} className="text-amber-400" /> Edit Bill
             </button>
 
-            {!isPaid && !recordingPayment && (
+            {canCollectPayment && !recordingPayment && (
               <button
-                onClick={() => {
-                  setPaymentAmount(remainingDue);
-                  setRecordingPayment(true);
-                }}
-                className="bg-emerald-600 hover:bg-emerald-700 text-white px-3.5 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-md transition-colors"
+                type="button"
+                onClick={() => setRecordingPayment(true)}
+                className="bg-emerald-600 hover:bg-emerald-700 text-white px-3.5 py-1.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5"
               >
                 <CreditCard size={14} /> Record Payment
               </button>
             )}
 
             <button
-              onClick={handlePrint}
-              className="bg-indigo-600 hover:bg-indigo-700 text-white px-3.5 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-md transition-colors"
+              type="button"
+              disabled={downloadingPdf}
+              onClick={handleDownloadPdf}
+              className="bg-[#173B47] hover:bg-[#1f4d5c] text-white px-3.5 py-1.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-60"
             >
-              <Printer size={14} /> Print / PDF
+              <Download size={14} /> {downloadingPdf ? 'Preparing...' : 'Download PDF'}
             </button>
 
             <button
+              type="button"
+              onClick={handlePrint}
+              className="bg-brand-600 hover:bg-brand-700 text-white px-3.5 py-1.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5"
+            >
+              <Printer size={14} /> Print
+            </button>
+
+            <button
+              type="button"
               onClick={onClose}
-              className="p-1.5 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
+              className="p-1.5 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800"
+              aria-label="Close invoice view"
             >
               <X size={20} />
             </button>
           </div>
-
         </div>
 
-        {/* ── Rich Record Payment Drawer (Hidden when printed) ── */}
-        {recordingPayment && (
-          <div className="bg-emerald-50/95 border-b border-emerald-200 p-4 sm:p-5 print:hidden animate-in slide-in-from-top-2 duration-150">
-            {paymentError && (
-              <div className="mb-3 p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-semibold flex flex-wrap items-center justify-between gap-2">
-                <span>{paymentError}</span>
-                {paymentTimedOut && (
-                  <button
-                    type="button"
-                    disabled={checkingPaymentStatus}
-                    onClick={checkPaymentStatus}
-                    className="px-3 py-1 rounded-lg bg-white border border-rose-300 text-rose-700 font-bold hover:bg-rose-50"
-                  >
-                    {checkingPaymentStatus ? 'Checking...' : 'Check Payment Status'}
-                  </button>
-                )}
-              </div>
-            )}
-            <form onSubmit={handleRecordPaymentSubmit} className="space-y-3">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <div className="p-1.5 rounded-lg bg-emerald-600 text-white">
-                    <CreditCard size={15} />
-                  </div>
-                  <h3 className="text-xs font-extrabold text-emerald-950 uppercase tracking-wide">
-                    Record Customer Payment & Issue Official Receipt
-                  </h3>
-                </div>
-                <div className="text-xs font-mono font-bold text-slate-600">
-                  Remaining Balance: <strong className="text-emerald-700">₹{remainingDue.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong>
-                </div>
-              </div>
-
-              {/* Quick Preset Buttons */}
-              <div className="flex items-center gap-2 text-xs">
-                <span className="text-[11px] font-bold text-slate-500">Quick Fill:</span>
-                <button
-                  type="button"
-                  onClick={() => setPaymentAmount(remainingDue)}
-                  className="px-2.5 py-0.5 rounded-md bg-white border border-emerald-300 text-emerald-800 font-mono text-[11px] font-bold hover:bg-emerald-100"
-                >
-                  Full Balance (₹{remainingDue.toFixed(2)})
-                </button>
-                {remainingDue > 100 && (
-                  <button
-                    type="button"
-                    onClick={() => setPaymentAmount(Math.round(remainingDue / 2))}
-                    className="px-2.5 py-0.5 rounded-md bg-white border border-slate-300 text-slate-700 font-mono text-[11px] font-bold hover:bg-slate-100"
-                  >
-                    50% (₹{Math.round(remainingDue / 2)})
-                  </button>
-                )}
-              </div>
-
-              {/* Input Grid */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3 text-xs">
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-700 mb-1">Amount (INR ₹)*</label>
-                  <input
-                    type="number"
-                    min="1"
-                    max={remainingDue}
-                    value={paymentAmount}
-                    onChange={(e) => setPaymentAmount(e.target.value)}
-                    className="w-full px-3 py-1.5 text-xs border border-emerald-300 rounded-xl bg-white font-mono font-extrabold text-slate-900 focus:ring-2 focus:ring-emerald-500"
-                    required
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-700 mb-1">Payment Method*</label>
-                  <select
-                    value={paymentMethod}
-                    onChange={(e) => setPaymentMethod(e.target.value)}
-                    className="w-full px-3 py-1.5 text-xs border border-slate-300 rounded-xl bg-white font-bold text-slate-800 focus:ring-2 focus:ring-emerald-500"
-                  >
-                    <option value="UPI">UPI / QR Transfer</option>
-                    <option value="BANK_TRANSFER">NEFT / RTGS Bank Transfer</option>
-                    <option value="NET_BANKING">Net Banking (IMPS)</option>
-                    <option value="CREDIT_CARD">Credit / Debit Card</option>
-                    <option value="CHEQUE">Cheque</option>
-                    <option value="CASH">Cash Deposit</option>
-                    <option value="DEMAND_DRAFT">Demand Draft (DD)</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-700 mb-1">Ref / UTR / Cheque #</label>
-                  <input
-                    type="text"
-                    placeholder="e.g. UPI-987410293"
-                    value={transactionReference}
-                    onChange={(e) => setTransactionReference(e.target.value)}
-                    className="w-full px-3 py-1.5 text-xs border border-slate-300 rounded-xl bg-white font-mono text-slate-800 focus:ring-2 focus:ring-emerald-500"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-700 mb-1">Bank / Institution</label>
-                  <input
-                    type="text"
-                    placeholder="e.g. HDFC Bank, SBI"
-                    value={bankName}
-                    onChange={(e) => setBankName(e.target.value)}
-                    className="w-full px-3 py-1.5 text-xs border border-slate-300 rounded-xl bg-white text-slate-800 focus:ring-2 focus:ring-emerald-500"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-700 mb-1">Payer Details / VPA</label>
-                  <input
-                    type="text"
-                    placeholder="e.g. buyer@okaxis"
-                    value={payerDetails}
-                    onChange={(e) => setPayerDetails(e.target.value)}
-                    className="w-full px-3 py-1.5 text-xs border border-slate-300 rounded-xl bg-white text-slate-800 focus:ring-2 focus:ring-emerald-500"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-700 mb-1">Payment Date</label>
-                  <input
-                    type="date"
-                    value={paymentDate}
-                    onChange={(e) => setPaymentDate(e.target.value)}
-                    className="w-full px-3 py-1.5 text-xs border border-slate-300 rounded-xl bg-white text-slate-800 focus:ring-2 focus:ring-emerald-500 font-mono"
-                  />
-                </div>
-
-                <div className="sm:col-span-2">
-                  <label className="block text-[11px] font-bold text-slate-700 mb-1">Remarks / Ledger Notes</label>
-                  <input
-                    type="text"
-                    placeholder="e.g. Advance payment for batch #1"
-                    value={paymentNotes}
-                    onChange={(e) => setPaymentNotes(e.target.value)}
-                    className="w-full px-3 py-1.5 text-xs border border-slate-300 rounded-xl bg-white text-slate-800 focus:ring-2 focus:ring-emerald-500"
-                  />
-                </div>
-              </div>
-
-              <div className="flex items-center justify-end gap-2 pt-2 border-t border-emerald-200">
-                <button
-                  type="button"
-                  onClick={() => setRecordingPayment(false)}
-                  className="px-3 py-1.5 text-xs font-semibold text-slate-600 hover:text-slate-800"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={submittingPayment}
-                  className="bg-emerald-700 hover:bg-emerald-800 text-white px-5 py-1.5 text-xs font-bold rounded-xl shadow-md disabled:opacity-50 flex items-center gap-1.5"
-                >
-                  <CheckCircle2 size={14} />
-                  {submittingPayment ? 'Settling Payment...' : 'Confirm & Generate Receipt'}
-                </button>
-              </div>
-            </form>
-          </div>
+        {/* Record Payment Drawer */}
+        {recordingPayment && canCollectPayment && (
+          <RecordPaymentPanel
+            invoice={invoice}
+            onCancel={() => setRecordingPayment(false)}
+            onSuccess={(updatedInv) => {
+              setInvoice(updatedInv);
+              onPaymentSuccess?.(updatedInv);
+            }}
+          />
         )}
 
-        {/* ── Hyper-Realistic Indian GST Tax Invoice Body (A4 Form Factor) ── */}
-        <div className="flex-1 overflow-y-auto p-6 sm:p-10 bg-white text-slate-900 font-sans print:p-0 print:overflow-visible">
-          
-          <div className="border-2 border-slate-900 text-[11px] leading-tight">
-            
-            {/* 1. Official Header & E-Invoice Authentication Banner */}
-            <div className="border-b-2 border-slate-900 p-4 bg-slate-50/50">
-              
-              <div className="flex flex-col sm:flex-row justify-between items-start gap-4">
-                
-                {/* Seller Legal Details */}
-                <div className="flex-1">
-                  <div className="flex items-center gap-2.5 mb-1">
-                    <div className="w-8 h-8 rounded bg-espresso-900 text-cream-50 font-black flex items-center justify-center text-sm">
-                      {companyInitials}
-                    </div>
-                    <div>
-                      <h1 className="text-lg font-black uppercase tracking-tight text-slate-900">
-                        {companyName}
-                      </h1>
-                      {invoice.company?.code && (
-                        <div className="text-[10px] text-slate-600 font-medium">
-                          Company Code: <span className="font-mono font-bold text-slate-800">{invoice.company.code}</span>
-                        </div>
-                      )}
-                    </div>
-                  </div>
+        {/* Scrollable Invoice Document + Payment Ledger */}
+        <div className="flex-1 overflow-y-auto p-4 sm:p-8 bg-slate-100/70 space-y-6 print:p-0 print:bg-white print:overflow-visible">
+          <InvoicePrintDocument invoice={invoice} copyType={copyType} />
 
-                  {companyAddress && (
-                    <div className="text-[10px] text-slate-600 max-w-sm leading-snug">
-                      {companyAddress}
-                    </div>
-                  )}
-
-                  <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[10px] font-mono">
-                    <div>GSTIN / UIN: <strong className="text-slate-900 font-bold">{invoice.company?.gstin || 'Not provided'}</strong></div>
-                    {invoice.company?.state && (
-                      <div>State: <strong className="text-slate-900 font-bold">{invoice.company.state}</strong></div>
-                    )}
-                  </div>
-                </div>
-
-                {/* Statutory Title Block */}
-                <div className="text-right sm:border-l-2 sm:border-slate-900 sm:pl-4">
-                  <div className="text-base font-black tracking-wider uppercase text-slate-900">
-                    TAX INVOICE
-                  </div>
-                  <div className="text-[9px] uppercase tracking-widest text-slate-500 font-bold">
-                    ({copyType} FOR RECIPIENT)
-                  </div>
-                  <div className="text-[9px] text-slate-400 italic">
-                    Issued under Section 31 of CGST Act
-                  </div>
-                  
-                  <div className="mt-3 p-1.5 border border-slate-800 bg-white inline-block text-left rounded shadow-2xs">
-                    <div className="text-[9px] font-mono text-slate-600">INVOICE NO:</div>
-                    <div className="text-sm font-black text-indigo-700 font-mono tracking-wider">{invoice.invoiceNumber}</div>
-                    <div className="text-[9px] font-mono text-slate-600 mt-1">DATE OF ISSUE:</div>
-                    <div className="text-xs font-bold font-mono text-slate-900">
-                      {new Date(invoice.invoiceDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}
-                    </div>
-                  </div>
-                </div>
-
+          {/* Payment History Ledger (Hidden on Invoice Print — use Print Voucher per receipt) */}
+          <div className="max-w-[210mm] mx-auto bg-white border border-[#AAB6BF] rounded-lg p-4 print:hidden">
+            <div className="flex items-center justify-between mb-3">
+              <div className="flex items-center gap-2">
+                <CreditCard size={15} className="text-[#173B47]" />
+                <span className="font-black uppercase text-[11px] tracking-wider text-[#17212B]">
+                  Payment Receipts & Settlement History ({paymentList.length})
+                </span>
               </div>
-
-            </div>
-
-            {/* 2. Buyer & Consignee Details Grid */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 divide-y sm:divide-y-0 sm:divide-x-2 divide-slate-900 border-b-2 border-slate-900">
-              
-              {/* Bill To */}
-              <div className="p-3 bg-white">
-                <div className="font-black uppercase text-[10px] text-slate-700 mb-1 flex items-center justify-between">
-                  <span>Details of Receiver (Billed To):</span>
-                  {invoice.customer?.gstin ? (
-                    <span className="text-[9px] font-bold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200">
-                      B2B Registered
-                    </span>
-                  ) : (
-                    <span className="text-[9px] text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded">
-                      Commercial
-                    </span>
-                  )}
-                </div>
-                <div className="text-sm font-black text-slate-900 uppercase tracking-tight">
-                  {invoice.customer?.companyName || invoice.customer?.name || 'Client Company'}
-                </div>
-                {invoice.customer?.companyName && invoice.customer?.name && invoice.customer.companyName !== invoice.customer.name && (
-                  <div className="text-[10px] text-slate-600 font-semibold mt-0.5">
-                    Attn: {invoice.customer.name}
-                  </div>
-                )}
-                <div className="text-[10px] text-slate-600 mt-1 leading-snug">
-                  {[
-                    invoice.customer?.address?.street,
-                    invoice.customer?.address?.city,
-                    invoice.customer?.address?.state,
-                    invoice.customer?.address?.pincode
-                  ].filter(Boolean).join(', ') || 'Commercial Delivery Point, India'}
-                </div>
-                <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-[10px] text-slate-600">
-                  {invoice.customer?.phone && (
-                    <div>Phone: <span className="font-mono text-slate-900 font-semibold">{invoice.customer.phone}</span></div>
-                  )}
-                  {invoice.customer?.email && (
-                    <div>Email: <span className="font-mono text-slate-900 font-semibold">{invoice.customer.email}</span></div>
-                  )}
-                </div>
-                <div className="mt-2 text-[10px] font-mono">
-                  <span>GSTIN / Unique ID: </span>
-                  <strong className="text-indigo-900 font-black">
-                    {invoice.customer?.gstin || 'UNREGISTERED (B2C)'}
-                  </strong>
-                </div>
-              </div>
-
-              {/* Dispatch & Transportation Metadata */}
-              <div className="p-3 bg-slate-50/40 space-y-1">
-                <div className="font-black uppercase text-[10px] text-slate-700 mb-1">
-                  Dispatch & Transportation Details:
-                </div>
-                <div className="grid grid-cols-2 gap-1 text-[10px]">
-                  <div>
-                    <span className="text-slate-500">Dispatch Facility: </span>
-                    <strong className="text-slate-900 font-bold block">{invoice.sourceWarehouse?.name || 'Regional Hub'}</strong>
-                  </div>
-                  <div>
-                    <span className="text-slate-500">Place of Supply: </span>
-                    <strong className="text-slate-900 font-bold block">
-                      {invoice.isInterState ? 'Inter-State (IGST)' : 'Intra-State (CGST+SGST)'}
-                    </strong>
-                  </div>
-                  {invoice.operation && (
-                    <div className="col-span-2 mt-1">
-                      <span className="text-slate-500">Linked Delivery Order: </span>
-                      <strong className="text-emerald-800 font-mono block">DEL-{invoice.operation._id?.slice(-6)?.toUpperCase()}</strong>
-                    </div>
-                  )}
-                </div>
-              </div>
-
-            </div>
-
-            {/* 3. Line Items Table */}
-            <div className="border-b-2 border-slate-900 overflow-x-auto">
-              <table className="w-full text-left border-collapse">
-                <thead>
-                  <tr className="bg-slate-100 border-b border-slate-900 font-black text-[10px] uppercase text-slate-800">
-                    <th className="p-2 border-r border-slate-900 w-8 text-center">#</th>
-                    <th className="p-2 border-r border-slate-900">Description of Goods</th>
-                    <th className="p-2 border-r border-slate-900 text-center w-20">HSN/SAC</th>
-                    <th className="p-2 border-r border-slate-900 text-right w-16">Qty</th>
-                    <th className="p-2 border-r border-slate-900 text-right w-20">Rate (₹)</th>
-                    <th className="p-2 border-r border-slate-900 text-right w-24">Taxable Val</th>
-                    <th className="p-2 border-r border-slate-900 text-center w-16">GST %</th>
-                    <th className="p-2 text-right w-24">Total (₹)</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-200">
-                  {(invoice.items || []).map((item, idx) => {
-                    const hsn = getProductHSN(item.name, item.sku);
-                    const taxable = (item.quantity * item.unitPrice) - (item.discount || 0);
-                    return (
-                      <tr key={idx} className="hover:bg-slate-50/50">
-                        <td className="p-2 border-r border-slate-900 text-center font-mono">{idx + 1}</td>
-                        <td className="p-2 border-r border-slate-900">
-                          <div className="font-black text-slate-900">{item.name}</div>
-                          {item.sku && <div className="text-[9px] font-mono text-slate-500">SKU: {item.sku}</div>}
-                        </td>
-                        <td className="p-2 border-r border-slate-900 text-center font-mono text-[10px]">{hsn}</td>
-                        <td className="p-2 border-r border-slate-900 text-right font-bold font-mono">{item.quantity}</td>
-                        <td className="p-2 border-r border-slate-900 text-right font-mono">₹{item.unitPrice?.toFixed(2)}</td>
-                        <td className="p-2 border-r border-slate-900 text-right font-mono font-semibold">₹{taxable?.toFixed(2)}</td>
-                        <td className="p-2 border-r border-slate-900 text-center font-mono">{item.taxRate || 18}%</td>
-                        <td className="p-2 text-right font-black font-mono">₹{item.lineTotal?.toFixed(2)}</td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-
-            {/* 4. Financial Calculations & Summary Strip */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 divide-y sm:divide-y-0 sm:divide-x-2 divide-slate-900 border-b-2 border-slate-900">
-              
-              {/* Left Column: Bank & Words */}
-              <div className="p-3 space-y-3 bg-white">
-                <div>
-                  <span className="text-[9px] font-black uppercase text-slate-500">Invoice Amount in Words:</span>
-                  <div className="text-xs font-black text-slate-900 italic mt-0.5">
-                    {numberToIndianWords(invoice.totalAmount)}
-                  </div>
-                </div>
-
-                <div className="p-2 bg-slate-50 border border-slate-200 rounded text-[10px] space-y-0.5">
-                  <div className="font-black text-slate-800 uppercase text-[9px]">Billing & Contact Details:</div>
-                  <div>Payee: <strong className="text-slate-900">{companyName}</strong></div>
-                  {invoice.company?.email && (
-                    <div>Email: <strong className="font-mono text-slate-900">{invoice.company.email}</strong></div>
-                  )}
-                  {invoice.company?.phone && (
-                    <div>Phone: <strong className="font-mono text-slate-900">{invoice.company.phone}</strong></div>
-                  )}
-                </div>
-              </div>
-
-              {/* Right Column: Ledger Totals & Calculations */}
-              <div className="p-3 space-y-1.5 font-mono text-[11px] bg-slate-50/50">
-                <div className="flex justify-between text-slate-700">
-                  <span>Total Taxable Subtotal:</span>
-                  <span className="font-bold text-slate-900">₹{invoice.subtotal?.toFixed(2)}</span>
-                </div>
-
-                {!invoice.isInterState ? (
-                  <>
-                    <div className="flex justify-between text-slate-700">
-                      <span>Add: CGST (Central Tax 9%):</span>
-                      <span className="font-bold text-slate-900">₹{(invoice.taxBreakdown?.cgst || 0).toFixed(2)}</span>
-                    </div>
-                    <div className="flex justify-between text-slate-700">
-                      <span>Add: SGST (State Tax 9%):</span>
-                      <span className="font-bold text-slate-900">₹{(invoice.taxBreakdown?.sgst || 0).toFixed(2)}</span>
-                    </div>
-                  </>
-                ) : (
-                  <div className="flex justify-between text-slate-700">
-                    <span>Add: IGST (Integrated Tax 18%):</span>
-                    <span className="font-bold text-slate-900">₹{(invoice.taxBreakdown?.igst || 0).toFixed(2)}</span>
-                  </div>
-                )}
-
-                {invoice.shippingCharge > 0 && (
-                  <div className="flex justify-between text-slate-700">
-                    <span>Add: Shipping & Logistics:</span>
-                    <span className="font-bold text-slate-900">₹{(invoice.shippingCharge || 0).toFixed(2)}</span>
-                  </div>
-                )}
-
-                <div className="border-t-2 border-slate-900 pt-2 flex justify-between items-baseline text-xs font-black text-slate-950">
-                  <span className="uppercase tracking-wider">Grand Total (INR):</span>
-                  <span className="text-base font-black text-slate-950">
-                    ₹{invoice.totalAmount?.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
-                  </span>
-                </div>
-
-                <div className="flex justify-between text-emerald-800 font-bold pt-1 border-t border-dashed border-slate-300">
-                  <span>Total Amount Received:</span>
-                  <span>₹{(invoice.paidAmount || 0)?.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
-                </div>
-
-                {!isPaid && (
-                  <div className="flex justify-between text-red-700 font-black pt-1">
-                    <span>Balance Due:</span>
-                    <span>₹{remainingDue?.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
-                  </div>
-                )}
-              </div>
-
-            </div>
-
-            {/* 5. ── Payment History & Receipts Ledger Section ── */}
-            <div className="p-4 bg-slate-50 border-b-2 border-slate-900">
-              <div className="flex items-center justify-between mb-2">
-                <div className="flex items-center gap-2">
-                  <CreditCard size={15} className="text-emerald-700" />
-                  <span className="font-black uppercase text-[10px] tracking-wider text-slate-900">
-                    Settlement Ledger & Official Money Receipts ({paymentList.length})
-                  </span>
-                </div>
-                {!isPaid && (
-                  <button
-                    onClick={() => {
-                      setPaymentAmount(remainingDue);
-                      setRecordingPayment(true);
-                    }}
-                    className="text-[10px] font-bold text-emerald-700 bg-emerald-100 hover:bg-emerald-200 px-2 py-0.5 rounded-md transition-colors print:hidden flex items-center gap-1"
-                  >
-                    <Plus size={11} /> Record Settlement
-                  </button>
-                )}
-              </div>
-
-              {paymentList.length > 0 ? (
-                <div className="border border-slate-200 rounded-xl overflow-hidden bg-white">
-                  <table className="w-full text-left text-[10px] divide-y divide-slate-200">
-                    <thead className="bg-slate-100 text-slate-700 font-bold uppercase">
-                      <tr>
-                        <th className="py-2 px-3">Receipt No</th>
-                        <th className="py-2 px-3">Date</th>
-                        <th className="py-2 px-3">Payment Channel</th>
-                        <th className="py-2 px-3">Transaction / UTR #</th>
-                        <th className="py-2 px-3 text-right">Amount (₹)</th>
-                        <th className="py-2 px-3 text-right print:hidden">Receipt Voucher</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100 font-mono">
-                      {paymentList.map((p, idx) => (
-                        <tr key={idx} className="hover:bg-slate-50">
-                          <td className="py-2 px-3 font-bold text-indigo-700">
-                            {p.receiptNumber}
-                          </td>
-                          <td className="py-2 px-3 text-slate-600">
-                            {new Date(p.paymentDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}
-                          </td>
-                          <td className="py-2 px-3 font-sans font-semibold text-slate-800">
-                            {p.paymentMethod}
-                            {p.bankName && <span className="text-slate-400 font-normal"> ({p.bankName})</span>}
-                          </td>
-                          <td className="py-2 px-3 text-slate-600">
-                            {p.transactionReference || 'Direct'}
-                          </td>
-                          <td className="py-2 px-3 text-right font-black text-emerald-700 text-xs">
-                            ₹{p.amount?.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
-                          </td>
-                          <td className="py-2 px-3 text-right print:hidden">
-                            <button
-                              onClick={() => handleOpenReceipt(p)}
-                              className="px-2 py-0.5 bg-slate-100 hover:bg-indigo-50 text-indigo-700 border border-slate-300 rounded font-sans font-bold text-[10px] transition-colors"
-                            >
-                              Print Voucher
-                            </button>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              ) : (
-                <div className="p-3 text-center text-slate-400 text-[10px] bg-white rounded-xl border border-dashed border-slate-200">
-                  No payment vouchers recorded yet for this invoice.
-                </div>
+              {canCollectPayment && (
+                <button
+                  type="button"
+                  onClick={() => setRecordingPayment(true)}
+                  className="text-[11px] font-bold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 px-2.5 py-1 rounded-lg border border-emerald-200 inline-flex items-center gap-1"
+                >
+                  <Plus size={12} /> Record Payment
+                </button>
               )}
             </div>
 
-            {/* 6. Terms & Official Signatures */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-slate-900 p-3 text-[10px] bg-white">
-              <div className="sm:col-span-2 pr-3 space-y-1">
-                <div className="font-black uppercase text-slate-800 text-[9px]">Terms & Conditions:</div>
-                <ol className="list-decimal list-inside space-y-0.5 text-slate-600 leading-tight">
-                  <li>Goods once sold will not be taken back without valid RMA confirmation.</li>
-                  <li>Interest @ 18% per annum will be levied on delayed payments beyond due date.</li>
-                  <li>Subject to {invoice.company?.city ? `${invoice.company.city} ` : 'local '}jurisdiction. E. & O.E.</li>
-                </ol>
+            {paymentList.length > 0 ? (
+              <div className="border border-[#EAF0F3] rounded-lg overflow-x-auto">
+                <table className="w-full text-left text-[11px] divide-y divide-[#EAF0F3]">
+                  <thead className="bg-[#EDF4F5] text-[#17212B] font-bold uppercase text-[10px]">
+                    <tr>
+                      <th className="py-2 px-3">Receipt No</th>
+                      <th className="py-2 px-3">Date</th>
+                      <th className="py-2 px-3">Method</th>
+                      <th className="py-2 px-3">Reference</th>
+                      <th className="py-2 px-3">Status</th>
+                      <th className="py-2 px-3 text-right">Amount</th>
+                      <th className="py-2 px-3 text-right">Voucher</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#EAF0F3] font-mono">
+                    {paymentList.map((p) => (
+                      <tr key={p._id || p.receiptNumber} className="hover:bg-slate-50">
+                        <td className="py-2 px-3 font-bold text-[#173B47]">{p.receiptNumber}</td>
+                        <td className="py-2 px-3 text-slate-600">
+                          {new Date(p.paymentDate).toLocaleDateString('en-IN')}
+                        </td>
+                        <td className="py-2 px-3 font-sans font-semibold text-slate-800">
+                          {String(p.paymentMethod || '').replace(/_/g, ' ')}
+                        </td>
+                        <td className="py-2 px-3 text-slate-600">
+                          {p.transactionReference || p.chequeNumber || '—'}
+                        </td>
+                        <td className="py-2 px-3 font-sans">
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                              p.status === 'PENDING_CLEARANCE'
+                                ? 'bg-amber-100 text-amber-800'
+                                : p.status === 'BOUNCED'
+                                ? 'bg-rose-100 text-rose-800'
+                                : 'bg-emerald-100 text-emerald-800'
+                            }`}
+                          >
+                            {p.status === 'PENDING_CLEARANCE' ? 'Pending Clearance' : p.status || 'SUCCESS'}
+                          </span>
+                          {p.status === 'PENDING_CLEARANCE' && (
+                            <span className="ml-2 inline-flex gap-1">
+                              <button
+                                type="button"
+                                disabled={updatingClearanceId === p._id}
+                                onClick={() => handleClearanceChange(p._id, 'SUCCESS')}
+                                title="Mark Cleared"
+                                className="text-emerald-700 hover:underline font-bold text-[10px] inline-flex items-center gap-0.5"
+                              >
+                                <CheckCircle2 size={11} /> Clear
+                              </button>
+                              <button
+                                type="button"
+                                disabled={updatingClearanceId === p._id}
+                                onClick={() => handleClearanceChange(p._id, 'BOUNCED')}
+                                title="Mark Bounced"
+                                className="text-rose-700 hover:underline font-bold text-[10px] inline-flex items-center gap-0.5"
+                              >
+                                <XCircle size={11} /> Bounce
+                              </button>
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-2 px-3 text-right font-black text-emerald-700">
+                          {formatINR(p.amount)}
+                        </td>
+                        <td className="py-2 px-3 text-right font-sans">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedReceipt(p);
+                              setShowReceiptModal(true);
+                            }}
+                            className="px-2.5 py-1 bg-slate-100 hover:bg-[#EDF4F5] text-[#173B47] border border-[#AAB6BF] rounded font-bold text-[10px]"
+                          >
+                            View Voucher
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
-
-              <div className="pl-3 flex flex-col justify-between items-end text-right space-y-4 pt-2 sm:pt-0">
-                <div>
-                  <div className="font-black text-slate-950 uppercase text-[10px]">
-                    For {companyName}
-                  </div>
-                  <div className="text-[9px] text-slate-500">Corporate Fulfillment Division</div>
-                </div>
-
-                <div className="border border-slate-400 p-1.5 rounded text-center w-36 bg-slate-50/50">
-                  <div className="text-[8px] text-emerald-800 font-mono font-bold">DIGITALLY VERIFIED</div>
-                  <div className="text-[9px] font-black text-slate-800">Authorized Signatory</div>
-                </div>
+            ) : (
+              <div className="p-4 text-center text-slate-400 text-xs border border-dashed border-[#EAF0F3] rounded-lg">
+                No payment receipts recorded yet for this invoice.
               </div>
-            </div>
-
+            )}
           </div>
-
         </div>
-
       </div>
 
-      {/* Payment Receipt Voucher Modal */}
       <PaymentReceiptModal
         isOpen={showReceiptModal}
         onClose={() => setShowReceiptModal(false)}
@@ -813,17 +328,15 @@ const InvoiceDetailModal = ({ isOpen, onClose, invoice: initialInvoice, onPaymen
         invoice={invoice}
       />
 
-      {/* Edit Bill Modal */}
       <EditInvoiceModal
         isOpen={showEditModal}
         onClose={() => setShowEditModal(false)}
         invoice={invoice}
         onSuccess={(updated) => {
           setInvoice(updated);
-          if (onPaymentSuccess) onPaymentSuccess(updated);
+          onPaymentSuccess?.(updated);
         }}
       />
-
     </div>
   );
 };

@@ -16,6 +16,7 @@ const ProductForm = () => {
     name: '',
     sku: '',
     barcode: '',
+    hsnCode: '',
     description: '',
     category: '',
     prices: [{ currency: 'INR', amount: 0 }],
@@ -60,6 +61,7 @@ const ProductForm = () => {
             name: p.name,
             sku: p.sku,
             barcode: p.barcode || '',
+            hsnCode: p.hsnCode || '',
             description: p.description || '',
             category: p.category || '',
             prices: p.prices && p.prices.length > 0 ? p.prices : [{ currency: 'INR', amount: 0 }],
@@ -207,6 +209,7 @@ const ProductForm = () => {
       name: formData.name.trim(),
       sku: formData.sku.trim(),
       barcode: String(formData.barcode || '').trim(),
+      hsnCode: String(formData.hsnCode || '').trim().toUpperCase(),
       parentProduct: formData.parentProduct || null,
       variantAttributes: cleanedAttributes,
     };
@@ -312,6 +315,20 @@ const ProductForm = () => {
                 onChange={handleChange}
               />
               {fieldErrors.barcode && <p className="mt-1 text-xs font-medium text-red-600">{fieldErrors.barcode}</p>}
+            </div>
+
+            <div>
+              <label className="block text-sm font-semibold text-espresso-800 mb-1.5">HSN / SAC Code (Optional)</label>
+              <input
+                type="text"
+                name="hsnCode"
+                placeholder="e.g. 4823 or 85444990"
+                maxLength={16}
+                className="w-full border border-espresso-200 rounded-xl bg-white shadow-2xs focus:outline-none focus:ring-2 focus:border-brand-600 focus:ring-brand-100 p-2.5 font-mono uppercase text-espresso-900"
+                value={formData.hsnCode}
+                onChange={handleChange}
+              />
+              <p className="mt-1 text-[11px] text-espresso-400">Used on GST Tax Invoices; leave blank if uncategorized.</p>
             </div>
 
             <div className="md:col-span-2">

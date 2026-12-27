@@ -6,6 +6,7 @@ const Warehouse = require('../models/Warehouse');
 const Stock = require('../models/Stock');
 const Operation = require('../models/Operation');
 const { validateOperation, runWithTransaction } = require('../services/inventory.service');
+const { assertWarehouseOperational } = require('../services/warehouseLifecycle.service');
 const { assertWarehouseAccess, applyWarehouseFilter } = require('../middleware/auth.middleware');
 
 // @desc    Create a new audit session
@@ -20,11 +21,7 @@ const createAudit = asyncHandler(async (req, res) => {
 
   assertWarehouseAccess(req, warehouse);
 
-  const whExists = await Warehouse.findOne({ _id: warehouse, company: req.company._id }).select('_id');
-  if (!whExists) {
-    res.status(404);
-    throw new Error('Warehouse not found in active company');
-  }
+  await assertWarehouseOperational(warehouse, req.company._id, { label: 'Warehouse' });
 
   const uniqueProductIds = [...new Set(productIds.map(id => id.toString()))];
   const validProductsCount = await Product.countDocuments({

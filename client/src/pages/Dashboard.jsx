@@ -1,15 +1,14 @@
 import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { 
-  Package, AlertTriangle, AlertCircle, Clock, TrendingUp, DollarSign, 
-  ArrowDownToLine, ArrowUpFromLine, ArrowRightLeft, Building2,
-  CheckCircle2, ArrowUpRight, BarChart3, ChevronRight, RefreshCw, ShieldCheck
+  Package, AlertTriangle, AlertCircle, Clock, DollarSign, 
+  Building2, CheckCircle2, BarChart3, ChevronRight, ClipboardList, Receipt, Boxes
 } from 'lucide-react';
 import { 
-  BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, 
-  ResponsiveContainer, PieChart, Pie, Cell 
+  BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend,
+  ResponsiveContainer
 } from 'recharts';
-import api from '../lib/api';
+import api, { parseApiError } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import FeatureGuide from '../components/FeatureGuide';
 
@@ -19,37 +18,53 @@ const Dashboard = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
-  const isCompanyAdmin = role === 'COMPANY_ADMIN' || role === 'ADMIN' || user?.role === 'COMPANY_ADMIN' || user?.role === 'ADMIN';
-  const isManager = role === 'MANAGER' || user?.role === 'MANAGER' || isCompanyAdmin;
+  const effectiveRole = role || user?.role || 'WORKER';
+  const isCompanyAdmin = effectiveRole === 'COMPANY_ADMIN' || effectiveRole === 'ADMIN';
+  const isManager = effectiveRole === 'MANAGER' || isCompanyAdmin;
 
   const fetchDashboardData = async () => {
     try {
       setLoading(true);
 
-      const requests = [
+      const coreRequests = [
         api.get('/products'),
         api.get('/inventory/stock'),
         api.get('/inventory/operations'),
         api.get('/warehouses')
       ];
 
-      if (isManager) {
-        requests.push(api.get('/inventory/ledger'));
-        requests.push(api.get('/inventory/valuation'));
-      }
+      const [prodRes, stockRes, opRes, whRes] = await Promise.all(coreRequests);
 
-      const responses = await Promise.all(requests);
+      const products = prodRes.data || [];
+      const stock = stockRes.data || [];
+      const operations = opRes.data || [];
+      const warehouses = whRes.data || [];
 
-      const products = responses[0].data || [];
-      const stock = responses[1].data || [];
-      const operations = responses[2].data || [];
-      const warehouses = responses[3].data || [];
-      
       let ledger = [];
       let valuation = [];
+      let purchaseOrders = [];
+      let invoices = [];
+
+      const secondaryRequests = [
+        api.get('/purchase-orders'),
+        api.get('/invoices'),
+      ];
       if (isManager) {
-        ledger = responses[4]?.data || [];
-        valuation = responses[5]?.data || [];
+        secondaryRequests.push(api.get('/inventory/ledger'));
+        secondaryRequests.push(api.get('/inventory/valuation'));
+      }
+      const secondaryResults = await Promise.allSettled(secondaryRequests);
+      if (secondaryResults[0]?.status === 'fulfilled') {
+        const poData = secondaryResults[0].value.data;
+        purchaseOrders = Array.isArray(poData) ? poData : (poData?.purchaseOrders || []);
+      }
+      if (secondaryResults[1]?.status === 'fulfilled') {
+        const invData = secondaryResults[1].value.data;
+        invoices = Array.isArray(invData) ? invData : (invData?.invoices || []);
+      }
+      if (isManager) {
+        if (secondaryResults[2]?.status === 'fulfilled') ledger = secondaryResults[2].value.data || [];
+        if (secondaryResults[3]?.status === 'fulfilled') valuation = secondaryResults[3].value.data || [];
       }
 
       // KPI Calculations
@@ -78,14 +93,46 @@ const Dashboard = () => {
 
       products.forEach(p => {
         const qty = stockByProduct[p._id] || 0;
-        if (qty === 0) outOfStockCount++;
-        else if (qty <= (p.reorderLevel || 10)) {
+        const threshold = Number(p.reorderLevel ?? 10);
+        if (qty <= 0) {
+          outOfStockCount++;
+        } else if (threshold > 0 && qty <= threshold) {
           lowStockCount++;
           lowStockItems.push({ ...p, currentStock: qty });
         }
       });
 
       const pendingOperations = operations.filter(op => op.status === 'DRAFT');
+      const openPurchaseOrders = purchaseOrders.filter((po) =>
+        ['DRAFT', 'APPROVED', 'PARTIALLY_RECEIVED'].includes(po.status)
+      );
+      const unpaidInvoices = invoices.filter((inv) =>
+        ['SENT', 'PARTIAL', 'OVERDUE'].includes(inv.status)
+      );
+      const outstandingReceivable = unpaidInvoices.reduce(
+        (sum, inv) => sum + Math.max(0, Number(inv.totalAmount || 0) - Number(inv.paidAmount || 0)),
+        0
+      );
+
+      // Historical movement summary across real validated operations (Receipts vs Deliveries)
+      const movementBuckets = {};
+      operations
+        .filter((op) => op.status === 'VALIDATED' && ['RECEIPT', 'DELIVERY', 'TRANSFER'].includes(op.type))
+        .forEach((op) => {
+          const dayKey = new Date(op.validatedAt || op.updatedAt || op.createdAt).toLocaleDateString('en-IN', {
+            month: 'short',
+            day: 'numeric',
+          });
+          if (!movementBuckets[dayKey]) {
+            movementBuckets[dayKey] = { date: dayKey, receipts: 0, deliveries: 0, transfers: 0 };
+          }
+          const lineQty = (op.items || []).reduce((sum, item) => sum + Number(item.quantity || 0), 0);
+          if (op.type === 'RECEIPT') movementBuckets[dayKey].receipts += lineQty;
+          if (op.type === 'DELIVERY') movementBuckets[dayKey].deliveries += lineQty;
+          if (op.type === 'TRANSFER') movementBuckets[dayKey].transfers += lineQty;
+        });
+
+      const movementChartData = Object.values(movementBuckets).slice(-7);
 
       // Chart Data
       const warehouseChartData = Object.keys(stockByWarehouse).map(name => ({
@@ -101,7 +148,11 @@ const Dashboard = () => {
         lowStockCount,
         outOfStockCount,
         pendingOperationsCount: pendingOperations.length,
+        openPurchaseOrdersCount: openPurchaseOrders.length,
+        unpaidInvoicesCount: unpaidInvoices.length,
+        outstandingReceivable,
         warehouseChartData,
+        movementChartData,
         recentOperations: operations.slice(0, 5),
         lowStockItems: lowStockItems.slice(0, 5),
         recentLedger: ledger.slice(0, 5),
@@ -109,8 +160,8 @@ const Dashboard = () => {
       });
       setError(null);
     } catch (err) {
-      console.error(err);
-      setError('Failed to load dashboard telemetry');
+      const parsed = parseApiError(err, { fallback: 'Failed to load dashboard overview' });
+      setError(parsed.message);
     } finally {
       setLoading(false);
     }
@@ -118,9 +169,7 @@ const Dashboard = () => {
 
   useEffect(() => {
     fetchDashboardData();
-  }, []);
-
-  const COLORS = ['#DE4C27', '#FF784E', '#10B981', '#D97706', '#282320', '#7E6F63'];
+  }, [company?._id, effectiveRole]);
 
   if (loading) {
     return (
@@ -178,32 +227,32 @@ const Dashboard = () => {
               KarkhanaFlow Command Center
             </h1>
             <p className="text-cream/75 text-xs sm:text-sm max-w-2xl leading-relaxed">
-              Inventory for shops, warehouses, workshops, and factories. Real-time multi-location stock telemetry, FIFO valuation, and predictive replenishment tracking.
+              Inventory for shops, distributors, wholesalers, and warehouses. Live multi-location stock balances, purchasing, GST billing, and FIFO asset valuation.
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3 shrink-0">
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
             <FeatureGuide
-              title="Supply Chain Command Center"
-              subtitle="Real-time multi-hub intelligence & inventory telemetry"
-              category="Executive Dashboard"
-              whatItIs="The central mission control for your multi-warehouse network. It aggregates live stock quantities, total portfolio balance sheet valuation in INR (₹), low-stock warnings, and real-time ledger movements across Indian facilities."
-              whyItMatters="Enables managers and executives to identify inventory bottlenecks, prevent critical stockouts, and monitor stock turnover without manually consolidating disparate warehouse spreadsheets."
+              title="Inventory & Billing Command Center"
+              subtitle="Multi-warehouse stock, purchasing & billing overview"
+              category="Operations Dashboard"
+              whatItIs="The central overview for your multi-warehouse business. It summarizes actual stock balances, FIFO asset valuation in INR (₹), low-stock alerts, pending purchase orders, and outstanding invoices from database records."
+              whyItMatters="Gives owners, managers, and floor staff immediate visibility into available stock, open orders, and receivables without guesswork."
               howToUse={[
-                "Monitor Total Valuation & Units across the top KPI metric cards.",
-                "Inspect the Low Stock Warning banner to trigger purchase orders or inter-hub transfers.",
-                "Analyze the Facility Breakdown chart to see inventory concentration across zones.",
-                "Review Recent Stock Movements to track real-time receipt, delivery, and transfer operations."
+                "Check Catalog SKUs, FIFO Assets, and Low Stock cards at the top.",
+                "Monitor Open Purchase Orders and Outstanding Invoices directly below.",
+                "Review Warehouse Stock Distribution and Historical Stock Movements charts.",
+                "Inspect Low Stock items and recent ledger movements to verify receipts and dispatches."
               ]}
-              proTip="Restricted workers only see operational KPIs for their assigned facility, while managers see enterprise-wide metrics."
+              proTip="Warehouse-restricted workers automatically see balances scoped to their assigned warehouses only."
             />
 
             <Link
-              to="/forecasting"
-              className="inline-flex items-center gap-2 bg-gradient-to-r from-brand-600 to-brand-500 hover:from-brand-700 hover:to-brand-600 text-cream font-bold text-xs sm:text-sm px-4 py-2.5 rounded-xl shadow-terracotta transition-all hover:scale-102 active:scale-98"
+              to="/stock-overview"
+              className="inline-flex items-center gap-2 bg-gradient-to-r from-brand-600 to-brand-500 hover:from-brand-700 hover:to-brand-600 text-cream font-bold text-xs sm:text-sm px-4 py-2.5 rounded-xl shadow-terracotta transition-all"
             >
-              <TrendingUp size={16} />
-              <span>Stock Planning</span>
+              <BarChart3 size={16} />
+              <span>Stock Overview</span>
             </Link>
           </div>
         </div>
@@ -267,7 +316,7 @@ const Dashboard = () => {
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-extrabold text-espresso-500 uppercase tracking-wider">On-Hand Units</span>
             <div className="p-2 bg-espresso-100 text-espresso-800 border border-espresso-200 rounded-xl">
-              <TrendingUp size={18} />
+              <Boxes size={18} />
             </div>
           </div>
           <div className="mt-3">
@@ -290,7 +339,7 @@ const Dashboard = () => {
             <p className={`text-2xl font-extrabold tracking-tight tabular-nums ${stats.lowStockCount > 0 ? 'text-amber-700' : 'text-espresso-900'}`}>
               {stats.lowStockCount}
             </p>
-            <p className="text-[11px] font-medium text-espresso-400 mt-0.5">Below Safety Buffer</p>
+            <p className="text-[11px] font-medium text-espresso-400 mt-0.5">At / Below Threshold</p>
           </div>
         </div>
 
@@ -370,9 +419,9 @@ const Dashboard = () => {
             <div>
               <h2 className="text-base font-extrabold text-espresso-900 tracking-tight flex items-center gap-2">
                 <AlertTriangle size={18} className="text-amber-600" />
-                Critical Reorder Alerts
+                Low Stock Threshold Alerts
               </h2>
-              <p className="text-xs text-espresso-500 mt-0.5">SKUs at or below safety stock threshold</p>
+              <p className="text-xs text-espresso-500 mt-0.5">Products at or below configured low-stock threshold</p>
             </div>
             <Link to="/products" className="text-xs font-bold text-brand-600 hover:text-brand-700 flex items-center gap-1">
               All SKUs <ChevronRight size={14} />
@@ -410,10 +459,79 @@ const Dashboard = () => {
             ) : (
               <div className="h-48 flex flex-col items-center justify-center text-center p-4">
                 <CheckCircle2 size={36} className="text-emerald-600 mb-2" />
-                <p className="text-sm font-bold text-espresso-900">Healthy Buffer Position</p>
+                <p className="text-sm font-bold text-espresso-900">Healthy Stock Levels</p>
                 <p className="text-xs text-espresso-500 max-w-xs mt-0.5">
-                  All catalog products currently hold stock strictly above their assigned safety buffers.
+                  All active catalog products are above zero and above their configured low-stock thresholds.
                 </p>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Purchasing, Billing & Historical Movement Overview */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <div className="lg:col-span-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-4">
+          <Link
+            to="/purchase-orders"
+            className="bg-[#FFFDF9] p-5 rounded-2xl shadow-editorial border border-espresso-200 hover:shadow-editorial-lg transition-all flex items-center justify-between"
+          >
+            <div>
+              <p className="text-[11px] font-extrabold text-espresso-500 uppercase tracking-wider">Open Purchase Orders</p>
+              <p className="text-2xl font-extrabold text-espresso-900 mt-1 tabular-nums">{stats.openPurchaseOrdersCount}</p>
+              <p className="text-[11px] text-espresso-500 mt-0.5">Draft, Approved, or Partial POs</p>
+            </div>
+            <div className="p-2.5 rounded-xl bg-brand-50 text-brand-600 border border-brand-200/70">
+              <ClipboardList size={20} />
+            </div>
+          </Link>
+
+          <Link
+            to="/invoices"
+            className="bg-[#FFFDF9] p-5 rounded-2xl shadow-editorial border border-espresso-200 hover:shadow-editorial-lg transition-all flex items-center justify-between"
+          >
+            <div>
+              <p className="text-[11px] font-extrabold text-espresso-500 uppercase tracking-wider">Outstanding Invoices</p>
+              <p className="text-2xl font-extrabold text-espresso-900 mt-1 tabular-nums">{stats.unpaidInvoicesCount}</p>
+              <p className="text-[11px] text-espresso-500 mt-0.5">
+                Due: ₹{Number(stats.outstandingReceivable || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}
+              </p>
+            </div>
+            <div className="p-2.5 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200/70">
+              <Receipt size={20} />
+            </div>
+          </Link>
+        </div>
+
+        <div className="lg:col-span-8 bg-[#FFFDF9] p-6 sm:p-7 rounded-3xl shadow-editorial border border-espresso-200">
+          <div className="flex items-center justify-between mb-4">
+            <div>
+              <h2 className="text-base font-extrabold text-espresso-900 tracking-tight">Historical Stock Movement Summary</h2>
+              <p className="text-xs text-espresso-500 mt-0.5">Actual validated inbound receipts vs outbound deliveries</p>
+            </div>
+            <Link to="/ledger" className="text-xs font-bold text-brand-600 hover:text-brand-700 flex items-center gap-1">
+              View Ledger <ChevronRight size={14} />
+            </Link>
+          </div>
+          <div className="h-56 w-full">
+            {stats.movementChartData.length > 0 ? (
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={stats.movementChartData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
+                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#EFE8DF" />
+                  <XAxis dataKey="date" stroke="#7E6F63" fontSize={11} tickLine={false} axisLine={false} />
+                  <YAxis stroke="#7E6F63" fontSize={11} tickLine={false} axisLine={false} />
+                  <Tooltip
+                    contentStyle={{ backgroundColor: '#282320', borderColor: '#453B35', borderRadius: '14px', color: '#FFF2E6', fontSize: '12px' }}
+                  />
+                  <Legend wrapperStyle={{ fontSize: '11px' }} />
+                  <Bar dataKey="receipts" name="Receipts" fill="#10B981" radius={[6, 6, 0, 0]} maxBarSize={28} />
+                  <Bar dataKey="deliveries" name="Deliveries" fill="#DE4C27" radius={[6, 6, 0, 0]} maxBarSize={28} />
+                  <Bar dataKey="transfers" name="Transfers" fill="#D97706" radius={[6, 6, 0, 0]} maxBarSize={28} />
+                </BarChart>
+              </ResponsiveContainer>
+            ) : (
+              <div className="h-full flex items-center justify-center text-espresso-400 text-xs">
+                No validated receipt, delivery, or transfer movements recorded yet.
               </div>
             )}
           </div>

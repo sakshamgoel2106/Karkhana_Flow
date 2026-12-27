@@ -4,12 +4,13 @@ const {
   createOperation,
   getOperations,
   getOperationById,
+  updateOperation,
   validateOperationController,
   getStock,
   getLedger,
   getStockAging,
   getValuation,
-  getForecast,
+  getValuationPdf,
   approveOperation,
   rejectOperation,
   getSerials,
@@ -32,7 +33,8 @@ router.route('/operations')
   .get(getOperations);
 
 router.route('/operations/:id')
-  .get(getOperationById);
+  .get(getOperationById)
+  .put(validate(inventorySchemas.updateOperation), updateOperation);
 
 router.route('/operations/:id/validate')
   .post(validateOperationController);
@@ -73,7 +75,7 @@ router.route('/aging')
 router.route('/valuation')
   .get(authorize('COMPANY_ADMIN', 'ADMIN', 'MANAGER'), getValuation);
 
-router.route('/forecast')
-  .get(authorize('COMPANY_ADMIN', 'ADMIN', 'MANAGER'), getForecast);
+router.route('/valuation/pdf')
+  .get(authorize('COMPANY_ADMIN', 'ADMIN', 'MANAGER'), getValuationPdf);
 
 module.exports = router;

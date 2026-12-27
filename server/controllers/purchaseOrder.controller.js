@@ -11,14 +11,22 @@ const {
   validateOperationDraftInput,
   runWithTransaction,
 } = require('../services/inventory.service');
+const { assertWarehouseOperational } = require('../services/warehouseLifecycle.service');
+const { assertSupplierActiveForPo } = require('../services/supplierLifecycle.service');
+const { formatSupplierLocation } = require('../utils/supplierAddress');
 const {
   assertWarehouseAccess,
   applyWarehouseFilter,
 } = require('../middleware/auth.middleware');
 
-const generatePoNumber = async (companyId) => {
+const generatePoNumber = async (companyId, configuredPrefix = 'PO') => {
   const year = new Date().getFullYear();
-  const prefix = `PO-${year}-`;
+  const cleanPrefix = String(configuredPrefix || 'PO')
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9-]/g, '')
+    .replace(/^-+|-+$/g, '') || 'PO';
+  const prefix = `${cleanPrefix}-${year}-`;
   const lastPo = await PurchaseOrder.findOne({
     company: companyId,
     poNumber: { $regex: `^${prefix}` },
@@ -65,13 +73,31 @@ const serializePo = (poDoc) => {
   };
 };
 
+const buildSupplierTermsSnapshot = (supplierDoc) => {
+  if (!supplierDoc) return undefined;
+  return {
+    name: supplierDoc.name || '',
+    code: supplierDoc.code || '',
+    paymentTermsType: supplierDoc.paymentTermsType || 'NET',
+    paymentTermsDays: supplierDoc.paymentTermsDays ?? 30,
+    preferredPaymentMethod: supplierDoc.preferredPaymentMethod || '',
+    leadTimeDays: supplierDoc.leadTimeDays ?? null,
+    gstin: supplierDoc.gstin || '',
+    address: formatSupplierLocation(supplierDoc.addressDetails, supplierDoc.address),
+  };
+};
+
 // @desc    List company purchase orders scoped by permitted warehouses
 // @route   GET /api/v1/purchase-orders
 // @access  Private
 const getPurchaseOrders = asyncHandler(async (req, res) => {
-  const { status, supplier, warehouse, search } = req.query;
+  const { status, supplier, warehouse, search, eligibleForReceipt } = req.query;
   const filter = { company: req.company._id };
-  if (status && status !== 'ALL') filter.status = status;
+  if (eligibleForReceipt === 'true') {
+    filter.status = { $in: ['APPROVED', 'PARTIALLY_RECEIVED'] };
+  } else if (status && status !== 'ALL') {
+    filter.status = status;
+  }
   if (supplier) filter.supplier = supplier;
 
   const warehouseFilter = applyWarehouseFilter(req, warehouse || null, false);
@@ -83,7 +109,7 @@ const getPurchaseOrders = asyncHandler(async (req, res) => {
   }
 
   const orders = await PurchaseOrder.find(filter)
-    .populate('supplier', 'name code contactPerson phone email status')
+    .populate('supplier', 'name code contactPerson phone email gstin address addressDetails paymentTermsType paymentTermsDays preferredPaymentMethod leadTimeDays status')
     .populate('destinationWarehouse', 'name code location')
     .populate('items.product', 'name sku barcode trackingMode unitOfMeasure variantAttributes')
     .populate('linkedOperations', 'type status validatedAt createdAt items')
@@ -97,7 +123,7 @@ const getPurchaseOrders = asyncHandler(async (req, res) => {
 // @access  Private
 const getPurchaseOrderById = asyncHandler(async (req, res) => {
   const po = await PurchaseOrder.findOne({ _id: req.params.id, company: req.company._id })
-    .populate('supplier', 'name code contactPerson phone email gstin address status')
+    .populate('supplier', 'name code contactPerson phone email gstin address addressDetails paymentTermsType paymentTermsDays preferredPaymentMethod leadTimeDays status')
     .populate('destinationWarehouse', 'name code location')
     .populate('items.product', 'name sku barcode trackingMode unitOfMeasure variantAttributes')
     .populate('linkedOperations', 'type status validatedAt createdAt items');
@@ -144,21 +170,9 @@ const createPurchaseOrder = asyncHandler(async (req, res) => {
   assertWarehouseAccess(req, destinationWarehouse, 'destination warehouse');
 
   const [supplierDoc, warehouseDoc] = await Promise.all([
-    Supplier.findOne({ _id: supplier, company: req.company._id }),
-    Warehouse.findOne({ _id: destinationWarehouse, company: req.company._id }),
+    assertSupplierActiveForPo(supplier, req.company._id),
+    assertWarehouseOperational(destinationWarehouse, req.company._id, { label: 'Destination warehouse' }),
   ]);
-  if (!supplierDoc) {
-    res.status(404);
-    throw new Error('Supplier not found in active company');
-  }
-  if (supplierDoc.status === 'ARCHIVED') {
-    res.status(400);
-    throw new Error('Cannot create a purchase order for an archived supplier');
-  }
-  if (!warehouseDoc) {
-    res.status(404);
-    throw new Error('Destination warehouse not found in active company');
-  }
 
   const productIds = [...new Set(items.map((i) => String(i.product || '')))].filter(Boolean);
   const prodCount = await Product.countDocuments({ _id: { $in: productIds }, company: req.company._id });
@@ -184,12 +198,23 @@ const createPurchaseOrder = asyncHandler(async (req, res) => {
 
   const resolvedPoNumber = poNumber
     ? String(poNumber).trim().toUpperCase()
-    : await generatePoNumber(req.company._id);
+    : await generatePoNumber(req.company._id, req.company?.billingSettings?.purchaseOrderPrefix);
 
   const existingPo = await PurchaseOrder.findOne({ company: req.company._id, poNumber: resolvedPoNumber });
   if (existingPo) {
     res.status(400);
     throw new Error(`Purchase order number '${resolvedPoNumber}' already exists`);
+  }
+
+  let resolvedExpectedDate = null;
+  if (expectedDeliveryDate) {
+    resolvedExpectedDate = new Date(expectedDeliveryDate);
+  } else if (
+    expectedDeliveryDate === undefined &&
+    supplierDoc.leadTimeDays !== null &&
+    supplierDoc.leadTimeDays !== undefined
+  ) {
+    resolvedExpectedDate = new Date(Date.now() + Number(supplierDoc.leadTimeDays) * 86400000);
   }
 
   const po = await PurchaseOrder.create({
@@ -200,13 +225,14 @@ const createPurchaseOrder = asyncHandler(async (req, res) => {
     destinationWarehouse: warehouseDoc._id,
     status: 'DRAFT',
     items: normalizedItems,
-    expectedDeliveryDate: expectedDeliveryDate ? new Date(expectedDeliveryDate) : null,
+    expectedDeliveryDate: resolvedExpectedDate,
     notes: notes || '',
     createdBy: req.user._id,
+    supplierTermsSnapshot: buildSupplierTermsSnapshot(supplierDoc),
   });
 
   const populated = await PurchaseOrder.findById(po._id)
-    .populate('supplier', 'name code contactPerson')
+    .populate('supplier', 'name code contactPerson phone email gstin address addressDetails paymentTermsType paymentTermsDays preferredPaymentMethod leadTimeDays status')
     .populate('destinationWarehouse', 'name code location')
     .populate('items.product', 'name sku barcode trackingMode unitOfMeasure variantAttributes');
 
@@ -223,6 +249,7 @@ const updatePurchaseOrder = asyncHandler(async (req, res) => {
     throw new Error('Purchase order not found');
   }
   assertWarehouseAccess(req, po.destinationWarehouse, 'destination warehouse');
+  await assertWarehouseOperational(po.destinationWarehouse, req.company._id, { label: 'Destination warehouse' });
 
   if (po.status !== 'DRAFT') {
     res.status(409);
@@ -232,20 +259,13 @@ const updatePurchaseOrder = asyncHandler(async (req, res) => {
   const { supplier, destinationWarehouse, items, expectedDeliveryDate, notes } = req.body;
   if (destinationWarehouse) {
     assertWarehouseAccess(req, destinationWarehouse, 'destination warehouse');
-    const whExists = await Warehouse.findOne({ _id: destinationWarehouse, company: req.company._id }).select('_id');
-    if (!whExists) {
-      res.status(404);
-      throw new Error('Destination warehouse not found in active company');
-    }
+    const whExists = await assertWarehouseOperational(destinationWarehouse, req.company._id, { label: 'Destination warehouse' });
     po.destinationWarehouse = whExists._id;
   }
   if (supplier) {
-    const supExists = await Supplier.findOne({ _id: supplier, company: req.company._id, status: 'ACTIVE' }).select('_id');
-    if (!supExists) {
-      res.status(400);
-      throw new Error('Valid active supplier is required');
-    }
+    const supExists = await assertSupplierActiveForPo(supplier, req.company._id);
     po.supplier = supExists._id;
+    po.supplierTermsSnapshot = buildSupplierTermsSnapshot(supExists);
   }
   if (items !== undefined) {
     if (!Array.isArray(items) || items.length === 0) {
@@ -289,6 +309,7 @@ const approvePurchaseOrder = asyncHandler(async (req, res) => {
     throw new Error('Purchase order not found');
   }
   assertWarehouseAccess(req, po.destinationWarehouse, 'destination warehouse');
+  await assertWarehouseOperational(po.destinationWarehouse, req.company._id, { label: 'Destination warehouse' });
 
   if (po.status !== 'DRAFT') {
     res.status(409);
@@ -317,6 +338,7 @@ const cancelPurchaseOrder = asyncHandler(async (req, res) => {
     throw new Error('Purchase order not found');
   }
   assertWarehouseAccess(req, po.destinationWarehouse, 'destination warehouse');
+  await assertWarehouseOperational(po.destinationWarehouse, req.company._id, { label: 'Destination warehouse' });
 
   if (!['DRAFT', 'APPROVED', 'PARTIALLY_RECEIVED'].includes(po.status)) {
     res.status(409);
@@ -345,7 +367,7 @@ const cancelPurchaseOrder = asyncHandler(async (req, res) => {
 // @route   POST /api/v1/purchase-orders/:id/receive
 // @access  Private
 const receivePurchaseOrder = asyncHandler(async (req, res) => {
-  const { items, idempotencyKey } = req.body;
+  const { items, idempotencyKey, supplierReference, receiptDate, notes } = req.body;
   if (!Array.isArray(items) || items.length === 0) {
     res.status(400);
     throw new Error('Provide at least one item line to receive');
@@ -357,6 +379,7 @@ const receivePurchaseOrder = asyncHandler(async (req, res) => {
     throw new Error('Purchase order not found');
   }
   assertWarehouseAccess(req, po.destinationWarehouse, 'destination warehouse');
+  await assertWarehouseOperational(po.destinationWarehouse, req.company._id, { label: 'Destination warehouse' });
 
   const cleanKey = idempotencyKey ? String(idempotencyKey).trim() : '';
   if (cleanKey) {
@@ -397,10 +420,16 @@ const receivePurchaseOrder = asyncHandler(async (req, res) => {
   let validatedOp;
   try {
     validatedOp = await runWithTransaction(async (session) => {
+      const receiptNumber = `GRN-${new Date().getFullYear()}-${String((await Operation.countDocuments({ company: req.company._id, type: 'RECEIPT' })) + 1).padStart(4, '0')}`;
       const receiptOp = new Operation({
         type: 'RECEIPT',
         destinationWarehouse: po.destinationWarehouse,
         purchaseOrder: po._id,
+        supplier: po.supplier,
+        receiptNumber,
+        supplierReference: supplierReference ? String(supplierReference).trim() : '',
+        receiptDate: receiptDate ? new Date(receiptDate) : new Date(),
+        notes: notes ? String(notes).trim() : '',
         idempotencyKey: cleanKey || null,
         items: normalizedItems,
         status: 'DRAFT',

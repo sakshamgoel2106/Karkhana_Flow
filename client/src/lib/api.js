@@ -1,8 +1,32 @@
 import axios from 'axios';
 import { parseApiError, focusFirstError, isFractionalUnit } from './errorHelper';
 
+const apiBase = import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000/api/v1';
+const apiOrigin = apiBase.replace(/\/api\/v1\/?$/, '');
+
+export function resolveAssetUrl(rawUrl) {
+  if (!rawUrl) return '';
+  const candidate = typeof rawUrl === 'object' ? (rawUrl.url || rawUrl.src || '') : rawUrl;
+  if (typeof candidate !== 'string') return '';
+  const trimmed = candidate.trim();
+  if (!trimmed) return '';
+  if (/^(https?:|data:image\/|blob:)/i.test(trimmed)) return trimmed;
+  if (trimmed.startsWith('/')) return `${apiOrigin}${trimmed}`;
+  return `${apiOrigin}/${trimmed}`;
+}
+
+export function getCompanyLogoUrl(company) {
+  if (!company) return '';
+  return resolveAssetUrl(company.logo?.url || company.logo || company.billingSettings?.branding?.logoUrl || '');
+}
+
+export function getUserAvatarUrl(user) {
+  if (!user) return '';
+  return resolveAssetUrl(user.avatar?.url || user.avatarUrl || (typeof user.avatar === 'string' ? user.avatar : '') || '');
+}
+
 const api = axios.create({
-  baseURL: import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000/api/v1',
+  baseURL: apiBase,
   timeout: 15000,
 });
 

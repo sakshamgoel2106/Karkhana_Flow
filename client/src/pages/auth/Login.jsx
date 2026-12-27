@@ -9,7 +9,7 @@ import { parseApiError, focusFirstError } from '../../lib/api';
 const FEATURES = [
   { icon: Boxes, title: "Real-time Stock Tracking", desc: "Monitor inventory levels across every warehouse location instantly." },
   { icon: Warehouse, title: "Multi-Warehouse Support", desc: "Manage receipts, deliveries and transfers across multiple sites." },
-  { icon: BarChart3, title: "Smart Analytics", desc: "Forecasting, valuation and aging reports at your fingertips." },
+  { icon: BarChart3, title: "Inventory Valuation & Aging", desc: "Real-time FIFO valuation, stock ledger, and aging reports at your fingertips." },
 ];
 
 export default function Login() {

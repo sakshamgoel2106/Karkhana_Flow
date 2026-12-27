@@ -12,6 +12,7 @@
     "db:seed": "node scripts/seedDemoData.js"
   },
   "dependencies": {
+    "@imagekit/nodejs": "^7.15.0",
     "bcryptjs": "^3.0.3",
     "cors": "^2.8.5",
     "dotenv": "^16.3.1",
@@ -23,7 +24,9 @@
     "jsonwebtoken": "^9.0.2",
     "mongoose": "^8.0.0",
     "morgan": "^1.10.0",
-    "nodemailer": "^10.0.10"
+    "multer": "^2.5.0",
+    "nodemailer": "^10.0.10",
+    "sharp": "^0.35.6"
   },
   "devDependencies": {
     "jest": "^29.7.0",

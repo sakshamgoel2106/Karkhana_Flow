@@ -13,9 +13,9 @@ const Stock = require('../models/Stock');
 const StockLayer = require('../models/StockLayer');
 const StockLedger = require('../models/StockLedger');
 const Operation = require('../models/Operation');
-const Reservation = require('../models/Reservation');
 const Audit = require('../models/Audit');
 const Invoice = require('../models/Invoice');
+const { executeReservationMigration } = require('../scripts/reconcileAndReleaseReservations');
 
 jest.setTimeout(120000);
 
@@ -87,21 +87,14 @@ describe('Stock Correctness, ATP Enforcement, Concurrency & Transaction Atomicit
     expect(valRes.status).toBe(200);
   };
 
-  it('1 & 2. Enforces available stock (on-hand minus reserved) for delivery/transfer and fulfills reservation to 0/0', async () => {
+  it('1 & 2. Enforces available stock (on-hand minus legacy reserved) for delivery/transfer and allows delivery after safe reservation release', async () => {
     await receiveStock(prod1._id, whA._id, 10, 300);
 
-    // Reserve 8 units (10 on hand, 8 reserved => 2 available)
-    const reserveRes = await request(app)
-      .post('/api/v1/reservations')
-      .set('Authorization', `Bearer ${tokenAdmin}`)
-      .send({
-        product: prod1._id,
-        warehouse: whA._id,
-        quantity: 8,
-        orderReference: 'PO-1001'
-      });
-    expect(reserveRes.status).toBe(201);
-    const reservationId = reserveRes.body._id;
+    // Seed legacy committed reservedQuantity = 8 (10 on hand, 8 reserved => 2 available)
+    await Stock.updateOne(
+      { company: company._id, product: prod1._id, warehouse: whA._id },
+      { $set: { reservedQuantity: 8 } }
+    );
 
     // Ordinary delivery of 3 MUST FAIL (only 2 available)
     const delFailOp = await request(app)
@@ -116,7 +109,7 @@ describe('Stock Correctness, ATP Enforcement, Concurrency & Transaction Atomicit
       .post(`/api/v1/inventory/operations/${delFailOp.body._id}/validate`)
       .set('Authorization', `Bearer ${tokenAdmin}`);
     expect(delFailVal.status).toBe(400);
-    expect(delFailVal.body.message).toMatch(/Insufficient available stock/i);
+    expect(delFailVal.body.message).toMatch(/Only 2 units are available to dispatch/i);
 
     // Outgoing transfer of 3 MUST ALSO FAIL (only 2 available)
     const trFailOp = await request(app)
@@ -132,7 +125,7 @@ describe('Stock Correctness, ATP Enforcement, Concurrency & Transaction Atomicit
       .post(`/api/v1/inventory/operations/${trFailOp.body._id}/validate`)
       .set('Authorization', `Bearer ${tokenAdmin}`);
     expect(trFailVal.status).toBe(400);
-    expect(trFailVal.body.message).toMatch(/Insufficient available stock/i);
+    expect(trFailVal.body.message).toMatch(/Only 2 units are available to dispatch/i);
     expect(await Stock.findOne({ product: prod1._id, warehouse: whB._id })).toBeNull();
 
     // Ordinary delivery of 2 SUCCEEDS (leaves 8 on hand, 8 reserved)
@@ -149,17 +142,28 @@ describe('Stock Correctness, ATP Enforcement, Concurrency & Transaction Atomicit
       .set('Authorization', `Bearer ${tokenAdmin}`);
     expect(delOkVal.status).toBe(200);
 
-    let stockAfterDel = await Stock.findOne({ product: prod1._id, warehouse: whA._id });
+    const stockAfterDel = await Stock.findOne({ product: prod1._id, warehouse: whA._id });
     expect(stockAfterDel.quantity).toBe(8);
     expect(stockAfterDel.reservedQuantity).toBe(8);
 
-    // Fulfilling the 8 reserved units leaves 0 on hand and 0 reserved
-    const fulfillRes = await request(app)
-      .put(`/api/v1/reservations/${reservationId}/fulfill`)
-      .set('Authorization', `Bearer ${tokenAdmin}`);
-    expect(fulfillRes.status).toBe(200);
-    expect(fulfillRes.body.reservation.status).toBe('FULFILLED');
-    expect(fulfillRes.body.operation.status).toBe('VALIDATED');
+    // Reconcile orphaned legacy reservedQuantity via safe migration script, then deliver remaining 8
+    const migResult = await executeReservationMigration({ companyId: company._id, apply: true });
+    expect(migResult.mode).toBe('APPLIED');
+    expect(migResult.appliedChanges).toBe(true);
+    expect(migResult.auditLog.length).toBe(1);
+
+    const delRemOp = await request(app)
+      .post('/api/v1/inventory/operations')
+      .set('Authorization', `Bearer ${tokenAdmin}`)
+      .send({
+        type: 'DELIVERY',
+        sourceWarehouse: whA._id,
+        items: [{ product: prod1._id, quantity: 8 }]
+      });
+    await request(app)
+      .post(`/api/v1/inventory/operations/${delRemOp.body._id}/validate`)
+      .set('Authorization', `Bearer ${tokenAdmin}`)
+      .expect(200);
 
     const finalStock = await Stock.findOne({ product: prod1._id, warehouse: whA._id });
     expect(finalStock.quantity).toBe(0);
@@ -246,23 +250,6 @@ describe('Stock Correctness, ATP Enforcement, Concurrency & Transaction Atomicit
     const deliveryLedgers = await StockLedger.find({ operation: opId });
     expect(deliveryLedgers.length).toBe(1);
     expect(deliveryLedgers[0].quantityChange).toBe(-10);
-
-    // Concurrent reservation fulfilment also posts only once
-    const resCreate = await request(app)
-      .post('/api/v1/reservations')
-      .set('Authorization', `Bearer ${tokenAdmin}`)
-      .send({ product: prod1._id, warehouse: whA._id, quantity: 15, orderReference: 'ORD-CONC' });
-    expect(resCreate.status).toBe(201);
-
-    const [f1, f2] = await Promise.all([
-      request(app).put(`/api/v1/reservations/${resCreate.body._id}/fulfill`).set('Authorization', `Bearer ${tokenAdmin}`),
-      request(app).put(`/api/v1/reservations/${resCreate.body._id}/fulfill`).set('Authorization', `Bearer ${tokenAdmin}`)
-    ]);
-    expect([f1.status, f2.status].filter(s => s === 200).length).toBe(1);
-
-    const finalStock = await Stock.findOne({ product: prod1._id, warehouse: whA._id });
-    expect(finalStock.quantity).toBe(25);
-    expect(finalStock.reservedQuantity).toBe(0);
   });
 
   it('5a. Failed invoice dispatch rolls back delivery, stock, FIFO layers, and ledger with no misleading invoice', async () => {

@@ -5,7 +5,6 @@ const Stock = require('../models/Stock');
 const StockLayer = require('../models/StockLayer');
 const StockLedger = require('../models/StockLedger');
 const Operation = require('../models/Operation');
-const Reservation = require('../models/Reservation');
 const { AppError } = require('../utils/appError');
 const {
   isValidTrackingMode,
@@ -66,10 +65,9 @@ async function evaluateTrackingTransition(productId, companyId, currentMode, nex
   const scopeFilter = { product: productId };
   if (companyId) scopeFilter.company = companyId;
 
-  const [stocks, layers, activeReservationsCount, draftOperationsCount] = await Promise.all([
+  const [stocks, layers, draftOperationsCount] = await Promise.all([
     Stock.find(scopeFilter).select('quantity reservedQuantity inspectionQuantity').lean(),
     StockLayer.find({ ...scopeFilter, remainingQuantity: { $gt: 0 } }).select('remainingQuantity').lean(),
-    Reservation.countDocuments({ ...scopeFilter, status: 'ACTIVE' }),
     Operation.countDocuments({
       ...(companyId ? { company: companyId } : {}),
       status: 'DRAFT',
@@ -87,7 +85,6 @@ async function evaluateTrackingTransition(productId, companyId, currentMode, nex
     reservedQuantity,
     inspectionQuantity,
     remainingLayerQuantity,
-    activeReservationsCount,
     draftOperationsCount,
   };
 
@@ -96,7 +93,6 @@ async function evaluateTrackingTransition(productId, companyId, currentMode, nex
     reservedQuantity > 0 ||
     inspectionQuantity > 0 ||
     remainingLayerQuantity > 0 ||
-    activeReservationsCount > 0 ||
     draftOperationsCount > 0;
 
   const allowed = !nextMode || nextMode === currentMode || !hasBlockers;
@@ -105,15 +101,15 @@ async function evaluateTrackingTransition(productId, companyId, currentMode, nex
   if (hasBlockers) {
     const parts = [];
     if (onHandQuantity > 0) parts.push(`${onHandQuantity} unit(s) on hand`);
-    if (reservedQuantity > 0 || activeReservationsCount > 0) {
-      parts.push(`${reservedQuantity} reserved unit(s) / ${activeReservationsCount} active reservation(s)`);
+    if (reservedQuantity > 0) {
+      parts.push(`${reservedQuantity} reserved unit(s)`);
     }
     if (draftOperationsCount > 0) parts.push(`${draftOperationsCount} open draft operation(s)`);
     reason =
       `Cannot change tracking mode while ${parts.join(', ')} exist. ` +
       'To transition safely without reinterpreting old stock or historical ledger entries: ' +
-      '1) complete or cancel active reservations and draft operations, and ' +
-      '2) bring on-hand stock across all warehouses to 0 via a validated Delivery, Adjustment, or Audit, then update the tracking mode.';
+      '1) complete or cancel draft operations and reconcile any legacy reserved quantities, and ' +
+      '2) bring on-hand stock across all warehouses to 0 via a validated Delivery, Adjustment, or Stock Count, then update the tracking mode.';
   }
 
   return { allowed, hasBlockers, blockers, reason };
@@ -220,7 +216,7 @@ const getProductCategories = asyncHandler(async (req, res) => {
 // @access  Private
 const createProduct = asyncHandler(async (req, res) => {
   const { 
-    name, sku, barcode, description, category, prices, costPrice,
+    name, sku, barcode, hsnCode, description, category, prices, costPrice,
     leadTimeDays, safetyStockDays, minOrderQuantity,
     unitOfMeasure, reorderLevel, status,
     trackingMode, parentProduct, variantAttributes
@@ -261,7 +257,7 @@ const createProduct = asyncHandler(async (req, res) => {
   const resolvedParent = await resolveParentProduct(parentProduct, req.company?._id);
 
   const product = await Product.create({
-    name, sku, barcode: cleanBarcode, description, category, prices, 
+    name, sku, barcode: cleanBarcode, hsnCode: hsnCode ? String(hsnCode).trim().toUpperCase() : '', description, category, prices, 
     costPrice: costPrice !== undefined ? costPrice : (prices?.[0]?.amount || 0),
     leadTimeDays: leadTimeDays || 4,
     safetyStockDays: safetyStockDays || 3,
@@ -322,7 +318,7 @@ const getTrackingEligibility = asyncHandler(async (req, res) => {
 // @access  Private
 const updateProduct = asyncHandler(async (req, res) => {
   const { 
-    name, sku, barcode, description, category, prices, costPrice,
+    name, sku, barcode, hsnCode, description, category, prices, costPrice,
     leadTimeDays, safetyStockDays, minOrderQuantity,
     unitOfMeasure, reorderLevel, status,
     trackingMode, parentProduct, variantAttributes
@@ -396,6 +392,7 @@ const updateProduct = asyncHandler(async (req, res) => {
 
     product.name = name || product.name;
     product.sku = sku || product.sku;
+    if (hsnCode !== undefined) product.hsnCode = String(hsnCode || '').trim().toUpperCase();
     product.description = description !== undefined ? description : product.description;
     product.category = category !== undefined ? category : product.category;
     product.prices = prices !== undefined ? prices : product.prices;

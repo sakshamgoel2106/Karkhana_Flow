@@ -12,7 +12,6 @@ const Stock = require('../models/Stock');
 const StockLayer = require('../models/StockLayer');
 const StockLedger = require('../models/StockLedger');
 const Operation = require('../models/Operation');
-const Reservation = require('../models/Reservation');
 const Audit = require('../models/Audit');
 const Invoice = require('../models/Invoice');
 const tenantStorage = require('../utils/tenantStorage');
@@ -44,7 +43,6 @@ const seedDemoData = async () => {
     StockLedger.deleteMany({}),
     Operation.deleteMany({}),
     Invoice.deleteMany({}),
-    Reservation.deleteMany({}),
     Audit.deleteMany({})
   ]);
   console.log('✔ All collections successfully purged.');
@@ -479,7 +477,7 @@ const seedDemoData = async () => {
     await Stock.create({ company: companyId, owner: demoUser._id, product: pLegacyStepper._id, warehouse: whMumbai._id, quantity: 75, reservedQuantity: 0 });
 
     // -------------------------------------------------------------
-    // 30-DAY OUTBOUND DEMAND HISTORY (Powers Stock Planning & Forecasting)
+    // 30-DAY OUTBOUND DEMAND HISTORY
     // -------------------------------------------------------------
     const now = new Date();
     const seedDeliveries = async (product, warehouse, dailyPattern) => {
@@ -553,53 +551,6 @@ const seedDemoData = async () => {
 
     // Tier 5: > 180 Days (Obsolete / Dead Stock)
     await StockLayer.create({ company: companyId, owner: demoUser._id, product: pLegacyStepper._id, warehouse: whMumbai._id, originalQuantity: 75, remainingQuantity: 75, unitCost: 950, receivedAt: d220 });
-
-    // -------------------------------------------------------------
-    // ACTIVE RESERVATIONS (Indian Enterprise Clients)
-    // -------------------------------------------------------------
-    await Reservation.create({
-      company: companyId,
-      owner: demoUser._id,
-      product: pBattery._id,
-      warehouse: whDelhi._id,
-      quantity: 5,
-      orderReference: 'SO-MH-TATA-EV-4401 (Tata Motors Pune Plant)',
-      status: 'ACTIVE',
-      user: demoUser._id
-    });
-
-    await Reservation.create({
-      company: companyId,
-      owner: demoUser._id,
-      product: pBrakeAssembly._id,
-      warehouse: whMumbai._id,
-      quantity: 8,
-      orderReference: 'SO-MH-M&M-NASHIK-992 (Mahindra Auto Nashik)',
-      status: 'ACTIVE',
-      user: demoUser._id
-    });
-
-    await Reservation.create({
-      company: companyId,
-      owner: demoUser._id,
-      product: pParacetamolAPI._id,
-      warehouse: whMumbai._id,
-      quantity: 10,
-      orderReference: 'WO-GJ-SUN-PCM-110 (Sun Pharma Vadodara Plant)',
-      status: 'ACTIVE',
-      user: demoUser._id
-    });
-
-    await Reservation.create({
-      company: companyId,
-      owner: demoUser._id,
-      product: pN95Masks._id,
-      warehouse: whDelhi._id,
-      quantity: 20,
-      orderReference: 'SO-DL-REL-N95-882 (Reliance Retail Health Division)',
-      status: 'ACTIVE',
-      user: demoUser._id
-    });
 
     // -------------------------------------------------------------
     // OPERATIONS (Testing All States & Workflows)
@@ -961,7 +912,6 @@ const seedDemoData = async () => {
     operations: await Operation.countDocuments(),
     invoices: await Invoice.countDocuments(),
     audits: await Audit.countDocuments(),
-    reservations: await Reservation.countDocuments()
   };
 
   console.log('\n================================================================');

@@ -42,7 +42,7 @@ const AuditForm = () => {
       const fetchData = async () => {
         try {
           const [whRes, prRes] = await Promise.all([
-            api.get('/warehouses'),
+            api.get('/warehouses?activeOnly=true'),
             api.get('/products')
           ]);
           setWarehouses(whRes.data || []);
@@ -205,19 +205,19 @@ const AuditForm = () => {
           <button 
             onClick={() => navigate('/audits')} 
             className="p-2 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-xl transition-colors"
-            title="Back to Audits"
+            title="Back to Stock Counting"
           >
             <ArrowLeft size={20} />
           </button>
           <div>
             <h1 className="text-2xl sm:text-3xl font-extrabold text-espresso-900 tracking-tight flex items-center gap-2">
               <ClipboardCheck className="text-brand-600" size={26} />
-              {isNew ? 'Initiate Smart Audit Session' : 'Record Physical Stock Counts'}
+              {isNew ? 'New Stock Count' : 'Record Physical Stock Counts'}
             </h1>
             <p className="text-xs sm:text-sm text-espresso-500 mt-0.5">
               {isNew
-                ? 'Target a facility hub and select inventory SKUs for blind cycle counting.'
-                : 'Enter physically verified shelf counts. Theoretical ledger amounts are hidden to prevent bias.'}
+                ? 'Verify physical inventory and resolve stock differences.'
+                : 'Enter physically verified shelf counts. Theoretical system balances are hidden to prevent bias.'}
             </p>
           </div>
         </div>
@@ -257,7 +257,7 @@ const AuditForm = () => {
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div>
                 <label className="block text-xs font-bold uppercase tracking-wider text-espresso-600">
-                  Select Product SKUs to Audit
+                  Select Product SKUs to Count
                 </label>
                 <span className="text-[11px] text-espresso-400">
                   {selectedProducts.length} of {products.length} products selected

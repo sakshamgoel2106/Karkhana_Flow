@@ -36,6 +36,16 @@ const purchaseOrderSchema = new mongoose.Schema({
   cancelReason: { type: String, trim: true, default: '' },
   completedAt: { type: Date, default: null },
   linkedOperations: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Operation' }],
+  supplierTermsSnapshot: {
+    name: { type: String, trim: true, default: '' },
+    code: { type: String, trim: true, default: '' },
+    paymentTermsType: { type: String, trim: true, default: '' },
+    paymentTermsDays: { type: Number, default: null },
+    preferredPaymentMethod: { type: String, trim: true, default: '' },
+    leadTimeDays: { type: Number, default: null },
+    gstin: { type: String, trim: true, default: '' },
+    address: { type: String, trim: true, default: '' },
+  },
 }, { timestamps: true });
 
 purchaseOrderSchema.index({ company: 1, poNumber: 1 }, { unique: true });

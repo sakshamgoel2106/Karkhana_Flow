@@ -3,6 +3,7 @@ const request = require('supertest');
 const jwt = require('jsonwebtoken');
 const app = require('../app');
 const { getJwtSecret } = require('../config/env');
+const { computeGstinCheckDigit } = require('../utils/indianTaxAndValidation');
 const { connectTestDB, clearTestDB, disconnectTestDB } = require('./testDb');
 const {
   inspectCompanyIndexMigration,
@@ -71,13 +72,14 @@ describe('Company Defaults, Valuation Method, Catalog Search/Categories & Index 
     expect(avcoUpdate.statusCode).toBe(400);
     expect(avcoUpdate.body.message).toMatch(/FIFO/i);
 
+    const validGstin = `29ABCDE1234F1Z${computeGstinCheckDigit('29ABCDE1234F1Z')}`;
     const fifoUpdate = await request(app)
       .put('/api/v1/companies/current')
       .set('Authorization', `Bearer ${token}`)
       .set('x-company-id', company._id)
-      .send({ gstin: '29ABCDE1234F1Z5', settings: { valuationMethod: 'FIFO', currency: 'INR' } });
+      .send({ gstin: validGstin, settings: { valuationMethod: 'FIFO', currency: 'INR' } });
     expect(fifoUpdate.statusCode).toBe(200);
-    expect(fifoUpdate.body.company.gstin).toBe('29ABCDE1234F1Z5');
+    expect(fifoUpdate.body.company.gstin).toBe(validGstin);
     expect(fifoUpdate.body.company.settings.valuationMethod).toBe('FIFO');
   });
 

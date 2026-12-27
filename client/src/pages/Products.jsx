@@ -326,8 +326,8 @@ const Products = () => {
                     </td>
 
                     <td className="px-5 py-3.5 whitespace-nowrap text-slate-600">
-                      <div className="font-semibold text-slate-900">{product.reorderLevel || 10} units</div>
-                      <div className="text-[10px] text-slate-400">{product.safetyStockDays || 7} days lead buffer</div>
+                      <div className="font-semibold text-slate-900">{product.reorderLevel ?? 10} units</div>
+                      <div className="text-[10px] text-slate-400">Low-stock alert threshold</div>
                     </td>
 
                     <td className="px-5 py-3.5 whitespace-nowrap">

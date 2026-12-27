@@ -12,7 +12,7 @@ export const AuthProvider = ({ children }) => {
   const [sessionError, setSessionError] = useState(null);
   const [isSessionOutage, setIsSessionOutage] = useState(false);
 
-  const fetchUser = useCallback(async () => {
+  const fetchUser = useCallback(async ({ silent = false } = {}) => {
     const token = localStorage.getItem('token');
     if (!token) {
       setUser(null);
@@ -22,7 +22,9 @@ export const AuthProvider = ({ children }) => {
       return;
     }
 
-    setLoading(true);
+    if (!silent) {
+      setLoading(true);
+    }
     try {
       const res = await api.get('/auth/me');
       setUser(res.data);
@@ -114,7 +116,7 @@ export const AuthProvider = ({ children }) => {
   };
 
   const refreshUser = async () => {
-    await fetchUser();
+    await fetchUser({ silent: true });
   };
 
   const switchCompany = async (companyId) => {

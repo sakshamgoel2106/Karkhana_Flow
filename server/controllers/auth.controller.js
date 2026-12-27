@@ -7,6 +7,9 @@ const crypto = require('crypto');
 const { OAuth2Client } = require('google-auth-library');
 const { getJwtSecret } = require('../config/env');
 const { AppError } = require('../utils/appError');
+const { sanitizeCompanyForViewer } = require('../utils/companySanitizer');
+const { storeValidatedMediaAsset } = require('../services/mediaStorage.service');
+const { validateIndianMobile } = require('../utils/indianTaxAndValidation');
 
 const client = new OAuth2Client(process.env.GOOGLE_CLIENT_ID);
 
@@ -69,10 +72,14 @@ const login = asyncHandler(async (req, res) => {
   const user = await User.findOne({ email });
 
   if (user && (await user.matchPassword(password))) {
+    user.lastLoginAt = new Date();
+    await user.save({ validateBeforeSave: false });
     res.json({
       _id: user.id,
       name: user.name,
+      displayName: user.displayName || '',
       email: user.email,
+      avatarUrl: user.avatarUrl || '',
       role: user.role,
       token: generateToken(user._id),
     });
@@ -87,27 +94,62 @@ const login = asyncHandler(async (req, res) => {
 
 const getMe = asyncHandler(async (req, res) => {
   const Membership = require('../models/Membership');
-  const memberships = await Membership.find({ userId: req.user._id, status: 'ACTIVE' }).populate('companyId');
+  const memberships = await Membership.find({ userId: req.user._id, status: 'ACTIVE' })
+    .populate('companyId')
+    .lean();
+
+  if (req.membership?.warehouseIds?.length > 0 && !req.membership.populated('warehouseIds')) {
+    await req.membership.populate('warehouseIds', 'name code location');
+  }
+
+  const activeRole = req.membership ? req.membership.role : req.user.role;
+  const sanitizedActiveCompany = sanitizeCompanyForViewer(req.company, activeRole);
+  const { resolveUserAvatarDelivery } = require('./upload.controller');
+  const resolvedAvatar = resolveUserAvatarDelivery(req.user);
 
   res.status(200).json({
     _id: req.user._id,
     name: req.user.name,
+    displayName: req.user.displayName || '',
     email: req.user.email,
-    role: req.membership ? req.membership.role : req.user.role,
+    phone: req.user.phone || '',
+    avatarUrl: resolvedAvatar.url,
+    avatar: resolvedAvatar,
+    hasPassword: Boolean(req.user.password),
+    authMethod: req.user.googleId ? (req.user.password ? 'GOOGLE_AND_PASSWORD' : 'GOOGLE') : 'PASSWORD',
+    googleLinked: Boolean(req.user.googleId),
+    lastLoginAt: req.user.lastLoginAt || null,
+    passwordChangedAt: req.user.passwordChangedAt || null,
+    createdAt: req.user.createdAt,
+    personalPreferences: {
+      dateFormat: req.user.personalPreferences?.dateFormat || 'DD/MM/YYYY',
+      timezone: req.user.personalPreferences?.timezone || 'Asia/Kolkata',
+      defaultWarehouseId: req.user.personalPreferences?.defaultWarehouseId || null,
+      emailAlerts: req.user.personalPreferences?.emailAlerts !== false,
+    },
+    role: activeRole,
     systemRole: req.user.role,
     hasCompany: Boolean(req.company),
-    activeCompany: req.company,
+    activeCompany: sanitizedActiveCompany,
     activeMembership: req.membership ? {
       _id: req.membership._id,
       role: req.membership.role,
       status: req.membership.status,
-      warehouseIds: req.membership.warehouseIds
+      employeeId: req.membership.employeeId || '',
+      designation: req.membership.designation || '',
+      businessPhone: req.user.phone ? req.membership.businessPhone || '' : req.membership.businessPhone || '',
+      joinedAt: req.membership.joinedAt || req.membership.createdAt,
+      warehouseAccessMode: req.membership.warehouseAccessMode || (
+        (req.membership.warehouseIds || []).length > 0 ? 'SELECTED' : 'ALL'
+      ),
+      warehouseIds: req.membership.warehouseIds,
     } : null,
     companies: memberships.map(m => ({
       membershipId: m._id,
-      company: m.companyId,
+      company: sanitizeCompanyForViewer(m.companyId, m.role),
       role: m.role,
       status: m.status,
+      warehouseAccessMode: m.warehouseAccessMode || ((m.warehouseIds || []).length > 0 ? 'SELECTED' : 'ALL'),
       warehouseIds: m.warehouseIds
     }))
   });
@@ -232,6 +274,7 @@ const resetPassword = asyncHandler(async (req, res) => {
   }
 
   user.password = password;
+  user.passwordChangedAt = new Date();
   user.resetPasswordToken = undefined;
   user.resetPasswordTokenExpires = undefined;
   await user.save();
@@ -270,15 +313,17 @@ const googleAuth = asyncHandler(async (req, res) => {
   if (user) {
     if (!user.googleId) {
       user.googleId = sub;
-      await user.save();
     }
+    user.lastLoginAt = new Date();
+    await user.save({ validateBeforeSave: false });
   } else {
     // New Google users start with least-privileged WORKER role and complete onboarding/invitation flow
     user = await User.create({
       name: name,
       email: email,
       googleId: sub,
-      role: 'WORKER'
+      role: 'WORKER',
+      lastLoginAt: new Date(),
     });
   }
 
@@ -291,28 +336,155 @@ const googleAuth = asyncHandler(async (req, res) => {
   });
 });
 
-// @desc    Update user profile details (e.g. name)
+// @desc    Update user personal profile details & personal preferences (never alters company roles)
 // @route   PUT /api/v1/auth/profile
 // @access  Private
 const updateProfile = asyncHandler(async (req, res) => {
   const user = await User.findById(req.user._id);
   if (!user) {
-    res.status(404);
-    throw new Error('User not found');
+    throw new AppError('User not found.', { statusCode: 404, code: 'USER_NOT_FOUND' });
   }
 
-  if (req.body.name) {
-    user.name = req.body.name.trim();
+  const fieldErrors = {};
+  if (req.body.name !== undefined) {
+    const cleanName = String(req.body.name || '').trim().replace(/\s+/g, ' ');
+    if (cleanName.length < 2) {
+      fieldErrors.name = 'Full name must be at least 2 characters.';
+    } else {
+      user.name = cleanName;
+    }
+  }
+
+  if (req.body.displayName !== undefined) {
+    user.displayName = String(req.body.displayName || '').trim().replace(/\s+/g, ' ');
+  }
+
+  if (req.body.phone !== undefined) {
+    const cleanPhone = String(req.body.phone || '').trim();
+    if (cleanPhone) {
+      const check = validateIndianMobile(cleanPhone);
+      if (!check.valid) {
+        fieldErrors.phone = check.error;
+      } else {
+        user.phone = check.normalized || cleanPhone;
+      }
+    } else {
+      user.phone = '';
+    }
+  }
+
+  if (req.body.personalPreferences !== undefined) {
+    const prefs = req.body.personalPreferences || {};
+    const existing = user.personalPreferences?.toObject ? user.personalPreferences.toObject() : (user.personalPreferences || {});
+    let nextDefaultWh = existing.defaultWarehouseId || null;
+
+    if (prefs.defaultWarehouseId !== undefined) {
+      if (!prefs.defaultWarehouseId) {
+        nextDefaultWh = null;
+      } else {
+        const Warehouse = require('../models/Warehouse');
+        const { getWarehouseScope } = require('../middleware/auth.middleware');
+        const scope = getWarehouseScope(req);
+        if (scope.isRestricted && !scope.allowedSet.has(String(prefs.defaultWarehouseId))) {
+          fieldErrors['personalPreferences.defaultWarehouseId'] = 'Default warehouse must be one of your accessible warehouses.';
+        } else if (req.company?._id) {
+          const whExists = await Warehouse.findOne({
+            _id: prefs.defaultWarehouseId,
+            company: req.company._id,
+            isArchived: { $ne: true },
+          }).select('_id').lean();
+          if (!whExists) {
+            fieldErrors['personalPreferences.defaultWarehouseId'] = 'Selected default warehouse was not found.';
+          } else {
+            nextDefaultWh = whExists._id;
+          }
+        }
+      }
+    }
+
+    user.personalPreferences = {
+      ...existing,
+      ...(prefs.dateFormat ? { dateFormat: prefs.dateFormat } : {}),
+      ...(prefs.timezone ? { timezone: String(prefs.timezone).trim() } : {}),
+      ...(prefs.emailAlerts !== undefined ? { emailAlerts: Boolean(prefs.emailAlerts) } : {}),
+      defaultWarehouseId: nextDefaultWh,
+    };
+  }
+
+  const errKeys = Object.keys(fieldErrors);
+  if (errKeys.length > 0) {
+    throw new AppError(fieldErrors[errKeys[0]], {
+      statusCode: 400,
+      code: 'VALIDATION_ERROR',
+      fieldErrors,
+    });
   }
 
   const updatedUser = await user.save();
+  const { resolveUserAvatarDelivery } = require('./upload.controller');
+  const resolvedAvatar = resolveUserAvatarDelivery(updatedUser);
 
   res.json({
     _id: updatedUser._id,
     name: updatedUser.name,
+    displayName: updatedUser.displayName || '',
     email: updatedUser.email,
+    phone: updatedUser.phone || '',
+    avatarUrl: resolvedAvatar.url,
+    avatar: resolvedAvatar,
+    avatarAssetId: updatedUser.avatarAssetId || null,
+    personalPreferences: updatedUser.personalPreferences,
     role: req.membership ? req.membership.role : updatedUser.role,
     message: 'Profile updated successfully'
+  });
+});
+
+// @desc    Upload/replace user profile avatar image
+// @route   POST /api/v1/auth/profile/avatar
+// @access  Private
+const uploadAvatar = asyncHandler(async (req, res) => {
+  const user = await User.findById(req.user._id);
+  if (!user) {
+    throw new AppError('User not found.', { statusCode: 404, code: 'USER_NOT_FOUND' });
+  }
+
+  const stored = await storeValidatedMediaAsset({
+    companyId: null,
+    userId: user._id,
+    kind: 'USER_AVATAR',
+    fileName: req.file?.originalname || req.body?.fileName || 'avatar.png',
+    fileBuffer: req.file?.buffer || null,
+    dataUrl: req.body?.dataUrl,
+    dataBase64: req.body?.dataBase64,
+    mimeType: req.file?.mimetype || req.body?.mimeType,
+  });
+
+  user.avatarUrl = stored.url;
+  user.avatarAssetId = stored.assetId;
+  await user.save({ validateBeforeSave: false });
+
+  res.json({
+    message: 'Profile picture updated successfully.',
+    avatarUrl: stored.url,
+    asset: stored,
+  });
+});
+
+// @desc    Remove user profile avatar image
+// @route   DELETE /api/v1/auth/profile/avatar
+// @access  Private
+const removeAvatar = asyncHandler(async (req, res) => {
+  const user = await User.findById(req.user._id);
+  if (!user) {
+    throw new AppError('User not found.', { statusCode: 404, code: 'USER_NOT_FOUND' });
+  }
+  user.avatarUrl = '';
+  user.avatarAssetId = null;
+  await user.save({ validateBeforeSave: false });
+
+  res.json({
+    message: 'Profile picture removed.',
+    avatarUrl: '',
   });
 });
 
@@ -324,32 +496,44 @@ const updatePassword = asyncHandler(async (req, res) => {
   const user = await User.findById(req.user._id);
 
   if (!user) {
-    res.status(404);
-    throw new Error('User not found');
+    throw new AppError('User not found.', { statusCode: 404, code: 'USER_NOT_FOUND' });
   }
 
   if (!newPassword || newPassword.length < 6) {
-    res.status(400);
-    throw new Error('New password must be at least 6 characters');
+    throw new AppError('New password must be at least 6 characters.', {
+      statusCode: 400,
+      code: 'VALIDATION_ERROR',
+      fieldErrors: { newPassword: 'New password must be at least 6 characters.' },
+    });
   }
 
-  // If user registered with email/password, verify old password
+  // Require currentPassword whenever user already has a password configured; Google-only accounts without a password may set one
   if (user.password) {
     if (!currentPassword) {
-      res.status(400);
-      throw new Error('Current password is required');
+      throw new AppError('Current password is required.', {
+        statusCode: 400,
+        code: 'CURRENT_PASSWORD_REQUIRED',
+        fieldErrors: { currentPassword: 'Current password is required.' },
+      });
     }
     const isMatch = await user.matchPassword(currentPassword);
     if (!isMatch) {
-      res.status(400);
-      throw new Error('Current password does not match');
+      throw new AppError('Current password does not match.', {
+        statusCode: 400,
+        code: 'INVALID_CURRENT_PASSWORD',
+        fieldErrors: { currentPassword: 'Current password does not match.' },
+      });
     }
   }
 
   user.password = newPassword;
+  user.passwordChangedAt = new Date();
   await user.save();
 
-  res.json({ message: 'Password updated successfully' });
+  res.json({
+    message: 'Password updated successfully.',
+    passwordChangedAt: user.passwordChangedAt,
+  });
 });
 
 // @desc    Authenticate and join company with a single-use invitation code (Passwordless / Auto-provisioned)
@@ -410,12 +594,19 @@ const inviteLogin = asyncHandler(async (req, res) => {
       name: defaultName,
       email: cleanEmail,
       password: initialPassword,
-      role: invitation.role
+      role: invitation.role,
+      lastLoginAt: new Date(),
     });
-  } else if (password && password.trim()) {
-    user.password = password.trim();
+  } else {
+    if (password && password.trim()) {
+      user.password = password.trim();
+      user.passwordChangedAt = new Date();
+    }
+    user.lastLoginAt = new Date();
     await user.save();
   }
+
+  const whMode = (invitation.warehouseIds || []).length > 0 ? 'SELECTED' : 'ALL';
 
   // Enroll or update Membership
   let membership = await Membership.findOne({
@@ -425,19 +616,37 @@ const inviteLogin = asyncHandler(async (req, res) => {
 
   if (membership) {
     membership.role = invitation.role;
+    membership.warehouseAccessMode = whMode;
     membership.warehouseIds = invitation.warehouseIds;
     membership.status = 'ACTIVE';
+    membership.joinedAt = membership.joinedAt || new Date();
     await membership.save();
   } else {
     membership = await Membership.create({
       userId: user._id,
       companyId: invitation.companyId,
       role: invitation.role,
+      warehouseAccessMode: whMode,
       warehouseIds: invitation.warehouseIds,
       status: 'ACTIVE',
+      joinedAt: new Date(),
       invitedBy: invitation.invitedBy
     });
   }
+
+  const TeamActivity = require('../models/TeamActivity');
+  await TeamActivity.create({
+    company: invitation.companyId,
+    actor: user._id,
+    actorName: user.name,
+    actorEmail: user.email,
+    targetMembership: membership._id,
+    targetUser: user._id,
+    targetEmail: user.email,
+    targetName: user.name,
+    action: 'MEMBER_JOINED',
+    details: { role: membership.role, warehouseAccessMode: membership.warehouseAccessMode },
+  }).catch(() => {});
 
   // Mark invitation as accepted
   invitation.status = 'ACCEPTED';
@@ -467,5 +676,7 @@ module.exports = {
   resetPassword,
   googleAuth,
   updateProfile,
+  uploadAvatar,
+  removeAvatar,
   updatePassword
 };

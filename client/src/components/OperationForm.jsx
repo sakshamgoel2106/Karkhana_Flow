@@ -1,43 +1,93 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Plus, Trash2, Building2, Truck, Receipt, AlertTriangle, CheckCircle2, Hash, Layers, Calendar, Barcode, RefreshCw } from 'lucide-react';
+import {
+  Plus, Trash2, Truck, Receipt, Hash, Layers, Calendar,
+  RefreshCw, ClipboardList, FileCheck2, Save, Package
+} from 'lucide-react';
 import toast from 'react-hot-toast';
 import api, { parseApiError, focusFirstError, isFractionalUnit } from '../lib/api';
+import { useAuth } from '../context/AuthContext';
 import LoadErrorState from './LoadErrorState';
+import CustomerAddressSection from './sales/CustomerAddressSection';
+import BarcodeScanInput from './sales/BarcodeScanInput';
+import {
+  calculateInvoiceLine,
+  calculateInvoiceTotals,
+  computePlaceOfSupply,
+  formatINR,
+  validateCustomerForm,
+} from '../lib/invoiceUtils';
+
+const createEmptyCustomer = () => ({
+  customerType: 'BUSINESS',
+  gstRegistrationStatus: 'UNREGISTERED',
+  companyName: '',
+  name: '',
+  contactName: '',
+  gstin: '',
+  phone: '',
+  email: '',
+  sameAsBilling: true,
+  address: {
+    street: '',
+    line2: '',
+    landmark: '',
+    city: '',
+    district: '',
+    state: '',
+    stateCode: '',
+    pincode: '',
+    country: 'India',
+  },
+  shippingAddress: {
+    street: '',
+    line2: '',
+    landmark: '',
+    city: '',
+    district: '',
+    state: '',
+    stateCode: '',
+    pincode: '',
+    country: 'India',
+  },
+});
 
 const OperationForm = ({ type, title, backLink }) => {
   const navigate = useNavigate();
+  const { company } = useAuth();
+  const isDelivery = type === 'DELIVERY';
 
   const [formData, setFormData] = useState({
     sourceWarehouse: '',
     destinationWarehouse: '',
+    deliveryDate: new Date().toISOString().slice(0, 10),
+    expectedDeliveryDate: '',
+    deliveryType: 'SALES',
+    deliveryMode: 'SHIPPING',
+    customerReference: '',
+    notes: '',
+    dispatchDetails: {
+      vehicleNumber: '',
+      lrNumber: '',
+      transporterName: '',
+      ewayBillNumber: '',
+    },
     items: [],
-    customer: {
-      companyName: '',
-      name: '',
-      gstin: '',
-      phone: '',
-      email: '',
-      address: {
-        street: '',
-        city: '',
-        state: '',
-        pincode: '',
-        country: 'India'
-      }
-    }
+    customer: createEmptyCustomer(),
   });
 
-  const [deliverAndBill, setDeliverAndBill] = useState(type === 'DELIVERY');
-  const [isInterState, setIsInterState] = useState(false);
-  
+  const [isInterStateOverride, setIsInterStateOverride] = useState(null);
+  const [shippingCharge, setShippingCharge] = useState(0);
+  const [otherCharges, setOtherCharges] = useState(0);
+  const [discountTotal, setDiscountTotal] = useState(0);
+  const [autoRoundOff, setAutoRoundOff] = useState(false);
+
   const [warehouses, setWarehouses] = useState([]);
   const [products, setProducts] = useState([]);
-  const [stockLevels, setStockLevels] = useState({});
+  const [stockMap, setStockMap] = useState({}); // productId -> { quantity, reservedQuantity, available }
   const [availableSerials, setAvailableSerials] = useState({});
   const [fefoSuggestions, setFefoSuggestions] = useState({});
-  const [barcodeScan, setBarcodeScan] = useState('');
-  const [loading, setLoading] = useState(false);
+  const [loadingAction, setLoadingAction] = useState(null); // 'DRAFT' | 'CONFIRM' | 'CONFIRM_BILL'
   const [fetching, setFetching] = useState(true);
   const [loadError, setLoadError] = useState(null);
   const [error, setError] = useState(null);
@@ -51,11 +101,15 @@ const OperationForm = ({ type, title, backLink }) => {
       setFetching(true);
       setLoadError(null);
       const [whRes, prodRes] = await Promise.all([
-        api.get('/warehouses'),
-        api.get('/products')
+        api.get('/warehouses?activeOnly=true'),
+        api.get('/products'),
       ]);
-      setWarehouses(whRes.data);
-      setProducts(prodRes.data);
+      const whList = whRes.data || [];
+      setWarehouses(whList);
+      setProducts(prodRes.data || []);
+      if (isDelivery && whList.length > 0 && !formData.sourceWarehouse) {
+        setFormData((prev) => ({ ...prev, sourceWarehouse: whList[0]._id }));
+      }
     } catch (err) {
       setLoadError(parseApiError(err, { fallback: 'Failed to load warehouses and product catalog.' }));
     } finally {
@@ -67,7 +121,7 @@ const OperationForm = ({ type, title, backLink }) => {
     loadDependencies();
   }, []);
 
-  // Fetch stock levels and available serials when warehouse changes
+  // Fetch stock levels (on-hand, reserved, available) & available serials on warehouse change
   useEffect(() => {
     const targetWh =
       type === 'DELIVERY' || type === 'TRANSFER'
@@ -86,10 +140,16 @@ const OperationForm = ({ type, title, backLink }) => {
           const map = {};
           (stockRes.data || []).forEach((s) => {
             if (s.product?._id) {
-              map[s.product._id] = Math.max(0, (s.quantity || 0) - (s.reservedQuantity || 0));
+              const onHand = Number(s.quantity) || 0;
+              const reserved = Number(s.reservedQuantity) || 0;
+              map[s.product._id] = {
+                onHand,
+                reserved,
+                available: Math.max(0, onHand - reserved),
+              };
             }
           });
-          setStockLevels(map);
+          setStockMap(map);
 
           if (serialRes) {
             const sMap = {};
@@ -106,7 +166,7 @@ const OperationForm = ({ type, title, backLink }) => {
             ...prev,
             items: prev.items.map((item) => ({
               ...item,
-              currentQty: map[item.product] ?? 0,
+              currentQty: map[item.product]?.available ?? 0,
               serialNumbers:
                 type === 'DELIVERY' || type === 'TRANSFER' ? [] : item.serialNumbers || [],
               lotAllocations:
@@ -122,7 +182,7 @@ const OperationForm = ({ type, title, backLink }) => {
       };
       fetchStock();
     } else {
-      setStockLevels({});
+      setStockMap({});
       setAvailableSerials({});
       setFefoSuggestions({});
     }
@@ -150,7 +210,7 @@ const OperationForm = ({ type, title, backLink }) => {
         return { ...prev, items: updated };
       });
     } catch {
-      // Clear suggestion silently on transient error
+      // ignore transient error
     }
   };
 
@@ -160,13 +220,26 @@ const OperationForm = ({ type, title, backLink }) => {
     const isSerial = selectedProd?.trackingMode === 'SERIAL';
     const isLot = selectedProd?.trackingMode === 'LOT_BATCH';
     const qty = Math.max(1, Number(newItems[index].quantity) || 1);
-    newItems[index].product = productId;
-    newItems[index].currentQty = stockLevels[productId] ?? 0;
-    newItems[index].unitCost = selectedProd?.costPrice || selectedProd?.prices?.[0]?.amount || 0;
-    newItems[index].serialNumbers =
-      isSerial && type === 'RECEIPT' ? Array.from({ length: qty }, () => '') : [];
-    newItems[index].lotAllocations =
-      isLot && type === 'RECEIPT' ? [{ lotNumber: '', expiryDate: '', quantity: qty }] : [];
+
+    // IMPORTANT: Selling rate for DELIVERY must use product selling price (prices[0].amount), NEVER costPrice
+    const sellingPrice = selectedProd?.prices?.[0]?.amount ?? 0;
+    const receiptCost = selectedProd?.costPrice || selectedProd?.prices?.[0]?.amount || 0;
+
+    newItems[index] = {
+      ...newItems[index],
+      product: productId,
+      name: selectedProd?.name || '',
+      sku: selectedProd?.sku || '',
+      hsnCode: selectedProd?.hsnCode || '',
+      unitOfMeasure: selectedProd?.unitOfMeasure || 'Units',
+      currentQty: stockMap[productId]?.available ?? 0,
+      unitPrice: isDelivery ? sellingPrice : newItems[index].unitPrice,
+      unitCost: isDelivery ? 0 : receiptCost,
+      taxRate: newItems[index].taxRate ?? 18,
+      discount: newItems[index].discount ?? 0,
+      serialNumbers: isSerial && type === 'RECEIPT' ? Array.from({ length: qty }, () => '') : [],
+      lotAllocations: isLot && type === 'RECEIPT' ? [{ lotNumber: '', expiryDate: '', quantity: qty }] : [],
+    };
     setFormData({ ...formData, items: newItems });
 
     if (isLot && (type === 'DELIVERY' || type === 'TRANSFER') && formData.sourceWarehouse) {
@@ -261,67 +334,81 @@ const OperationForm = ({ type, title, backLink }) => {
     setFormData({ ...formData, items: newItems });
   };
 
-  const handleBarcodeScanAdd = async (e) => {
-    if (e) e.preventDefault?.();
-    const code = barcodeScan.trim();
-    if (!code) return;
-
-    const codeLower = code.toLowerCase();
-    let matched = products.find(
-      (p) => (p.barcode || '').trim().toLowerCase() === codeLower || (p.sku || '').trim().toLowerCase() === codeLower
-    );
-
-    if (!matched) {
-      try {
-        const res = await api.get(`/products/lookup?code=${encodeURIComponent(code)}`);
-        matched = res.data?.exactMatch || (res.data?.matches?.length === 1 ? res.data.matches[0] : null);
-      } catch {
-        matched = null;
-      }
-    }
-
-    if (!matched) {
-      toast.error(`No product or variant matched barcode/SKU "${code}"`);
-      return;
-    }
-
+  const handleBarcodeMatchProduct = (matched) => {
+    const available = stockMap[matched._id]?.available ?? 0;
     const existingIdx = formData.items.findIndex((i) => i.product === matched._id);
-    if (existingIdx !== -1 && matched.trackingMode === 'QUANTITY') {
-      const updated = [...formData.items];
-      updated[existingIdx] = {
-        ...updated[existingIdx],
-        quantity: Number(updated[existingIdx].quantity || 0) + 1,
-      };
-      setFormData({ ...formData, items: updated });
-    } else if (existingIdx === -1) {
-      const isSerial = matched.trackingMode === 'SERIAL';
-      const isLot = matched.trackingMode === 'LOT_BATCH';
-      const nextIdx = formData.items.length;
-      const newLine = {
-        product: matched._id,
-        quantity: 1,
-        currentQty: stockLevels[matched._id] ?? 0,
-        unitCost: matched.costPrice || matched.prices?.[0]?.amount || 0,
-        serialNumbers: isSerial && type === 'RECEIPT' ? [''] : [],
-        lotAllocations: isLot && type === 'RECEIPT' ? [{ lotNumber: '', expiryDate: '', quantity: 1 }] : [],
-      };
-      setFormData((prev) => ({ ...prev, items: [...prev.items, newLine] }));
-      if (isLot && (type === 'DELIVERY' || type === 'TRANSFER') && formData.sourceWarehouse) {
-        fetchFefoSuggestion(nextIdx, matched._id, 1, formData.sourceWarehouse);
+
+    if (isDelivery && formData.sourceWarehouse) {
+      const plannedNext = existingIdx !== -1 ? Number(formData.items[existingIdx].quantity || 0) + 1 : 1;
+      if (plannedNext > available) {
+        toast.error(`Only ${available} unit(s) available for ${matched.name} at this warehouse.`);
+        return false;
       }
+    }
+
+    if (existingIdx !== -1) {
+      if (matched.trackingMode === 'QUANTITY') {
+        const updated = [...formData.items];
+        updated[existingIdx] = {
+          ...updated[existingIdx],
+          quantity: Number(updated[existingIdx].quantity || 0) + 1,
+        };
+        setFormData({ ...formData, items: updated });
+        toast.success(`Incremented ${matched.name} (${matched.sku})`);
+        return true;
+      }
+      toast(`${matched.name} is already listed. Select serial/lot quantities directly on its row.`);
+      return true;
+    }
+
+    const isSerial = matched.trackingMode === 'SERIAL';
+    const isLot = matched.trackingMode === 'LOT_BATCH';
+    const nextIdx = formData.items.length;
+    const sellingPrice = matched.prices?.[0]?.amount ?? 0;
+    const newLine = {
+      product: matched._id,
+      name: matched.name,
+      sku: matched.sku || '',
+      hsnCode: matched.hsnCode || '',
+      unitOfMeasure: matched.unitOfMeasure || 'Units',
+      quantity: 1,
+      currentQty: available,
+      unitPrice: isDelivery ? sellingPrice : 0,
+      unitCost: isDelivery ? 0 : (matched.costPrice || sellingPrice),
+      taxRate: 18,
+      discount: 0,
+      serialNumbers: isSerial && type === 'RECEIPT' ? [''] : [],
+      lotAllocations: isLot && type === 'RECEIPT' ? [{ lotNumber: '', expiryDate: '', quantity: 1 }] : [],
+    };
+    setFormData((prev) => ({ ...prev, items: [...prev.items, newLine] }));
+    if (isLot && (type === 'DELIVERY' || type === 'TRANSFER') && formData.sourceWarehouse) {
+      fetchFefoSuggestion(nextIdx, matched._id, 1, formData.sourceWarehouse);
     }
 
     const attrLabel = matched.variantAttributes?.length
       ? ` (${matched.variantAttributes.map((a) => `${a.name}: ${a.value}`).join(', ')})`
       : '';
     toast.success(`Added ${matched.name}${attrLabel} [${matched.sku}]`);
-    setBarcodeScan('');
+    return true;
   };
 
   const addItem = () => {
     setFormData({
       ...formData,
-      items: [...formData.items, { product: '', quantity: 1, currentQty: 0, serialNumbers: [] }]
+      items: [
+        ...formData.items,
+        {
+          product: '',
+          quantity: 1,
+          currentQty: 0,
+          unitPrice: 0,
+          unitCost: 0,
+          taxRate: 18,
+          discount: 0,
+          hsnCode: '',
+          serialNumbers: [],
+        },
+      ],
     });
   };
 
@@ -362,8 +449,38 @@ const OperationForm = ({ type, title, backLink }) => {
     }
   };
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
+  const placeOfSupply = useMemo(
+    () =>
+      computePlaceOfSupply({
+        company: company || {},
+        customer: formData.customer,
+        isInterState: isInterStateOverride,
+      }),
+    [company, formData.customer, isInterStateOverride]
+  );
+
+  const orderTotals = useMemo(
+    () =>
+      calculateInvoiceTotals(formData.items, placeOfSupply.isInterState, shippingCharge, discountTotal, {
+        otherCharges,
+        useUtgst: placeOfSupply.useUtgst,
+        autoRoundOff,
+      }),
+    [formData.items, placeOfSupply.isInterState, placeOfSupply.useUtgst, shippingCharge, discountTotal, otherCharges, autoRoundOff]
+  );
+
+  const unitQuantityGroups = useMemo(() => {
+    const groups = new Map();
+    for (const item of formData.items) {
+      if (!item.product) continue;
+      const prod = products.find((p) => p._id === item.product);
+      const uom = item.unitOfMeasure || prod?.unitOfMeasure || 'Units';
+      groups.set(uom, (groups.get(uom) || 0) + (Number(item.quantity) || 0));
+    }
+    return Array.from(groups.entries());
+  }, [formData.items, products]);
+
+  const executeSubmission = async (actionMode) => {
     if (pendingSubmission?.operationId) {
       setError('An earlier submission timed out after creating a draft. Check its status before submitting again.');
       return;
@@ -379,9 +496,18 @@ const OperationForm = ({ type, title, backLink }) => {
     if (type === 'TRANSFER' && formData.sourceWarehouse && formData.destinationWarehouse && formData.sourceWarehouse === formData.destinationWarehouse) {
       clientErrors.destinationWarehouse = 'Source and destination warehouses must be different.';
     }
+
+    if (isDelivery) {
+      const custErrors = validateCustomerForm(formData.customer, {
+        requireShippingAddress: actionMode !== 'DRAFT' && formData.deliveryMode !== 'PICKUP',
+      });
+      Object.assign(clientErrors, custErrors);
+    }
+
     if (formData.items.length === 0) {
       clientErrors.items = 'Add at least one product line.';
     }
+
     if (Object.keys(clientErrors).length > 0) {
       setFieldErrors(clientErrors);
       setError(Object.values(clientErrors)[0]);
@@ -389,18 +515,22 @@ const OperationForm = ({ type, title, backLink }) => {
       return;
     }
     setFieldErrors({});
-    
+
     const seenSerials = new Set();
     for (const item of formData.items) {
       if (!item.product) {
         setError('Please select a product for all lines.');
         return;
       }
-      if (Number(item.quantity) <= 0) {
-        setError('Quantities must be greater than zero.');
+      const prodObj = products.find((p) => p._id === item.product);
+      if (type !== 'ADJUSTMENT' && Number(item.quantity) <= 0) {
+        setError(`Quantity must be greater than zero for "${prodObj?.name || 'item'}".`);
         return;
       }
-      const prodObj = products.find((p) => p._id === item.product);
+      if (isDelivery && Number(item.unitPrice) < 0) {
+        setError(`Selling rate cannot be negative for "${prodObj?.name || 'item'}".`);
+        return;
+      }
       if (prodObj?.trackingMode === 'SERIAL' && (type === 'RECEIPT' || type === 'TRANSFER' || type === 'DELIVERY')) {
         const qty = Number(item.quantity);
         if (!Number.isInteger(qty)) {
@@ -446,49 +576,78 @@ const OperationForm = ({ type, title, backLink }) => {
       }
     }
 
-    setLoading(true);
-    setError(null);
-
-    // Verify stock availability when delivering goods
-    if (type === 'DELIVERY' && deliverAndBill) {
-      for (let item of formData.items) {
-        const available = stockLevels[item.product] ?? 0;
-        const prodObj = products.find(p => p._id === item.product);
+    if (isDelivery && actionMode !== 'DRAFT') {
+      for (const item of formData.items) {
+        const available = stockMap[item.product]?.available ?? 0;
+        const prodObj = products.find((p) => p._id === item.product);
         if (Number(item.quantity) > available) {
-          setError(`Cannot deliver goods: Requested ${item.quantity} units of "${prodObj?.name || 'Product'}", but only ${available} units are available in ${warehouses.find(w => w._id === formData.sourceWarehouse)?.name || 'this warehouse'}.`);
-          setLoading(false);
+          setError(
+            `Only ${available} unit(s) of "${prodObj?.name || 'Product'}" are available to dispatch (requested ${item.quantity}).`
+          );
           return;
         }
       }
     }
+
+    setLoadingAction(actionMode);
+    setError(null);
 
     const submissionKey = pendingSubmission?.idempotencyKey || `kf-op-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
     const payload = {
       type,
       idempotencyKey: submissionKey,
-      items: formData.items.map(i => {
-        const prodObj = products.find(p => p._id === i.product);
-        const cleanSerials = prodObj?.trackingMode === 'SERIAL'
-          ? (i.serialNumbers || []).map(s => String(s || '').trim()).filter(Boolean)
-          : [];
-        const cleanLots = prodObj?.trackingMode === 'LOT_BATCH'
-          ? (i.lotAllocations || [])
-              .filter((l) => Number(l.quantity) > 0 && String(l.lotNumber || '').trim())
-              .map((l) => ({
-                lotNumber: String(l.lotNumber).trim(),
-                expiryDate: l.expiryDate || null,
-                quantity: Number(l.quantity),
-              }))
-          : [];
+      ...(isDelivery
+        ? {
+            validateDeliveryCustomer: actionMode !== 'DRAFT',
+            deliveryDate: formData.deliveryDate || undefined,
+            expectedDeliveryDate: formData.expectedDeliveryDate || undefined,
+            deliveryType: formData.deliveryType,
+            deliveryMode: formData.deliveryMode,
+            customerReference: formData.customerReference,
+            notes: formData.notes,
+            isInterState: placeOfSupply.isInterState,
+            shippingCharge: Number(shippingCharge) || 0,
+            otherCharges: Number(otherCharges) || 0,
+            discountTotal: Number(discountTotal) || 0,
+            dispatchDetails: formData.dispatchDetails,
+            customer: formData.customer,
+          }
+        : {}),
+      items: formData.items.map((i) => {
+        const prodObj = products.find((p) => p._id === i.product);
+        const cleanSerials =
+          prodObj?.trackingMode === 'SERIAL'
+            ? (i.serialNumbers || []).map((s) => String(s || '').trim()).filter(Boolean)
+            : [];
+        const cleanLots =
+          prodObj?.trackingMode === 'LOT_BATCH'
+            ? (i.lotAllocations || [])
+                .filter((l) => Number(l.quantity) > 0 && String(l.lotNumber || '').trim())
+                .map((l) => ({
+                  lotNumber: String(l.lotNumber).trim(),
+                  expiryDate: l.expiryDate || null,
+                  quantity: Number(l.quantity),
+                }))
+            : [];
         return {
           product: i.product,
           quantity: Number(i.quantity),
-          unitCost: Number(i.unitCost || 0),
+          ...(isDelivery
+            ? {
+                unitPrice: Number(i.unitPrice || 0),
+                taxRate: Number(i.taxRate ?? 18),
+                discount: Number(i.discount || 0),
+                hsnCode: i.hsnCode || prodObj?.hsnCode || '',
+                sku: i.sku || prodObj?.sku || '',
+              }
+            : {
+                unitCost: Number(i.unitCost || 0),
+              }),
           ...(cleanSerials.length > 0 ? { serialNumbers: cleanSerials } : {}),
-          ...(cleanLots.length > 0 ? { lotAllocations: cleanLots } : {})
+          ...(cleanLots.length > 0 ? { lotAllocations: cleanLots } : {}),
         };
-      })
+      }),
     };
 
     if (type === 'RECEIPT' || type === 'TRANSFER' || type === 'ADJUSTMENT') {
@@ -496,14 +655,8 @@ const OperationForm = ({ type, title, backLink }) => {
     }
     if (type === 'DELIVERY') {
       payload.sourceWarehouse = formData.sourceWarehouse;
-      payload.customer = formData.customer;
     } else if (type === 'TRANSFER') {
       payload.sourceWarehouse = formData.sourceWarehouse;
-    }
-    if (type === 'TRANSFER' && formData.sourceWarehouse === formData.destinationWarehouse) {
-      setError('Source and destination warehouses must be different.');
-      setLoading(false);
-      return;
     }
 
     let createdOpId = pendingSubmission?.operationId || null;
@@ -513,16 +666,22 @@ const OperationForm = ({ type, title, backLink }) => {
         createdOpId = opRes.data._id;
       }
 
-      if (type === 'DELIVERY' && deliverAndBill) {
-        // Automatically dispatch goods (deduct physical warehouse stock) and generate tax invoice
-        await api.post(`/invoices/from-delivery/${createdOpId}`, {
+      if (isDelivery && actionMode === 'CONFIRM_BILL') {
+        const invRes = await api.post(`/invoices/from-delivery/${createdOpId}`, {
           dispatchGoods: true,
-          isInterState,
-          customer: formData.customer
+          isInterState: placeOfSupply.isInterState,
+          shippingCharge: Number(shippingCharge) || 0,
+          otherCharges: Number(otherCharges) || 0,
+          discountTotal: Number(discountTotal) || 0,
+          autoRoundOff,
+          customer: formData.customer,
         });
-        toast.success(`Goods Dispatched & Tax Invoice Generated for #${createdOpId.slice(-6).toUpperCase()}!`);
+        toast.success(`Delivery confirmed & Invoice ${invRes.data?.invoiceNumber || ''} issued!`);
+      } else if (isDelivery && actionMode === 'CONFIRM') {
+        await api.post(`/inventory/operations/${createdOpId}/validate`);
+        toast.success('Delivery confirmed & stock deducted!');
       } else {
-        toast.success(type === 'DELIVERY' ? 'Delivery draft order saved!' : 'Operation saved!');
+        toast.success(isDelivery ? 'Delivery Order saved as draft (stock unchanged).' : 'Operation saved!');
       }
 
       setPendingSubmission(null);
@@ -535,11 +694,11 @@ const OperationForm = ({ type, title, backLink }) => {
         setPendingSubmission({ idempotencyKey: submissionKey, operationId: createdOpId, timedOut: parsed.isTimeout });
       }
       focusFirstError(parsed.fieldErrors, formRef);
-      setLoading(false);
+      setLoadingAction(null);
     }
   };
 
-  if (fetching) return <div className="p-8 text-center text-gray-500">Loading form...</div>;
+  if (fetching) return <div className="p-8 text-center text-espresso-500">Loading form...</div>;
   if (loadError) {
     return (
       <LoadErrorState
@@ -552,22 +711,30 @@ const OperationForm = ({ type, title, backLink }) => {
   }
 
   return (
-    <div className="max-w-4xl mx-auto space-y-6">
+    <div className="max-w-5xl mx-auto space-y-6 pb-12">
       <div className="flex justify-between items-center">
-        <h1 className="text-2xl sm:text-3xl font-extrabold text-espresso-900 tracking-tight">
-          New {title}
-        </h1>
+        <div>
+          <h1 className="text-2xl sm:text-3xl font-extrabold text-espresso-900 tracking-tight">
+            {isDelivery ? 'New Delivery Order' : `New ${title}`}
+          </h1>
+          {isDelivery && (
+            <p className="text-xs text-espresso-500 mt-0.5">
+              Prepare customer fulfillment, verify available stock, and optionally issue an invoice.
+            </p>
+          )}
+        </div>
         <button
+          type="button"
           onClick={() => navigate(backLink)}
           className="text-espresso-600 hover:text-espresso-900 font-semibold text-sm"
         >
-          Cancel
+          Back
         </button>
       </div>
 
       {error && (
         <div className="bg-red-50 text-red-700 p-4 rounded-2xl border border-red-200 space-y-2">
-          <p className="text-sm font-medium">{error}</p>
+          <p className="text-sm font-semibold">{error}</p>
           {pendingSubmission && (
             <button
               type="button"
@@ -582,301 +749,247 @@ const OperationForm = ({ type, title, backLink }) => {
         </div>
       )}
 
-      <form ref={formRef} noValidate onSubmit={handleSubmit} className="bg-[#FFFDF9] rounded-3xl shadow-editorial border border-espresso-200 overflow-hidden">
+      <form
+        ref={formRef}
+        noValidate
+        onSubmit={(e) => {
+          e.preventDefault();
+          executeSubmission(isDelivery ? 'CONFIRM_BILL' : 'DRAFT');
+        }}
+        className="bg-[#FFFDF9] rounded-3xl shadow-editorial border border-espresso-200 overflow-hidden"
+      >
         <div className="p-6 sm:p-8 space-y-6">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            {(type === 'DELIVERY' || type === 'TRANSFER') && (
-              <div>
-                <label className="block text-sm font-semibold text-espresso-800 mb-1.5">Source Warehouse *</label>
-                <select
-                  name="sourceWarehouse"
-                  required
-                  className={`w-full border rounded-xl bg-white shadow-2xs focus:outline-none focus:ring-2 p-2.5 text-espresso-900 ${fieldErrors.sourceWarehouse ? 'border-red-400 focus:ring-red-100' : 'border-espresso-200 focus:border-brand-600 focus:ring-brand-100'}`}
-                  value={formData.sourceWarehouse}
-                  onChange={(e) => { setFieldErrors((p) => ({ ...p, sourceWarehouse: undefined })); setFormData({...formData, sourceWarehouse: e.target.value}); }}
-                >
-                  <option value="">Select Source</option>
-                  {warehouses.map(w => (
-                    <option key={w._id} value={w._id}>{w.name}</option>
-                  ))}
-                </select>
-                {fieldErrors.sourceWarehouse && <p className="mt-1 text-xs font-medium text-red-600">{fieldErrors.sourceWarehouse}</p>}
-              </div>
-            )}
-
-            {(type === 'RECEIPT' || type === 'TRANSFER' || type === 'ADJUSTMENT') && (
-              <div>
-                <label className="block text-sm font-semibold text-espresso-800 mb-1.5">Destination Warehouse *</label>
-                <select
-                  name="destinationWarehouse"
-                  required
-                  className={`w-full border rounded-xl bg-white shadow-2xs focus:outline-none focus:ring-2 p-2.5 text-espresso-900 ${fieldErrors.destinationWarehouse ? 'border-red-400 focus:ring-red-100' : 'border-espresso-200 focus:border-brand-600 focus:ring-brand-100'}`}
-                  value={formData.destinationWarehouse}
-                  onChange={(e) => { setFieldErrors((p) => ({ ...p, destinationWarehouse: undefined })); setFormData({...formData, destinationWarehouse: e.target.value}); }}
-                >
-                  <option value="">Select Destination</option>
-                  {warehouses.map(w => (
-                    <option key={w._id} value={w._id}>{w.name}</option>
-                  ))}
-                </select>
-                {fieldErrors.destinationWarehouse && <p className="mt-1 text-xs font-medium text-red-600">{fieldErrors.destinationWarehouse}</p>}
-              </div>
-            )}
-          </div>
-
-          {/* Recipient Company Details for Outbound Deliveries */}
-          {type === 'DELIVERY' && (
-            <div className="bg-espresso-50/80 p-5 rounded-2xl border border-espresso-200 space-y-4">
-              <div className="flex items-center justify-between">
-                <h3 className="text-sm font-bold text-espresso-900 flex items-center gap-2">
-                  <Building2 size={16} className="text-brand-600" />
-                  Recipient / Client Company Details (Billed To)
+          {/* SECTION A — DELIVERY INFORMATION (OR STANDARD WAREHOUSE SELECTOR) */}
+          {isDelivery ? (
+            <div className="bg-espresso-50/70 p-4 sm:p-5 rounded-2xl border border-espresso-200 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-xs font-black uppercase tracking-wider text-espresso-800 flex items-center gap-2">
+                  <ClipboardList size={15} className="text-brand-600" />
+                  Delivery Information
                 </h3>
-                <span className="text-[11px] text-espresso-500 font-medium">* Required for GST Bill Generation</span>
+                <span className="text-[11px] font-mono font-bold text-espresso-500 bg-white px-2.5 py-0.5 rounded-lg border border-espresso-200">
+                  Delivery Ref: Auto-generated on save (DO/FY)
+                </span>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 text-xs">
                 <div>
-                  <label className="block text-xs font-semibold text-espresso-700 mb-1">Client Company Name *</label>
-                  <input
-                    type="text"
+                  <label className="block text-[11px] font-bold text-espresso-700 mb-1">Source Warehouse *</label>
+                  <select
+                    name="sourceWarehouse"
                     required
-                    placeholder="e.g. Tata Motors Ltd or Reliance Retail"
-                    value={formData.customer.companyName}
-                    onChange={(e) => setFormData({
-                      ...formData,
-                      customer: { ...formData.customer, companyName: e.target.value }
-                    })}
-                    className="w-full border border-espresso-200 bg-white rounded-xl p-2 text-xs focus:outline-none focus:ring-2 focus:ring-brand-100 focus:border-brand-600 font-semibold text-espresso-900"
+                    value={formData.sourceWarehouse}
+                    onChange={(e) => {
+                      setFieldErrors((p) => ({ ...p, sourceWarehouse: undefined }));
+                      setFormData({ ...formData, sourceWarehouse: e.target.value });
+                    }}
+                    className={`w-full border rounded-xl bg-white p-2 text-xs font-semibold text-espresso-900 ${
+                      fieldErrors.sourceWarehouse ? 'border-red-400' : 'border-espresso-200'
+                    }`}
+                  >
+                    <option value="">Select Source Warehouse</option>
+                    {warehouses.map((w) => (
+                      <option key={w._id} value={w._id}>
+                        {w.name} ({w.code})
+                      </option>
+                    ))}
+                  </select>
+                  {fieldErrors.sourceWarehouse && (
+                    <p className="mt-1 text-[11px] font-semibold text-red-600">{fieldErrors.sourceWarehouse}</p>
+                  )}
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold text-espresso-700 mb-1">Delivery Date *</label>
+                  <input
+                    type="date"
+                    value={formData.deliveryDate}
+                    onChange={(e) => setFormData({ ...formData, deliveryDate: e.target.value })}
+                    className="w-full border border-espresso-200 rounded-xl bg-white p-2 text-xs font-mono"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-espresso-700 mb-1">Contact Person / Attn</label>
+                  <label className="block text-[11px] font-bold text-espresso-700 mb-1">Expected Delivery Date</label>
+                  <input
+                    type="date"
+                    value={formData.expectedDeliveryDate}
+                    onChange={(e) => setFormData({ ...formData, expectedDeliveryDate: e.target.value })}
+                    className="w-full border border-espresso-200 rounded-xl bg-white p-2 text-xs font-mono"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold text-espresso-700 mb-1">Delivery Mode *</label>
+                  <select
+                    value={formData.deliveryMode}
+                    onChange={(e) => setFormData({ ...formData, deliveryMode: e.target.value })}
+                    className="w-full border border-espresso-200 rounded-xl bg-white p-2 text-xs font-semibold text-espresso-900"
+                  >
+                    <option value="SHIPPING">Road / Transport Shipping</option>
+                    <option value="COURIER">Courier / Parcel Dispatch</option>
+                    <option value="SELF_TRANSPORT">Own Fleet Delivery</option>
+                    <option value="PICKUP">Customer Counter Pickup</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold text-espresso-700 mb-1">Delivery Type</label>
+                  <select
+                    value={formData.deliveryType}
+                    onChange={(e) => setFormData({ ...formData, deliveryType: e.target.value })}
+                    className="w-full border border-espresso-200 rounded-xl bg-white p-2 text-xs font-semibold text-espresso-900"
+                  >
+                    <option value="SALES">Standard Sales Order</option>
+                    <option value="REPLACEMENT">Replacement / Exchange</option>
+                    <option value="SAMPLE">Sample Dispatch</option>
+                    <option value="WARRANTY">Warranty Replacement</option>
+                    <option value="OTHER">Other Commercial Dispatch</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold text-espresso-700 mb-1">Customer PO / Reference</label>
                   <input
                     type="text"
-                    placeholder="e.g. Rajesh Sharma"
-                    value={formData.customer.name}
-                    onChange={(e) => setFormData({
-                      ...formData,
-                      customer: { ...formData.customer, name: e.target.value }
-                    })}
-                    className="w-full border border-espresso-200 bg-white rounded-xl p-2 text-xs focus:outline-none focus:ring-2 focus:ring-brand-100 focus:border-brand-600"
+                    placeholder="e.g. PO-MTR-2026-41"
+                    value={formData.customerReference}
+                    onChange={(e) => setFormData({ ...formData, customerReference: e.target.value })}
+                    className="w-full border border-espresso-200 rounded-xl bg-white p-2 text-xs font-mono"
                   />
                 </div>
 
-                <div>
-                  <label className="block text-xs font-semibold text-espresso-700 mb-1">Company GSTIN</label>
-                  <input
-                    type="text"
-                    placeholder="e.g. 27ABCDE1234F1Z5"
-                    value={formData.customer.gstin}
-                    onChange={(e) => setFormData({
-                      ...formData,
-                      customer: { ...formData.customer, gstin: e.target.value.toUpperCase() }
-                    })}
-                    className="w-full border border-espresso-200 bg-white rounded-xl p-2 text-xs font-mono uppercase focus:outline-none focus:ring-2 focus:ring-brand-100 focus:border-brand-600 text-brand-700 font-bold"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Phone Number</label>
-                  <input
-                    type="text"
-                    placeholder="e.g. +91 98765 43210"
-                    value={formData.customer.phone}
-                    onChange={(e) => setFormData({
-                      ...formData,
-                      customer: { ...formData.customer, phone: e.target.value }
-                    })}
-                    className="w-full border border-slate-300 rounded-lg p-2 text-xs focus:ring-indigo-500 focus:border-indigo-500"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Email Address</label>
-                  <input
-                    type="email"
-                    placeholder="e.g. accounts@client.com"
-                    value={formData.customer.email}
-                    onChange={(e) => setFormData({
-                      ...formData,
-                      customer: { ...formData.customer, email: e.target.value }
-                    })}
-                    className="w-full border border-slate-300 rounded-lg p-2 text-xs focus:ring-indigo-500 focus:border-indigo-500"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">City & State</label>
-                  <input
-                    type="text"
-                    placeholder="e.g. Mumbai, Maharashtra"
-                    value={formData.customer.address.city}
-                    onChange={(e) => setFormData({
-                      ...formData,
-                      customer: {
-                        ...formData.customer,
-                        address: {
-                          ...formData.customer.address,
-                          city: e.target.value,
-                          state: e.target.value
+                {formData.deliveryMode !== 'PICKUP' && (
+                  <>
+                    <div>
+                      <label className="block text-[11px] font-bold text-espresso-700 mb-1">Transporter / Carrier</label>
+                      <input
+                        type="text"
+                        placeholder="e.g. VRL Logistics"
+                        value={formData.dispatchDetails.transporterName}
+                        onChange={(e) =>
+                          setFormData({
+                            ...formData,
+                            dispatchDetails: { ...formData.dispatchDetails, transporterName: e.target.value },
+                          })
                         }
-                      }
-                    })}
-                    className="w-full border border-slate-300 rounded-lg p-2 text-xs focus:ring-indigo-500 focus:border-indigo-500"
-                  />
-                </div>
+                        className="w-full border border-espresso-200 rounded-xl bg-white p-2 text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-espresso-700 mb-1">Vehicle / LR Number</label>
+                      <input
+                        type="text"
+                        placeholder="e.g. DL-01-AB-1234"
+                        value={formData.dispatchDetails.vehicleNumber}
+                        onChange={(e) =>
+                          setFormData({
+                            ...formData,
+                            dispatchDetails: { ...formData.dispatchDetails, vehicleNumber: e.target.value.toUpperCase() },
+                          })
+                        }
+                        className="w-full border border-espresso-200 rounded-xl bg-white p-2 text-xs font-mono uppercase"
+                      />
+                    </div>
+                  </>
+                )}
 
-                <div className="sm:col-span-2">
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Delivery / Street Address</label>
+                <div className="sm:col-span-2 lg:col-span-4">
+                  <label className="block text-[11px] font-bold text-espresso-700 mb-1">Internal Delivery Notes (Optional)</label>
                   <input
                     type="text"
-                    placeholder="e.g. Plot 14, MIDC Industrial Area, Phase 1"
-                    value={formData.customer.address.street}
-                    onChange={(e) => setFormData({
-                      ...formData,
-                      customer: {
-                        ...formData.customer,
-                        address: {
-                          ...formData.customer.address,
-                          street: e.target.value
-                        }
-                      }
-                    })}
-                    className="w-full border border-slate-300 rounded-lg p-2 text-xs focus:ring-indigo-500 focus:border-indigo-500"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Pincode</label>
-                  <input
-                    type="text"
-                    placeholder="e.g. 400001"
-                    value={formData.customer.address.pincode}
-                    onChange={(e) => setFormData({
-                      ...formData,
-                      customer: {
-                        ...formData.customer,
-                        address: {
-                          ...formData.customer.address,
-                          pincode: e.target.value
-                        }
-                      }
-                    })}
-                    className="w-full border border-slate-300 rounded-lg p-2 text-xs font-mono focus:ring-indigo-500 focus:border-indigo-500"
+                    placeholder="Packing instructions, gate timings, special handling..."
+                    value={formData.notes}
+                    onChange={(e) => setFormData({ ...formData, notes: e.target.value })}
+                    className="w-full border border-espresso-200 rounded-xl bg-white p-2 text-xs"
                   />
                 </div>
               </div>
             </div>
-          )}
-
-          {/* Fulfillment & Invoicing Mode for Outbound Deliveries */}
-          {type === 'DELIVERY' && (
-            <div className="bg-indigo-50/70 p-4 sm:p-5 rounded-2xl border border-indigo-200/80 space-y-3">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <Truck size={17} className="text-indigo-600" />
-                  <h4 className="text-xs font-black uppercase tracking-wider text-indigo-950">
-                    Delivery Fulfillment & Invoicing Mode
-                  </h4>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              {type === 'TRANSFER' && (
+                <div>
+                  <label className="block text-sm font-semibold text-espresso-800 mb-1.5">Source Warehouse *</label>
+                  <select
+                    name="sourceWarehouse"
+                    required
+                    className={`w-full border rounded-xl bg-white shadow-2xs focus:outline-none focus:ring-2 p-2.5 text-espresso-900 ${
+                      fieldErrors.sourceWarehouse ? 'border-red-400 focus:ring-red-100' : 'border-espresso-200 focus:border-brand-600 focus:ring-brand-100'
+                    }`}
+                    value={formData.sourceWarehouse}
+                    onChange={(e) => {
+                      setFieldErrors((p) => ({ ...p, sourceWarehouse: undefined }));
+                      setFormData({ ...formData, sourceWarehouse: e.target.value });
+                    }}
+                  >
+                    <option value="">Select Source</option>
+                    {warehouses.map((w) => (
+                      <option key={w._id} value={w._id}>
+                        {w.name}
+                      </option>
+                    ))}
+                  </select>
+                  {fieldErrors.sourceWarehouse && <p className="mt-1 text-xs font-medium text-red-600">{fieldErrors.sourceWarehouse}</p>}
                 </div>
-                <span className="text-[11px] font-bold text-indigo-700 bg-indigo-100/70 px-2 py-0.5 rounded-full">
-                  Real-Time Dispatch
-                </span>
-              </div>
+              )}
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                <label className={`p-3 rounded-xl border cursor-pointer transition-all flex items-start gap-2.5 ${
-                  deliverAndBill 
-                    ? 'bg-white border-indigo-500 shadow-sm ring-1 ring-indigo-500' 
-                    : 'bg-white/60 border-slate-200 hover:bg-white'
-                }`}>
-                  <input
-                    type="radio"
-                    name="deliveryMode"
-                    checked={deliverAndBill}
-                    onChange={() => setDeliverAndBill(true)}
-                    className="mt-0.5 text-indigo-600 focus:ring-indigo-500"
-                  />
-                  <div>
-                    <strong className="text-slate-900 block flex items-center gap-1 font-bold">
-                      <Receipt size={13} className="text-indigo-600" /> Deliver Goods & Generate Bill (Recommended)
-                    </strong>
-                    <span className="text-[11px] text-slate-500 leading-snug block mt-0.5">
-                      Verifies available on-hand inventory, immediately deducts warehouse stock, and issues the official GST Tax Invoice.
-                    </span>
-                  </div>
-                </label>
-
-                <label className={`p-3 rounded-xl border cursor-pointer transition-all flex items-start gap-2.5 ${
-                  !deliverAndBill 
-                    ? 'bg-white border-slate-500 shadow-sm ring-1 ring-slate-500' 
-                    : 'bg-white/60 border-slate-200 hover:bg-white'
-                }`}>
-                  <input
-                    type="radio"
-                    name="deliveryMode"
-                    checked={!deliverAndBill}
-                    onChange={() => setDeliverAndBill(false)}
-                    className="mt-0.5 text-slate-600 focus:ring-slate-500"
-                  />
-                  <div>
-                    <strong className="text-slate-900 block font-bold">Save as Delivery Order Draft</strong>
-                    <span className="text-[11px] text-slate-500 leading-snug block mt-0.5">
-                      Logs the delivery schedule without deducting physical stock or generating customer bills yet.
-                    </span>
-                  </div>
-                </label>
-              </div>
-
-              {deliverAndBill && (
-                <div className="pt-2 border-t border-indigo-100 flex items-center gap-2">
-                  <input
-                    type="checkbox"
-                    id="isInterStateDelivery"
-                    checked={isInterState}
-                    onChange={(e) => setIsInterState(e.target.checked)}
-                    className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 h-4 w-4"
-                  />
-                  <label htmlFor="isInterStateDelivery" className="text-xs font-semibold text-slate-700 cursor-pointer">
-                    Inter-State Supply (Apply IGST 18% instead of Intra-State CGST+SGST)
-                  </label>
+              {(type === 'RECEIPT' || type === 'TRANSFER' || type === 'ADJUSTMENT') && (
+                <div>
+                  <label className="block text-sm font-semibold text-espresso-800 mb-1.5">Destination Warehouse *</label>
+                  <select
+                    name="destinationWarehouse"
+                    required
+                    className={`w-full border rounded-xl bg-white shadow-2xs focus:outline-none focus:ring-2 p-2.5 text-espresso-900 ${
+                      fieldErrors.destinationWarehouse ? 'border-red-400 focus:ring-red-100' : 'border-espresso-200 focus:border-brand-600 focus:ring-brand-100'
+                    }`}
+                    value={formData.destinationWarehouse}
+                    onChange={(e) => {
+                      setFieldErrors((p) => ({ ...p, destinationWarehouse: undefined }));
+                      setFormData({ ...formData, destinationWarehouse: e.target.value });
+                    }}
+                  >
+                    <option value="">Select Destination</option>
+                    {warehouses.map((w) => (
+                      <option key={w._id} value={w._id}>
+                        {w.name}
+                      </option>
+                    ))}
+                  </select>
+                  {fieldErrors.destinationWarehouse && <p className="mt-1 text-xs font-medium text-red-600">{fieldErrors.destinationWarehouse}</p>}
                 </div>
               )}
             </div>
           )}
 
-          <div className="mt-8">
-            <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
-              <h3 className="text-lg font-medium text-gray-900">Line Items</h3>
-              <div className="flex items-center gap-2 w-full sm:w-96">
-                <div className="relative flex-1">
-                  <Barcode size={16} className="absolute left-3 top-2.5 text-gray-400" />
-                  <input
-                    type="text"
-                    data-testid="operation-barcode-input"
-                    placeholder="Scan or enter barcode / SKU..."
-                    value={barcodeScan}
-                    onChange={(e) => setBarcodeScan(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
-                        e.preventDefault();
-                        handleBarcodeScanAdd();
-                      }
-                    }}
-                    className="w-full pl-9 pr-3 py-2 text-xs border border-indigo-200 rounded-lg bg-indigo-50/40 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500 font-mono"
-                  />
-                </div>
-                <button
-                  type="button"
-                  onClick={handleBarcodeScanAdd}
-                  className="px-3 py-2 text-xs font-bold bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 shrink-0"
-                >
-                  Scan Add
-                </button>
-              </div>
+          {/* SECTIONS B, C, D — CUSTOMER, BILLING & SHIPPING FOR DELIVERIES */}
+          {isDelivery && (
+            <CustomerAddressSection
+              customer={formData.customer}
+              onChange={(nextCust) => setFormData({ ...formData, customer: nextCust })}
+              fieldErrors={fieldErrors}
+              setFieldErrors={setFieldErrors}
+              showShipping
+              deliveryMode={formData.deliveryMode}
+            />
+          )}
+
+          {/* SECTION E — LINE ITEMS */}
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h3 className="text-sm font-black uppercase tracking-wider text-espresso-800 flex items-center gap-2">
+                <Package size={16} className="text-brand-600" />
+                {isDelivery ? 'Product Line Items & Commercial Rates' : 'Line Items'}
+              </h3>
+              <BarcodeScanInput
+                products={products}
+                onMatchProduct={handleBarcodeMatchProduct}
+                placeholder="Scan barcode or enter exact SKU..."
+              />
             </div>
+
+            {fieldErrors.items && <p className="text-xs font-semibold text-red-600">{fieldErrors.items}</p>}
+
             <div className="space-y-4">
               {formData.items.map((item, index) => {
                 const selectedProd = products.find((p) => p._id === item.product);
@@ -887,364 +1000,648 @@ const OperationForm = ({ type, title, backLink }) => {
                 const sourceSerialOptions = availableSerials[item.product] || [];
                 const lineFefo = fefoSuggestions[index];
                 const targetQty = Math.max(1, Math.floor(Number(item.quantity) || 0));
+                const stockInfo = stockMap[item.product] || { onHand: 0, reserved: 0, available: 0 };
+                const lineCalc = isDelivery ? calculateInvoiceLine(item) : null;
 
                 return (
-                <div key={index} className="p-4 border rounded-lg bg-gray-50 space-y-3">
-                  <div className="flex flex-wrap items-end gap-4">
-                  <div className="flex-1 min-w-[200px]">
-                    <label className="block text-sm font-medium text-gray-700 mb-1">
-                      Product
-                      {isSerial && <span className="ml-1 text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-700">Serial Tracked</span>}
-                      {isLotBatch && <span className="ml-1 text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-purple-100 text-purple-700">Lot / Expiry (FEFO)</span>}
-                    </label>
-                    <select
-                      required
-                      className="w-full border border-gray-300 rounded-lg shadow-sm focus:ring-indigo-500 focus:border-indigo-500 p-2 bg-white"
-                      value={item.product}
-                      onChange={(e) => handleProductChange(index, e.target.value)}
-                    >
-                      <option value="">Select Product</option>
-                      {products.map(p => (
-                        <option key={p._id} value={p._id}>
-                          {p.name}
-                          {p.variantAttributes?.length ? ` (${p.variantAttributes.map(a => `${a.name}: ${a.value}`).join(', ')})` : ''}
-                          {` — ${p.sku}`}
-                          {p.barcode ? ` [${p.barcode}]` : ''}
-                          {p.trackingMode === 'SERIAL' ? ' [Serial]' : p.trackingMode === 'LOT_BATCH' ? ' [Lot/Expiry]' : ''}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  {(type === 'DELIVERY' || type === 'TRANSFER') && item.product && (
-                    <div className="w-32">
-                      <label className="block text-sm font-medium text-gray-700 mb-1">Available</label>
-                      <div className={`p-2 rounded-lg text-xs font-mono font-bold text-center border ${
-                        (stockLevels[item.product] || 0) >= Number(item.quantity)
-                          ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                          : 'bg-rose-50 text-rose-800 border-rose-200 animate-pulse'
-                      }`}>
-                        {stockLevels[item.product] ?? 0} units
-                      </div>
-                    </div>
-                  )}
-
-                  {(type === 'DELIVERY' || type === 'RECEIPT') && (
-                    <div className="w-32">
-                      <label className="block text-sm font-medium text-gray-700 mb-1">Unit Cost/Rate (₹)</label>
-                      <input
-                        type="number"
-                        min="0"
-                        step="0.01"
-                        className="w-full border border-gray-300 rounded-lg shadow-sm focus:ring-indigo-500 focus:border-indigo-500 p-2 font-mono bg-white"
-                        value={item.unitCost || 0}
-                        onChange={(e) => {
-                          const newItems = [...formData.items];
-                          newItems[index].unitCost = Number(e.target.value);
-                          setFormData({ ...formData, items: newItems });
-                        }}
-                      />
-                    </div>
-                  )}
-                  
-                  {type === 'ADJUSTMENT' && (
-                    <div className="w-32">
-                      <label className="block text-sm font-medium text-gray-700 mb-1">System Qty</label>
-                      <input
-                        type="number"
-                        disabled
-                        className="w-full border border-gray-300 rounded-lg shadow-sm bg-gray-100 p-2"
-                        value={item.currentQty}
-                      />
-                    </div>
-                  )}
-
-                  <div className="w-32">
-                    <label className="block text-sm font-medium text-gray-700 mb-1">
-                      {type === 'ADJUSTMENT' ? 'Counted Qty' : 'Quantity'}
-                      {selectedProd?.unitOfMeasure ? ` (${selectedProd.unitOfMeasure})` : ''}
-                    </label>
-                    <input
-                      type="number"
-                      min={type === 'ADJUSTMENT' ? '0' : (isFractional ? '0.001' : '1')}
-                      step={qtyStep}
-                      required
-                      className="w-full border border-gray-300 rounded-lg shadow-sm focus:ring-indigo-500 focus:border-indigo-500 p-2 bg-white"
-                      value={item.quantity}
-                      onChange={(e) => handleQuantityChange(index, e.target.value)}
-                    />
-                  </div>
-
-                  {type === 'ADJUSTMENT' && (
-                    <div className="w-32">
-                      <label className="block text-sm font-medium text-gray-700 mb-1">Delta</label>
-                      <input
-                        type="number"
-                        disabled
-                        className="w-full border border-gray-300 rounded-lg shadow-sm bg-gray-100 p-2"
-                        value={Number(item.quantity) - item.currentQty}
-                      />
-                    </div>
-                  )}
-
-                  <button
-                    type="button"
-                    onClick={() => removeItem(index)}
-                    className="p-2 text-red-600 hover:text-red-900 bg-white border border-red-200 rounded-lg hover:bg-red-50"
-                  >
-                    <Trash2 size={20} />
-                  </button>
-                  </div>
-
-                  {/* Serial Number Capture on Receipt */}
-                  {isSerial && type === 'RECEIPT' && (
-                    <div className="bg-white border border-indigo-200 rounded-lg p-3 space-y-2">
-                      <div className="flex items-center justify-between text-xs">
-                        <span className="font-bold text-indigo-900 flex items-center gap-1.5">
-                          <Hash size={13} /> Enter {targetQty} unique serial number(s)
-                        </span>
-                        <span className="font-mono text-gray-500">
-                          {(item.serialNumbers || []).filter((s) => String(s || '').trim()).length} / {targetQty} entered
-                        </span>
-                      </div>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2">
-                        {Array.from({ length: targetQty }).map((_, sIdx) => (
-                          <input
-                            key={sIdx}
-                            type="text"
-                            required
-                            placeholder={`Serial #${sIdx + 1} (e.g. PHN-00${sIdx + 1})`}
-                            value={(item.serialNumbers || [])[sIdx] || ''}
-                            onChange={(e) => handleReceiptSerialChange(index, sIdx, e.target.value)}
-                            className="border border-gray-300 rounded px-2.5 py-1.5 text-xs font-mono focus:ring-2 focus:ring-indigo-500"
-                          />
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Serial Number Selection on Transfer / Delivery */}
-                  {isSerial && (type === 'TRANSFER' || type === 'DELIVERY') && (
-                    <div className="bg-white border border-indigo-200 rounded-lg p-3 space-y-2">
-                      <div className="flex items-center justify-between text-xs">
-                        <span className="font-bold text-indigo-900 flex items-center gap-1.5">
-                          <Hash size={13} /> Select {targetQty} available serial(s) at source warehouse
-                        </span>
-                        <span className={`font-mono font-bold ${
-                          (item.serialNumbers || []).length === targetQty ? 'text-emerald-700' : 'text-amber-700'
-                        }`}>
-                          {(item.serialNumbers || []).length} / {targetQty} selected
-                        </span>
-                      </div>
-
-                      {!formData.sourceWarehouse ? (
-                        <p className="text-xs text-gray-500 italic">Select a source warehouse first to load available serials.</p>
-                      ) : sourceSerialOptions.length === 0 ? (
-                        <p className="text-xs text-rose-600 font-semibold">No available in-stock serial numbers found at this source warehouse.</p>
-                      ) : (
-                        <div className="flex flex-wrap gap-2">
-                          {sourceSerialOptions.map((unit) => {
-                            const checked = (item.serialNumbers || []).includes(unit.serialNumber);
-                            return (
-                              <label
-                                key={unit._id}
-                                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs font-mono cursor-pointer transition-all ${
-                                  checked
-                                    ? 'bg-indigo-600 text-white border-indigo-600 font-bold'
-                                    : 'bg-gray-50 text-gray-800 border-gray-300 hover:border-indigo-400'
-                                }`}
-                              >
-                                <input
-                                  type="checkbox"
-                                  checked={checked}
-                                  onChange={() => handleToggleAvailableSerial(index, unit.serialNumber)}
-                                  className="sr-only"
-                                />
-                                {unit.serialNumber}
-                              </label>
-                            );
-                          })}
-                        </div>
-                      )}
-                    </div>
-                  )}
-
-                  {/* Lot & Expiry Capture on Receipt */}
-                  {isLotBatch && type === 'RECEIPT' && (
-                    <div className="bg-white border border-purple-200 rounded-lg p-3 space-y-2.5">
-                      <div className="flex items-center justify-between text-xs">
-                        <span className="font-bold text-purple-900 flex items-center gap-1.5">
-                          <Layers size={13} /> Supplier Lot Number(s) & Expiry Date(s)
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => handleAddReceiptLot(index)}
-                          className="text-[11px] font-bold bg-purple-50 text-purple-700 border border-purple-200 px-2.5 py-1 rounded-md hover:bg-purple-100"
+                  <div key={index} className="p-4 border border-espresso-200 rounded-2xl bg-espresso-50/40 space-y-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
+                      <div className={isDelivery ? 'sm:col-span-4' : 'sm:col-span-5'}>
+                        <label className="block text-[11px] font-bold text-espresso-700 mb-1">
+                          Product *
+                          {isSerial && (
+                            <span className="ml-1 text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-brand-100 text-brand-700">
+                              Serial
+                            </span>
+                          )}
+                          {isLotBatch && (
+                            <span className="ml-1 text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-purple-100 text-purple-700">
+                              Lot / FEFO
+                            </span>
+                          )}
+                        </label>
+                        <select
+                          required
+                          className="w-full border border-espresso-200 rounded-xl p-2 text-xs bg-white font-semibold text-espresso-900"
+                          value={item.product}
+                          onChange={(e) => handleProductChange(index, e.target.value)}
                         >
-                          + Add Another Lot in This Order
-                        </button>
-                      </div>
-                      <div className="space-y-2">
-                        {(item.lotAllocations || []).map((alloc, lIdx) => (
-                          <div key={lIdx} className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
-                            <div className="sm:col-span-5">
-                              <input
-                                type="text"
-                                required
-                                placeholder="Supplier Lot # (e.g. LOT-2026-A)"
-                                value={alloc.lotNumber}
-                                onChange={(e) => handleReceiptLotChange(index, lIdx, 'lotNumber', e.target.value)}
-                                className="w-full border border-gray-300 rounded px-2.5 py-1.5 text-xs font-mono"
-                              />
-                            </div>
-                            <div className="sm:col-span-4">
-                              <input
-                                type="date"
-                                required
-                                value={alloc.expiryDate ? String(alloc.expiryDate).slice(0, 10) : ''}
-                                onChange={(e) => handleReceiptLotChange(index, lIdx, 'expiryDate', e.target.value)}
-                                className="w-full border border-gray-300 rounded px-2.5 py-1.5 text-xs"
-                              />
-                            </div>
-                            <div className="sm:col-span-2">
-                              <input
-                                type="number"
-                                min={isFractional ? '0.001' : '1'}
-                                step={qtyStep}
-                                required
-                                placeholder="Qty"
-                                value={alloc.quantity}
-                                onChange={(e) => handleReceiptLotChange(index, lIdx, 'quantity', e.target.value)}
-                                className="w-full border border-gray-300 rounded px-2.5 py-1.5 text-xs font-mono"
-                              />
-                            </div>
-                            <div className="sm:col-span-1 text-right">
-                              {(item.lotAllocations || []).length > 1 && (
-                                <button
-                                  type="button"
-                                  onClick={() => handleRemoveReceiptLot(index, lIdx)}
-                                  className="text-red-500 hover:text-red-700 p-1"
-                                >
-                                  <Trash2 size={15} />
-                                </button>
-                              )}
-                            </div>
+                          <option value="">Select Product</option>
+                          {products.map((p) => (
+                            <option key={p._id} value={p._id}>
+                              {p.name}
+                              {p.variantAttributes?.length
+                                ? ` (${p.variantAttributes.map((a) => `${a.name}: ${a.value}`).join(', ')})`
+                                : ''}
+                              {` — ${p.sku}`}
+                              {isDelivery ? ` • ₹${p.prices?.[0]?.amount || 0}` : ''}
+                            </option>
+                          ))}
+                        </select>
+                        {isDelivery && selectedProd && (
+                          <div className="mt-1 flex flex-wrap gap-2 text-[10px] font-mono text-espresso-500">
+                            <span>SKU: {selectedProd.sku}</span>
+                            {selectedProd.barcode && <span>Barcode: {selectedProd.barcode}</span>}
+                            {selectedProd.hsnCode && <span>HSN: {selectedProd.hsnCode}</span>}
                           </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
-                  {/* FEFO Suggestion & Lot Picking on Transfer / Delivery */}
-                  {isLotBatch && (type === 'TRANSFER' || type === 'DELIVERY') && (
-                    <div className="bg-white border border-purple-200 rounded-lg p-3 space-y-2.5 text-xs">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="font-bold text-purple-900 flex items-center gap-1.5">
-                          <Calendar size={13} /> FEFO Physical Lot Picking (Earliest Eligible Expiry First)
-                        </span>
-                        {formData.sourceWarehouse && (
-                          <button
-                            type="button"
-                            onClick={() => fetchFefoSuggestion(index, item.product, item.quantity, formData.sourceWarehouse)}
-                            className="text-[11px] font-bold bg-purple-50 text-purple-700 border border-purple-200 px-2.5 py-1 rounded-md hover:bg-purple-100"
-                          >
-                            Apply FEFO Suggestion
-                          </button>
                         )}
                       </div>
 
-                      {!formData.sourceWarehouse ? (
-                        <p className="text-gray-500 italic">Select a source warehouse first to calculate earliest-expiry FEFO picks.</p>
-                      ) : !lineFefo ? (
-                        <p className="text-gray-400">Checking available lots...</p>
+                      {(type === 'DELIVERY' || type === 'TRANSFER') && item.product && (
+                        <div className="sm:col-span-2">
+                          <label className="block text-[11px] font-bold text-espresso-700 mb-1">Available Stock</label>
+                          <div
+                            className={`p-2 rounded-xl text-[11px] font-mono font-bold text-center border ${
+                              stockInfo.available >= Number(item.quantity)
+                                ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                                : 'bg-rose-50 text-rose-800 border-rose-200'
+                            }`}
+                          >
+                            {stockInfo.available} {selectedProd?.unitOfMeasure || 'Units'}
+                            {stockInfo.reserved > 0 && (
+                              <span className="block text-[9px] font-normal text-espresso-500">
+                                ({stockInfo.reserved} reserved)
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      )}
+
+                      {isDelivery ? (
+                        <>
+                          <div className="sm:col-span-1">
+                            <label className="block text-[11px] font-bold text-espresso-700 mb-1">Qty</label>
+                            <input
+                              type="number"
+                              min={isFractional ? '0.001' : '1'}
+                              step={qtyStep}
+                              required
+                              className="w-full border border-espresso-200 rounded-xl p-2 text-xs font-mono bg-white text-center font-bold"
+                              value={item.quantity}
+                              onChange={(e) => handleQuantityChange(index, e.target.value)}
+                            />
+                          </div>
+                          <div className="sm:col-span-2">
+                            <label className="block text-[11px] font-bold text-espresso-700 mb-1">Selling Rate (₹)</label>
+                            <input
+                              type="number"
+                              min="0"
+                              step="0.01"
+                              required
+                              className="w-full border border-espresso-200 rounded-xl p-2 text-xs font-mono bg-white text-right font-bold"
+                              value={item.unitPrice ?? 0}
+                              onChange={(e) => {
+                                const newItems = [...formData.items];
+                                newItems[index].unitPrice = Number(e.target.value);
+                                setFormData({ ...formData, items: newItems });
+                              }}
+                            />
+                          </div>
+                          <div className="sm:col-span-1">
+                            <label className="block text-[11px] font-bold text-espresso-700 mb-1">Disc %</label>
+                            <input
+                              type="number"
+                              min="0"
+                              max="100"
+                              step="0.01"
+                              className="w-full border border-espresso-200 rounded-xl p-2 text-xs font-mono bg-white text-right"
+                              value={item.discount ?? 0}
+                              onChange={(e) => {
+                                const newItems = [...formData.items];
+                                newItems[index].discount = Number(e.target.value);
+                                setFormData({ ...formData, items: newItems });
+                              }}
+                            />
+                          </div>
+                          <div className="sm:col-span-1">
+                            <label className="block text-[11px] font-bold text-espresso-700 mb-1">GST %</label>
+                            <select
+                              value={item.taxRate ?? 18}
+                              onChange={(e) => {
+                                const newItems = [...formData.items];
+                                newItems[index].taxRate = Number(e.target.value);
+                                setFormData({ ...formData, items: newItems });
+                              }}
+                              className="w-full border border-espresso-200 rounded-xl p-2 text-xs font-mono bg-white"
+                            >
+                              {[0, 5, 12, 18, 28].map((r) => (
+                                <option key={r} value={r}>
+                                  {r}%
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                          <div className="sm:col-span-1 flex items-center justify-between gap-2 pb-1">
+                            <div className="text-right font-mono font-bold text-xs text-espresso-900">
+                              <span className="block text-[9px] font-sans text-espresso-400">Total</span>
+                              {formatINR(lineCalc?.lineTotal || 0)}
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => removeItem(index)}
+                              className="p-1.5 text-rose-600 hover:bg-rose-50 rounded-lg"
+                              aria-label="Remove item"
+                            >
+                              <Trash2 size={16} />
+                            </button>
+                          </div>
+                        </>
                       ) : (
                         <>
-                          <div className="p-2.5 rounded-lg bg-purple-50/70 border border-purple-100 text-[11px] text-purple-950">
-                            {lineFefo.explanation}
+                          {type === 'RECEIPT' && (
+                            <div className="sm:col-span-2">
+                              <label className="block text-[11px] font-bold text-espresso-700 mb-1">Unit Cost (₹)</label>
+                              <input
+                                type="number"
+                                min="0"
+                                step="0.01"
+                                className="w-full border border-espresso-200 rounded-xl p-2 text-xs font-mono bg-white"
+                                value={item.unitCost || 0}
+                                onChange={(e) => {
+                                  const newItems = [...formData.items];
+                                  newItems[index].unitCost = Number(e.target.value);
+                                  setFormData({ ...formData, items: newItems });
+                                }}
+                              />
+                            </div>
+                          )}
+
+                          {type === 'ADJUSTMENT' && (
+                            <div className="sm:col-span-2">
+                              <label className="block text-[11px] font-bold text-espresso-700 mb-1">System Qty</label>
+                              <input
+                                type="number"
+                                disabled
+                                className="w-full border border-espresso-200 rounded-xl bg-espresso-100 p-2 text-xs font-mono"
+                                value={item.currentQty}
+                              />
+                            </div>
+                          )}
+
+                          <div className="sm:col-span-2">
+                            <label className="block text-[11px] font-bold text-espresso-700 mb-1">
+                              {type === 'ADJUSTMENT' ? 'Counted Qty' : 'Quantity'}
+                              {selectedProd?.unitOfMeasure ? ` (${selectedProd.unitOfMeasure})` : ''}
+                            </label>
+                            <input
+                              type="number"
+                              min={type === 'ADJUSTMENT' ? '0' : isFractional ? '0.001' : '1'}
+                              step={qtyStep}
+                              required
+                              className="w-full border border-espresso-200 rounded-xl p-2 text-xs font-mono bg-white"
+                              value={item.quantity}
+                              onChange={(e) => handleQuantityChange(index, e.target.value)}
+                            />
                           </div>
-                          {lineFefo.eligibleLots?.length > 0 && (
-                            <div className="space-y-1.5">
-                              {lineFefo.eligibleLots.map((lot, idxLot) => {
-                                const allocated = (item.lotAllocations || []).find(
-                                  (a) => a.lotNumber.toUpperCase() === lot.lotNumber.toUpperCase()
-                                );
-                                return (
-                                  <div key={lot._id} className="flex items-center justify-between gap-2 p-2 rounded border border-gray-200 bg-gray-50/60">
-                                    <div>
-                                      <span className="font-mono font-bold text-gray-900">{lot.lotNumber}</span>
-                                      {idxLot === 0 && (
-                                        <span className="ml-1.5 text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800">
-                                          FEFO #1 Earliest Expiry
-                                        </span>
-                                      )}
-                                      <span className="ml-2 text-gray-500">
-                                        Exp: {lot.expiryDate ? new Date(lot.expiryDate).toISOString().slice(0, 10) : 'None'} • Avail: <b>{lot.quantity}</b>
-                                      </span>
-                                    </div>
-                                    <input
-                                      type="number"
-                                      min="0"
-                                      max={lot.quantity}
-                                      value={allocated?.quantity || 0}
-                                      onChange={(e) => handleOutboundLotQtyChange(index, lot, e.target.value)}
-                                      className="w-20 border border-gray-300 rounded px-2 py-1 font-mono bg-white text-right"
-                                    />
-                                  </div>
-                                );
-                              })}
+
+                          {type === 'ADJUSTMENT' && (
+                            <div className="sm:col-span-2">
+                              <label className="block text-[11px] font-bold text-espresso-700 mb-1">Delta</label>
+                              <input
+                                type="number"
+                                disabled
+                                className="w-full border border-espresso-200 rounded-xl bg-espresso-100 p-2 text-xs font-mono"
+                                value={Number(item.quantity) - item.currentQty}
+                              />
                             </div>
                           )}
-                          {lineFefo.expiredLots?.length > 0 && (
-                            <div className="text-[11px] text-rose-700 bg-rose-50 border border-rose-200 rounded p-2">
-                              Excluded Expired Lots: {lineFefo.expiredLots.map((l) => `${l.lotNumber} (exp ${new Date(l.expiryDate).toISOString().slice(0, 10)})`).join(', ')}
-                            </div>
-                          )}
+
+                          <div className="sm:col-span-1 flex justify-end">
+                            <button
+                              type="button"
+                              onClick={() => removeItem(index)}
+                              className="p-2 text-red-600 hover:bg-red-50 bg-white border border-red-200 rounded-xl"
+                            >
+                              <Trash2 size={16} />
+                            </button>
+                          </div>
                         </>
                       )}
                     </div>
-                  )}
-                </div>
+
+                    {/* Serial Number Capture on Receipt */}
+                    {isSerial && type === 'RECEIPT' && (
+                      <div className="bg-white border border-indigo-200 rounded-xl p-3 space-y-2">
+                        <div className="flex items-center justify-between text-xs">
+                          <span className="font-bold text-indigo-900 flex items-center gap-1.5">
+                            <Hash size={13} /> Enter {targetQty} unique serial number(s)
+                          </span>
+                          <span className="font-mono text-gray-500">
+                            {(item.serialNumbers || []).filter((s) => String(s || '').trim()).length} / {targetQty} entered
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2">
+                          {Array.from({ length: targetQty }).map((_, sIdx) => (
+                            <input
+                              key={sIdx}
+                              type="text"
+                              required
+                              placeholder={`Serial #${sIdx + 1}`}
+                              value={(item.serialNumbers || [])[sIdx] || ''}
+                              onChange={(e) => handleReceiptSerialChange(index, sIdx, e.target.value)}
+                              className="border border-gray-300 rounded-lg px-2.5 py-1.5 text-xs font-mono"
+                            />
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Serial Number Selection on Transfer / Delivery */}
+                    {isSerial && (type === 'TRANSFER' || type === 'DELIVERY') && (
+                      <div className="bg-white border border-espresso-200 rounded-xl p-3 space-y-2">
+                        <div className="flex items-center justify-between text-xs">
+                          <span className="font-bold text-espresso-900 flex items-center gap-1.5">
+                            <Hash size={13} /> Select {targetQty} available serial(s) at source warehouse
+                          </span>
+                          <span
+                            className={`font-mono font-bold ${
+                              (item.serialNumbers || []).length === targetQty ? 'text-emerald-700' : 'text-amber-700'
+                            }`}
+                          >
+                            {(item.serialNumbers || []).length} / {targetQty} selected
+                          </span>
+                        </div>
+                        {!formData.sourceWarehouse ? (
+                          <p className="text-xs text-espresso-500 italic">Select a source warehouse first.</p>
+                        ) : sourceSerialOptions.length === 0 ? (
+                          <p className="text-xs text-rose-600 font-semibold">No in-stock serial numbers found at this warehouse.</p>
+                        ) : (
+                          <div className="flex flex-wrap gap-2">
+                            {sourceSerialOptions.map((unit) => {
+                              const checked = (item.serialNumbers || []).includes(unit.serialNumber);
+                              return (
+                                <label
+                                  key={unit._id}
+                                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs font-mono cursor-pointer transition-all ${
+                                    checked
+                                      ? 'bg-brand-600 text-cream border-brand-600 font-bold'
+                                      : 'bg-espresso-50 text-espresso-800 border-espresso-200'
+                                  }`}
+                                >
+                                  <input
+                                    type="checkbox"
+                                    checked={checked}
+                                    onChange={() => handleToggleAvailableSerial(index, unit.serialNumber)}
+                                    className="sr-only"
+                                  />
+                                  {unit.serialNumber}
+                                </label>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Lot & Expiry Capture on Receipt */}
+                    {isLotBatch && type === 'RECEIPT' && (
+                      <div className="bg-white border border-purple-200 rounded-xl p-3 space-y-2.5">
+                        <div className="flex items-center justify-between text-xs">
+                          <span className="font-bold text-purple-900 flex items-center gap-1.5">
+                            <Layers size={13} /> Supplier Lot Number(s) & Expiry Date(s)
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => handleAddReceiptLot(index)}
+                            className="text-[11px] font-bold bg-purple-50 text-purple-700 border border-purple-200 px-2.5 py-1 rounded-md hover:bg-purple-100"
+                          >
+                            + Add Lot
+                          </button>
+                        </div>
+                        <div className="space-y-2">
+                          {(item.lotAllocations || []).map((alloc, lIdx) => (
+                            <div key={lIdx} className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
+                              <div className="sm:col-span-5">
+                                <input
+                                  type="text"
+                                  required
+                                  placeholder="Supplier Lot #"
+                                  value={alloc.lotNumber}
+                                  onChange={(e) => handleReceiptLotChange(index, lIdx, 'lotNumber', e.target.value)}
+                                  className="w-full border border-gray-300 rounded px-2.5 py-1.5 text-xs font-mono"
+                                />
+                              </div>
+                              <div className="sm:col-span-4">
+                                <input
+                                  type="date"
+                                  required
+                                  value={alloc.expiryDate ? String(alloc.expiryDate).slice(0, 10) : ''}
+                                  onChange={(e) => handleReceiptLotChange(index, lIdx, 'expiryDate', e.target.value)}
+                                  className="w-full border border-gray-300 rounded px-2.5 py-1.5 text-xs"
+                                />
+                              </div>
+                              <div className="sm:col-span-2">
+                                <input
+                                  type="number"
+                                  min={isFractional ? '0.001' : '1'}
+                                  step={qtyStep}
+                                  required
+                                  value={alloc.quantity}
+                                  onChange={(e) => handleReceiptLotChange(index, lIdx, 'quantity', e.target.value)}
+                                  className="w-full border border-gray-300 rounded px-2.5 py-1.5 text-xs font-mono"
+                                />
+                              </div>
+                              <div className="sm:col-span-1 text-right">
+                                {(item.lotAllocations || []).length > 1 && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleRemoveReceiptLot(index, lIdx)}
+                                    className="text-red-500 hover:text-red-700 p-1"
+                                  >
+                                    <Trash2 size={15} />
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* FEFO Lot Picking */}
+                    {isLotBatch && (type === 'TRANSFER' || type === 'DELIVERY') && (
+                      <div className="bg-white border border-purple-200 rounded-xl p-3 space-y-2.5 text-xs">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="font-bold text-purple-900 flex items-center gap-1.5">
+                            <Calendar size={13} /> FEFO Physical Lot Picking (Earliest Eligible Expiry First)
+                          </span>
+                          {formData.sourceWarehouse && (
+                            <button
+                              type="button"
+                              onClick={() => fetchFefoSuggestion(index, item.product, item.quantity, formData.sourceWarehouse)}
+                              className="text-[11px] font-bold bg-purple-50 text-purple-700 border border-purple-200 px-2.5 py-1 rounded-md"
+                            >
+                              Apply FEFO Suggestion
+                            </button>
+                          )}
+                        </div>
+                        {!formData.sourceWarehouse ? (
+                          <p className="text-gray-500 italic">Select a source warehouse first.</p>
+                        ) : !lineFefo ? (
+                          <p className="text-gray-400">Checking available lots...</p>
+                        ) : (
+                          <>
+                            <div className="p-2.5 rounded-lg bg-purple-50/70 border border-purple-100 text-[11px] text-purple-950">
+                              {lineFefo.explanation}
+                            </div>
+                            {lineFefo.eligibleLots?.map((lot, idxLot) => {
+                              const allocated = (item.lotAllocations || []).find(
+                                (a) => a.lotNumber.toUpperCase() === lot.lotNumber.toUpperCase()
+                              );
+                              return (
+                                <div key={lot._id} className="flex items-center justify-between gap-2 p-2 rounded border border-gray-200 bg-gray-50/60">
+                                  <div>
+                                    <span className="font-mono font-bold text-gray-900">{lot.lotNumber}</span>
+                                    {idxLot === 0 && (
+                                      <span className="ml-1.5 text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800">
+                                        FEFO #1
+                                      </span>
+                                    )}
+                                    <span className="ml-2 text-gray-500">
+                                      Exp: {lot.expiryDate ? new Date(lot.expiryDate).toISOString().slice(0, 10) : 'None'} • Avail: <b>{lot.quantity}</b>
+                                    </span>
+                                  </div>
+                                  <input
+                                    type="number"
+                                    min="0"
+                                    max={lot.quantity}
+                                    value={allocated?.quantity || 0}
+                                    onChange={(e) => handleOutboundLotQtyChange(index, lot, e.target.value)}
+                                    className="w-20 border border-gray-300 rounded px-2 py-1 font-mono bg-white text-right"
+                                  />
+                                </div>
+                              );
+                            })}
+                          </>
+                        )}
+                      </div>
+                    )}
+                  </div>
                 );
               })}
             </div>
-            
+
             <button
               type="button"
               onClick={addItem}
-              className="mt-4 flex items-center gap-2 text-brand-600 font-bold hover:text-brand-700"
+              className="inline-flex items-center gap-2 text-xs font-bold text-brand-700 bg-brand-50 hover:bg-brand-100 px-3.5 py-2 rounded-xl border border-brand-200"
             >
-              <Plus size={20} /> Add Line Item
+              <Plus size={15} /> Add Product Row
             </button>
           </div>
+
+          {/* SECTION F — DYNAMIC ORDER SUMMARY FOR DELIVERIES */}
+          {isDelivery && (
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 pt-2 border-t border-espresso-200">
+              <div className="bg-espresso-50/60 p-4 sm:p-5 rounded-2xl border border-espresso-200 space-y-3 text-xs">
+                <h4 className="text-xs font-black uppercase tracking-wider text-espresso-800">
+                  Tax Mode & Order Charges
+                </h4>
+                <div className="flex flex-wrap items-center justify-between gap-2 bg-white p-3 rounded-xl border border-espresso-200">
+                  <div>
+                    <div className="font-bold text-espresso-900">
+                      Place of Supply: {placeOfSupply.placeOfSupplyName || 'Intra-State'}
+                      {placeOfSupply.placeOfSupplyCode ? ` (${placeOfSupply.placeOfSupplyCode})` : ''}
+                    </div>
+                    <div className="text-[11px] text-espresso-500">
+                      {placeOfSupply.isInterState
+                        ? 'Inter-State GST (IGST applied)'
+                        : placeOfSupply.useUtgst
+                        ? 'Union Territory Supply (CGST + UTGST applied)'
+                        : 'Intra-State Supply (CGST + SGST applied)'}
+                    </div>
+                  </div>
+                  <label className="inline-flex items-center gap-2 font-bold text-espresso-800 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={placeOfSupply.isInterState}
+                      onChange={(e) => setIsInterStateOverride(e.target.checked)}
+                      className="rounded border-espresso-300 text-brand-600 focus:ring-brand-500"
+                    />
+                    Force IGST
+                  </label>
+                </div>
+
+                <div className="grid grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-[11px] font-bold text-espresso-700 mb-1">Shipping (₹)</label>
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={shippingCharge}
+                      onChange={(e) => setShippingCharge(e.target.value)}
+                      className="w-full px-3 py-1.5 border border-espresso-200 rounded-xl bg-white font-mono text-right"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-espresso-700 mb-1">Other Charges (₹)</label>
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={otherCharges}
+                      onChange={(e) => setOtherCharges(e.target.value)}
+                      className="w-full px-3 py-1.5 border border-espresso-200 rounded-xl bg-white font-mono text-right"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-espresso-700 mb-1">Extra Discount (₹)</label>
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={discountTotal}
+                      onChange={(e) => setDiscountTotal(e.target.value)}
+                      className="w-full px-3 py-1.5 border border-espresso-200 rounded-xl bg-white font-mono text-right"
+                    />
+                  </div>
+                </div>
+
+                <label className="flex items-center gap-2 text-xs font-semibold text-espresso-700 cursor-pointer pt-1">
+                  <input
+                    type="checkbox"
+                    checked={autoRoundOff}
+                    onChange={(e) => setAutoRoundOff(e.target.checked)}
+                    className="rounded border-espresso-300 text-brand-600 focus:ring-brand-500"
+                  />
+                  Auto round-off Grand Total to nearest Rupee
+                </label>
+              </div>
+
+              <div className="bg-espresso-50 p-5 rounded-2xl border border-espresso-200 space-y-2 text-xs">
+                <div className="flex justify-between text-espresso-600">
+                  <span>Selected Lines / Quantities:</span>
+                  <span className="font-mono font-bold text-espresso-900">
+                    {formData.items.filter((i) => i.product).length} line(s)
+                    {unitQuantityGroups.length > 0
+                      ? ` • ${unitQuantityGroups.map(([u, q]) => `${q} ${u}`).join(', ')}`
+                      : ''}
+                  </span>
+                </div>
+                <div className="flex justify-between text-espresso-700">
+                  <span>Taxable Subtotal:</span>
+                  <span className="font-mono font-bold">{formatINR(orderTotals.subtotal)}</span>
+                </div>
+                {placeOfSupply.isInterState ? (
+                  <div className="flex justify-between text-espresso-700">
+                    <span>IGST:</span>
+                    <span className="font-mono font-bold">{formatINR(orderTotals.igst)}</span>
+                  </div>
+                ) : (
+                  <>
+                    <div className="flex justify-between text-espresso-700">
+                      <span>CGST:</span>
+                      <span className="font-mono font-bold">{formatINR(orderTotals.cgst)}</span>
+                    </div>
+                    <div className="flex justify-between text-espresso-700">
+                      <span>{placeOfSupply.useUtgst ? 'UTGST' : 'SGST'}:</span>
+                      <span className="font-mono font-bold">
+                        {formatINR(placeOfSupply.useUtgst ? orderTotals.utgst : orderTotals.sgst)}
+                      </span>
+                    </div>
+                  </>
+                )}
+                {orderTotals.shippingCharge > 0 && (
+                  <div className="flex justify-between text-espresso-700">
+                    <span>Shipping Charges:</span>
+                    <span className="font-mono">{formatINR(orderTotals.shippingCharge)}</span>
+                  </div>
+                )}
+                {orderTotals.otherCharges > 0 && (
+                  <div className="flex justify-between text-espresso-700">
+                    <span>Other Charges:</span>
+                    <span className="font-mono">{formatINR(orderTotals.otherCharges)}</span>
+                  </div>
+                )}
+                {orderTotals.discountTotal > 0 && (
+                  <div className="flex justify-between text-emerald-700">
+                    <span>Order Discount:</span>
+                    <span className="font-mono">- {formatINR(orderTotals.discountTotal)}</span>
+                  </div>
+                )}
+                {orderTotals.roundOff !== 0 && (
+                  <div className="flex justify-between text-espresso-500">
+                    <span>Round-off:</span>
+                    <span className="font-mono">{orderTotals.roundOff > 0 ? '+' : ''}{formatINR(orderTotals.roundOff)}</span>
+                  </div>
+                )}
+                <div className="border-t-2 border-espresso-900 pt-2.5 flex justify-between items-baseline">
+                  <span className="text-sm font-black text-espresso-900">Grand Total:</span>
+                  <span className="text-xl font-black text-brand-700 font-mono">
+                    {formatINR(orderTotals.grandTotal)}
+                  </span>
+                </div>
+              </div>
+            </div>
+          )}
         </div>
 
-        <div className="bg-espresso-50/70 px-6 sm:px-8 py-4 flex justify-end gap-3 border-t border-espresso-200">
-          <button
-            type="button"
-            onClick={() => navigate(backLink)}
-            className="px-4 py-2 border border-espresso-200 rounded-xl text-espresso-700 bg-white hover:bg-espresso-50 font-semibold text-sm transition-colors"
-          >
-            Cancel
-          </button>
-          <button
-            type="submit"
-            disabled={loading}
-            className={`px-6 py-2 rounded-xl text-cream font-bold text-sm transition-all shadow-sm flex items-center gap-2 disabled:opacity-70 ${
-              type === 'DELIVERY' && deliverAndBill
-                ? 'bg-brand-600 hover:bg-brand-700 shadow-terracotta'
-                : 'bg-espresso-900 hover:bg-espresso-800'
-            }`}
-          >
-            {loading ? 'Processing...' : (
-              type === 'DELIVERY' && deliverAndBill ? (
-                <>
-                  <Truck size={16} /> Deliver Goods & Generate Bill
-                </>
-              ) : (
-                'Save Draft'
-              )
-            )}
-          </button>
+        {/* SECTION G — ACTIONS */}
+        <div className="bg-espresso-50/80 px-6 sm:px-8 py-4 border-t border-espresso-200 space-y-3">
+          {isDelivery ? (
+            <>
+              <div className="flex flex-wrap items-center justify-end gap-3">
+                <button
+                  type="button"
+                  onClick={() => navigate(backLink)}
+                  className="px-4 py-2 border border-espresso-200 rounded-xl text-espresso-700 bg-white hover:bg-espresso-50 font-semibold text-xs sm:text-sm"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={Boolean(loadingAction)}
+                  onClick={() => executeSubmission('DRAFT')}
+                  className="px-4 py-2 border border-espresso-300 rounded-xl text-espresso-900 bg-white hover:bg-espresso-100 font-bold text-xs sm:text-sm inline-flex items-center gap-1.5 disabled:opacity-60"
+                >
+                  <Save size={15} />
+                  {loadingAction === 'DRAFT' ? 'Saving Draft...' : 'Save as Draft'}
+                </button>
+                <button
+                  type="button"
+                  disabled={Boolean(loadingAction)}
+                  onClick={() => executeSubmission('CONFIRM')}
+                  className="px-4 py-2 rounded-xl bg-espresso-900 hover:bg-espresso-800 text-cream font-bold text-xs sm:text-sm inline-flex items-center gap-1.5 disabled:opacity-60"
+                >
+                  <FileCheck2 size={15} />
+                  {loadingAction === 'CONFIRM' ? 'Confirming...' : 'Confirm Delivery'}
+                </button>
+                <button
+                  type="submit"
+                  disabled={Boolean(loadingAction)}
+                  className="px-5 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-cream font-bold text-xs sm:text-sm shadow-terracotta inline-flex items-center gap-1.5 disabled:opacity-60"
+                >
+                  <Receipt size={15} />
+                  {loadingAction === 'CONFIRM_BILL'
+                    ? 'Confirming & Billing...'
+                    : 'Confirm Delivery & Generate Invoice'}
+                </button>
+              </div>
+              <p className="text-[11px] text-espresso-500 text-right">
+                <b>Save as Draft:</b> Does not deduct stock.{' '}
+                <b>Confirm Delivery:</b> Deducts stock once without issuing an invoice.{' '}
+                <b>Confirm Delivery & Generate Invoice:</b> Deducts stock once and creates the invoice atomically.
+              </p>
+            </>
+          ) : (
+            <div className="flex justify-end gap-3">
+              <button
+                type="button"
+                onClick={() => navigate(backLink)}
+                className="px-4 py-2 border border-espresso-200 rounded-xl text-espresso-700 bg-white hover:bg-espresso-50 font-semibold text-sm"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={Boolean(loadingAction)}
+                className="px-6 py-2 rounded-xl bg-espresso-900 hover:bg-espresso-800 text-cream font-bold text-sm disabled:opacity-70"
+              >
+                {loadingAction ? 'Saving...' : 'Save Draft'}
+              </button>
+            </div>
+          )}
         </div>
       </form>
     </div>

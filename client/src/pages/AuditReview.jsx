@@ -93,7 +93,7 @@ const AuditReview = () => {
       }
     }
 
-    if (!window.confirm("Approve this smart audit session? This will post immutable double-entry ledger adjustment records and reconcile physical stock.")) {
+    if (!window.confirm("Approve this stock count session? This will post immutable ledger adjustment records and reconcile physical stock.")) {
       return;
     }
 
@@ -169,21 +169,21 @@ const AuditReview = () => {
           <button
             onClick={() => navigate('/audits')}
             className="p-2 text-espresso-400 hover:text-espresso-800 hover:bg-espresso-100 rounded-xl transition-colors"
-            title="Back to Audits"
+            title="Back to Stock Counting"
           >
             <ArrowLeft size={20} />
           </button>
           <div>
             <div className="flex items-center gap-2.5">
               <h1 className="text-2xl sm:text-3xl font-extrabold text-espresso-900 tracking-tight">
-                Audit Review: AUD-{audit?._id?.slice(-6).toUpperCase()}
+                Stock Count Review: AUD-{audit?._id?.slice(-6).toUpperCase()}
               </h1>
               <span className={`px-2.5 py-1 rounded-full text-xs font-extrabold border ${getStatusBadge(audit?.status)}`}>
                 {audit?.status}
               </span>
             </div>
             <p className="text-xs sm:text-sm text-espresso-500 mt-0.5">
-              Physical inventory variance analysis and ledger reconciliation dashboard.
+              Verify physical inventory and resolve stock differences.
             </p>
           </div>
         </div>

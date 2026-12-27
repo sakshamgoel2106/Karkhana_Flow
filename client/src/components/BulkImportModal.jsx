@@ -18,9 +18,6 @@ const PRODUCT_SAMPLE = [
     "Category": "Apparel",
     "Price": 1299,
     "CostPrice": 650,
-    "LeadTimeDays": 5,
-    "SafetyStockDays": 3,
-    "MinOrderQuantity": 5,
     "UnitOfMeasure": "Pieces",
     "ReorderLevel": 10,
     "Description": "Base cotton shirt product"
@@ -35,9 +32,6 @@ const PRODUCT_SAMPLE = [
     "Category": "Apparel",
     "Price": 1299,
     "CostPrice": 650,
-    "LeadTimeDays": 5,
-    "SafetyStockDays": 3,
-    "MinOrderQuantity": 5,
     "UnitOfMeasure": "Pieces",
     "ReorderLevel": 10,
     "Description": "Blue cotton shirt Medium variant"
@@ -52,9 +46,6 @@ const PRODUCT_SAMPLE = [
     "Category": "Apparel",
     "Price": 1299,
     "CostPrice": 650,
-    "LeadTimeDays": 5,
-    "SafetyStockDays": 3,
-    "MinOrderQuantity": 5,
     "UnitOfMeasure": "Pieces",
     "ReorderLevel": 10,
     "Description": "Blue cotton shirt Large variant"
@@ -69,9 +60,6 @@ const PRODUCT_SAMPLE = [
     "Category": "Engineering",
     "Price": 18500,
     "CostPrice": 13200,
-    "LeadTimeDays": 5,
-    "SafetyStockDays": 3,
-    "MinOrderQuantity": 2,
     "UnitOfMeasure": "Units",
     "ReorderLevel": 10,
     "Description": "High-torque brushless motor for automation cells"
@@ -82,6 +70,13 @@ const WAREHOUSE_SAMPLE = [
   {
     "Name": "Pune Chakan Logistics Park",
     "Code": "PUN-01",
+    "WarehouseType": "DISTRIBUTION",
+    "Country": "India",
+    "State": "Maharashtra",
+    "City": "Pune",
+    "PostalCode": "410501",
+    "AddressLine1": "Chakan MIDC Phase 2",
+    "ContactNumber": "+91 9823012345",
     "Location": "Chakan MIDC Phase 2, Pune, Maharashtra",
     "TransitLeadTimeDays": 1,
     "TransferCostPerUnit": 2.5,
@@ -90,14 +85,28 @@ const WAREHOUSE_SAMPLE = [
   {
     "Name": "Ahmedabad Changodar Hub",
     "Code": "AMD-01",
+    "WarehouseType": "REGIONAL",
+    "Country": "India",
+    "State": "Gujarat",
+    "City": "Ahmedabad",
+    "PostalCode": "382213",
+    "AddressLine1": "Changodar Industrial Area",
+    "ContactNumber": "+91 9825012345",
     "Location": "Changodar Industrial Area, Ahmedabad, Gujarat",
-    "TransitLeadTimeDays": 2,
-    "TransferCostPerUnit": 3.0,
+    "TransitLeadTimeDays": 0,
+    "TransferCostPerUnit": 0,
     "IsActive": true
   },
   {
     "Name": "Kolkata Dankuni Central DC",
-    "Code": "CCU-01",
+    "Code": "",
+    "WarehouseType": "MAIN",
+    "Country": "India",
+    "State": "West Bengal",
+    "City": "Kolkata",
+    "PostalCode": "712311",
+    "AddressLine1": "Dankuni Logistics Complex",
+    "ContactNumber": "",
     "Location": "Dankuni Logistics Complex, Kolkata, West Bengal",
     "TransitLeadTimeDays": 3,
     "TransferCostPerUnit": 4.5,
@@ -151,9 +160,6 @@ export default function BulkImportModal({ isOpen, onClose, entityType = 'product
       const trackingMode = (n.trackingmode || n.tracking || 'QUANTITY').toString().trim().toUpperCase();
       const price = Number(n.price || n.sellingprice || n.amount || n.unitprice || 0);
       const costPrice = Number(n.costprice || n.cost || n.buyprice || price * 0.7);
-      const leadTimeDays = Number(n.leadtimedays || n.leadtime || 4);
-      const safetyStockDays = Number(n.safetystockdays || n.safetystock || 3);
-      const minOrderQuantity = Number(n.minorderquantity || n.moq || n.minorderqty || 1);
       const reorderLevel = Number(n.reorderlevel || n.reorderpoint || 0);
       const category = n.category || 'General';
       const unitOfMeasure = n.unitofmeasure || n.uom || n.unit || 'Units';
@@ -213,9 +219,6 @@ export default function BulkImportModal({ isOpen, onClose, entityType = 'product
         category,
         price,
         costPrice,
-        leadTimeDays,
-        safetyStockDays,
-        minOrderQuantity,
         unitOfMeasure,
         reorderLevel,
         description,
@@ -223,20 +226,57 @@ export default function BulkImportModal({ isOpen, onClose, entityType = 'product
         errors
       };
     } else {
-      const name = n.name || n.warehousename || n.facilityname || '';
+      const name = (n.name || n.warehousename || n.facilityname || '').toString().trim().replace(/\s+/g, ' ');
       const code = (n.code || n.warehousecode || n.hubcode || '').toString().trim().toUpperCase();
-      const location = n.location || n.city || n.address || '';
-      const transitLeadTimeDays = Number(n.transitleadtimedays || n.transitleadtime || n.leadtime || 1);
-      const transferCostPerUnit = Number(n.transfercostperunit || n.transfercost || n.costperunit || 2);
-      const isActive = n.isactive !== undefined ? String(n.isactive).toLowerCase() !== 'false' : true;
+      const warehouseType = (n.warehousetype || n.type || 'OTHER').toString().trim().toUpperCase();
+      const country = (n.country || 'India').toString().trim();
+      const state = (n.state || '').toString().trim();
+      const city = (n.city || '').toString().trim();
+      const postalCode = (n.postalcode || n.pincode || n.zip || '').toString().trim();
+      const addressLine1 = (n.addressline1 || n.address || '').toString().trim();
+      const addressLine2 = (n.addressline2 || '').toString().trim();
+      const contactNumber = (n.contactnumber || n.phone || '').toString().trim();
+      const location = (n.location || n.formattedlocation || '').toString().trim();
+
+      const rawLead = n.transitleadtimedays ?? n.transitleadtime ?? n.leadtime;
+      const transitLeadTimeDays =
+        rawLead !== undefined && rawLead !== '' ? Number(rawLead) : 1;
+
+      const rawCost = n.transfercostperunit ?? n.transfercost ?? n.costperunit;
+      const transferCostPerUnit =
+        rawCost !== undefined && rawCost !== '' ? Number(rawCost) : 2;
+
+      const rawActive = n.isactive ?? n.status;
+      let isActive = true;
+      let activeValid = true;
+      if (rawActive !== undefined && rawActive !== '') {
+        const cleanBool = String(rawActive).trim().toLowerCase();
+        if (['true', '1', 'yes', 'active'].includes(cleanBool)) isActive = true;
+        else if (['false', '0', 'no', 'inactive'].includes(cleanBool)) isActive = false;
+        else activeValid = false;
+      }
 
       const errors = [];
-      if (!name) errors.push('Warehouse name is required');
-      if (!code) errors.push('Facility code is required');
+      if (!name || name.length < 2) errors.push('Warehouse name is required (min 2 chars)');
+      if (!Number.isFinite(transitLeadTimeDays) || !Number.isInteger(transitLeadTimeDays) || transitLeadTimeDays < 0) {
+        errors.push('TransitLeadTimeDays must be 0 or a positive integer');
+      }
+      if (!Number.isFinite(transferCostPerUnit) || transferCostPerUnit < 0) {
+        errors.push('TransferCostPerUnit must be 0 or positive');
+      }
+      if (!activeValid) errors.push('IsActive must be true or false');
 
       return {
         name,
         code,
+        warehouseType,
+        country,
+        state,
+        city,
+        postalCode,
+        addressLine1,
+        addressLine2,
+        contactNumber,
         location,
         transitLeadTimeDays,
         transferCostPerUnit,

@@ -1,609 +1,968 @@
-import React, { useState, useEffect } from 'react';
-import { 
-  Users, UserPlus, Shield, Building2, MapPin, CheckCircle, 
-  XCircle, Clock, Trash2, Copy, Check, AlertTriangle, RefreshCw, X,
-  ShieldAlert, ShieldCheck, Info, ChevronDown, ChevronUp, Lock, Sparkles
+import React, { useState, useEffect, useMemo } from 'react';
+import {
+  Users, UserPlus, Mail, Shield, Building2, MapPin, CheckCircle2, XCircle,
+  Clock, Trash2, Copy, Check, RefreshCw, X, Search, MoreVertical, Edit3,
+  Send, History, Eye, Ban, AlertTriangle, ChevronRight, Lock, UserCheck
 } from 'lucide-react';
-import { useAuth } from '../context/AuthContext';
-import api from '../lib/api';
 import toast from 'react-hot-toast';
+import { useAuth } from '../context/AuthContext';
+import api, { parseApiError, getUserAvatarUrl } from '../lib/api';
+import { validateIndianMobile, validateEmailAddress } from '../lib/invoiceUtils';
+import ConfirmDialog from '../components/ConfirmDialog';
+import LoadErrorState from '../components/LoadErrorState';
+
+const ROLE_LABELS = {
+  COMPANY_ADMIN: 'Company Admin',
+  ADMIN: 'Company Admin',
+  MANAGER: 'Manager',
+  WORKER: 'Worker',
+};
+
+const ROLE_DESCRIPTIONS = {
+  COMPANY_ADMIN: 'Full company authority: manages company settings, team & roles, approvals, valuation, and all warehouses.',
+  MANAGER: 'Operations & oversight: views all or assigned warehouses, approves transfers & stock counts, views FIFO valuation & ledger.',
+  WORKER: 'Warehouse floor execution: records receipts, deliveries, transfers, and physical stock counts for assigned warehouses.',
+};
+
+const EFFECTIVE_PERMISSIONS_BY_ROLE = {
+  COMPANY_ADMIN: [
+    'Manage Company Settings, Billing, Tax & Bank Details',
+    'Invite, Create, Edit Roles & Approve Member Removals',
+    'Create & Archive Warehouses, Products, Suppliers',
+    'Approve Inter-Warehouse Transfers & Stock Count Adjustments',
+    'Create & Collect Payments on GST Tax Invoices',
+    'View Inventory Valuation, Stock Aging & Immutable Ledger',
+  ],
+  MANAGER: [
+    'View Team Members, Invitations & Activity History',
+    'Submit Team Member Removal Requests for Admin Review',
+    'Approve Inter-Warehouse Transfers & Physical Stock Counts',
+    'Create Suppliers, Purchase Orders, Receipts, Deliveries & Invoices',
+    'View Inventory Valuation, Stock Aging & Stock Ledger (within warehouse scope)',
+  ],
+  WORKER: [
+    'View Products & Warehouse Balances (within assigned warehouses)',
+    'Record Goods Receipts, Deliveries, Transfers & Customer Returns',
+    'Perform Blind Physical Stock Counts',
+  ],
+};
+
+const PERMISSION_MATRIX = [
+  { module: 'Dashboard', admin: 'View', manager: 'View', worker: 'View (Scoped)' },
+  { module: 'Products', admin: 'View, Create, Edit, Export', manager: 'View, Create, Edit, Export', worker: 'View' },
+  { module: 'Warehouses', admin: 'View, Create, Edit, Archive', manager: 'View (Scoped)', worker: 'View (Scoped)' },
+  { module: 'Inventory Overview', admin: 'View', manager: 'View (Scoped)', worker: 'View (Scoped)' },
+  { module: 'Suppliers & Purchases', admin: 'View, Create, Edit, Approve', manager: 'View, Create, Edit, Approve', worker: 'View' },
+  { module: 'Goods Receipts', admin: 'View, Create, Edit', manager: 'View, Create, Edit', worker: 'View, Create' },
+  { module: 'Deliveries', admin: 'View, Create, Edit', manager: 'View, Create, Edit', worker: 'View, Create' },
+  { module: 'Invoices & Payments', admin: 'View, Create, Edit, Export', manager: 'View, Create, Edit, Export', worker: 'View, Create' },
+  { module: 'Customer Returns', admin: 'View, Create', manager: 'View, Create', worker: 'View, Create' },
+  { module: 'Stock Transfers', admin: 'View, Create, Approve', manager: 'View, Create, Approve', worker: 'View, Create' },
+  { module: 'Stock Adjustments', admin: 'View, Create', manager: 'View, Create', worker: 'View, Create' },
+  { module: 'Stock Counting', admin: 'View, Create, Approve', manager: 'View, Create, Approve', worker: 'View, Count' },
+  { module: 'Stock Ledger', admin: 'View', manager: 'View (Scoped)', worker: 'Restricted' },
+  { module: 'Inventory Valuation', admin: 'View, Export', manager: 'View, Export (Scoped)', worker: 'Restricted' },
+  { module: 'Stock Aging', admin: 'View', manager: 'View (Scoped)', worker: 'Restricted' },
+  { module: 'Team Management', admin: 'Full Control', manager: 'View, Request Removal', worker: 'Restricted' },
+  { module: 'Company Settings', admin: 'View, Edit', manager: 'Restricted', worker: 'Restricted' },
+];
+
+const ACTION_LABELS = {
+  MEMBER_INVITED: 'Member Invited',
+  INVITATION_RESENT: 'Invitation Resent',
+  INVITATION_REVOKED: 'Invitation Revoked',
+  MEMBER_JOINED: 'Member Joined',
+  MEMBER_CREATED: 'Member Created',
+  ROLE_CHANGED: 'Role Changed',
+  WAREHOUSE_ACCESS_CHANGED: 'Warehouse Access Updated',
+  MEMBER_UPDATED: 'Member Details Updated',
+  MEMBER_SUSPENDED: 'Member Suspended',
+  MEMBER_REACTIVATED: 'Member Reactivated',
+  REMOVAL_REQUESTED: 'Removal Requested',
+  REMOVAL_APPROVED: 'Removal Approved',
+  REMOVAL_REJECTED: 'Removal Rejected',
+  MEMBER_REMOVED: 'Member Removed',
+};
+
+const getStatusBadge = (status) => {
+  switch (status) {
+    case 'ACTIVE':
+      return { label: 'Active', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200' };
+    case 'INVITED':
+    case 'PENDING':
+      return { label: 'Invitation Pending', cls: 'bg-amber-50 text-amber-800 border-amber-200' };
+    case 'SUSPENDED':
+      return { label: 'Suspended', cls: 'bg-red-50 text-red-700 border-red-200' };
+    case 'PENDING_REMOVAL':
+      return { label: 'Removal Pending', cls: 'bg-orange-50 text-orange-800 border-orange-200' };
+    case 'EXPIRED':
+      return { label: 'Expired', cls: 'bg-slate-100 text-slate-600 border-slate-200' };
+    case 'REVOKED':
+      return { label: 'Revoked', cls: 'bg-rose-50 text-rose-700 border-rose-200' };
+    case 'ACCEPTED':
+      return { label: 'Accepted', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200' };
+    default:
+      return { label: status, cls: 'bg-slate-100 text-slate-700 border-slate-200' };
+  }
+};
 
 const TeamManagement = () => {
-  const { user, company, role } = useAuth();
+  const { user, company, role, refreshUser } = useAuth();
+  const isCompanyAdmin =
+    role === 'COMPANY_ADMIN' || role === 'ADMIN' || user?.role === 'COMPANY_ADMIN' || user?.role === 'ADMIN';
+  const isManager = role === 'MANAGER' || user?.role === 'MANAGER' || isCompanyAdmin;
+
   const [activeTab, setActiveTab] = useState('members');
   const [members, setMembers] = useState([]);
   const [invitations, setInvitations] = useState([]);
   const [warehouses, setWarehouses] = useState([]);
+  const [activities, setActivities] = useState([]);
+  const [activityPage, setActivityPage] = useState(1);
+  const [activityTotalPages, setActivityTotalPages] = useState(1);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
 
-  // Guide card state
-  const [showGuide, setShowGuide] = useState(true);
+  // Filters & sorting on members
+  const [search, setSearch] = useState('');
+  const [roleFilter, setRoleFilter] = useState('ALL');
+  const [statusFilter, setStatusFilter] = useState('ALL');
+  const [warehouseFilter, setWarehouseFilter] = useState('ALL');
+  const [sortBy, setSortBy] = useState('joinedDesc');
+  const [page, setPage] = useState(1);
+  const pageSize = 12;
 
-  // Add Member Modal state
-  const [showAddModal, setShowAddModal] = useState(false);
-  const [addMode, setAddMode] = useState('direct'); // 'direct' or 'invite'
-  
-  // Direct Add state
-  const [directName, setDirectName] = useState('');
-  const [directEmail, setDirectEmail] = useState('');
-  const [directPassword, setDirectPassword] = useState('Password123!');
-  const [directRole, setDirectRole] = useState('WORKER');
-  const [directWarehouses, setDirectWarehouses] = useState([]);
-  const [directSubmitting, setDirectSubmitting] = useState(false);
+  // Row dropdown & details drawer
+  const [openMenuId, setOpenMenuId] = useState(null);
+  const [drawerMember, setDrawerMember] = useState(null);
 
-  // Invite state
-  const [inviteEmail, setInviteEmail] = useState('');
-  const [inviteRole, setInviteRole] = useState('WORKER');
-  const [inviteWarehouses, setInviteWarehouses] = useState([]);
-  const [inviteExpiry, setInviteExpiry] = useState(7);
-  const [inviteSubmitting, setInviteSubmitting] = useState(false);
-  const [generatedInvite, setGeneratedInvite] = useState(null);
-  const [copied, setCopied] = useState(false);
+  // Multi-step Add Member modal
+  const [addDropdownOpen, setAddDropdownOpen] = useState(false);
+  const [addModalMode, setAddModalMode] = useState(null); // null | 'invite' | 'direct'
+  const [wizardStep, setWizardStep] = useState(1);
+  const [whPickerSearch, setWhPickerSearch] = useState('');
+  const [addSubmitting, setAddSubmitting] = useState(false);
+  const [generatedInviteResult, setGeneratedInviteResult] = useState(null);
+  const [copiedInvite, setCopiedInvite] = useState(false);
+  const [addForm, setAddForm] = useState({
+    name: '',
+    email: '',
+    employeeId: '',
+    designation: '',
+    businessPhone: '',
+    password: '',
+    role: 'WORKER',
+    warehouseAccessMode: 'ALL',
+    warehouseIds: [],
+    expiresInDays: 7,
+  });
+  const [addErrors, setAddErrors] = useState({});
 
-  // Edit Member Modal state
-  const [editingMember, setEditingMember] = useState(null);
-  const [editRole, setEditRole] = useState('WORKER');
-  const [editWarehouses, setEditWarehouses] = useState([]);
-  const [editLoading, setEditLoading] = useState(false);
+  // Unified Edit Member modal
+  const [editMember, setEditMember] = useState(null);
+  const [editForm, setEditForm] = useState({
+    role: 'WORKER',
+    warehouseAccessMode: 'ALL',
+    warehouseIds: [],
+    employeeId: '',
+    designation: '',
+    businessPhone: '',
+  });
+  const [editSaving, setEditSaving] = useState(false);
+  const [editErrors, setEditErrors] = useState({});
 
-  // Removal Request Modal state
-  const [removalTarget, setRemovalTarget] = useState(null);
+  // Confirmation / Reason dialogs (replaces native confirm/prompt)
+  const [confirmState, setConfirmState] = useState(null);
+  const [removalModalMember, setRemovalModalMember] = useState(null);
   const [removalReason, setRemovalReason] = useState('');
   const [removalSubmitting, setRemovalSubmitting] = useState(false);
 
-  const isCompanyAdmin = role === 'COMPANY_ADMIN' || role === 'ADMIN' || user?.role === 'COMPANY_ADMIN' || user?.role === 'ADMIN';
-  const isManager = role === 'MANAGER' || user?.role === 'MANAGER' || isCompanyAdmin;
+  const loadActivity = async (targetPage = 1) => {
+    try {
+      const res = await api.get(`/companies/team-activity?page=${targetPage}&limit=20`);
+      setActivities(res.data?.activities || []);
+      setActivityPage(res.data?.pagination?.page || 1);
+      setActivityTotalPages(res.data?.pagination?.totalPages || 1);
+    } catch {
+      setActivities([]);
+    }
+  };
 
-  const fetchData = async () => {
+  const loadTeamData = async () => {
+    if (!isManager) {
+      setLoading(false);
+      return;
+    }
     try {
       setLoading(true);
       const [mRes, iRes, wRes] = await Promise.all([
         api.get('/companies/members'),
-        api.get('/companies/invitations').catch(err => {
-          console.warn('Invitations load warning:', err?.response?.status);
-          return { data: [] };
-        }),
-        api.get('/warehouses').catch(err => {
-          console.warn('Warehouses load warning:', err?.response?.status);
-          return { data: [] };
-        })
+        api.get('/companies/invitations').catch(() => ({ data: [] })),
+        api.get('/warehouses').catch(() => ({ data: [] })),
       ]);
-      setMembers(mRes.data || []);
+      const memList = mRes.data || [];
+      setMembers(memList);
       setInvitations(iRes.data || []);
-      setWarehouses(wRes.data || []);
+      setWarehouses(Array.isArray(wRes.data) ? wRes.data : wRes.data?.warehouses || []);
+      if (drawerMember) {
+        const updatedDrawer = memList.find((m) => m._id === drawerMember._id);
+        setDrawerMember(updatedDrawer || null);
+      }
+      await loadActivity(1);
+      setError(null);
     } catch (err) {
-      console.error(err);
-      toast.error(err?.response?.data?.message || 'Failed to load team data');
+      setError(parseApiError(err, { fallback: 'Failed to load team data.' }));
     } finally {
       setLoading(false);
     }
   };
 
   useEffect(() => {
-    fetchData();
+    loadTeamData();
+  }, [company?._id, isManager]);
+
+  useEffect(() => {
+    const closeMenus = () => {
+      setOpenMenuId(null);
+      setAddDropdownOpen(false);
+    };
+    window.addEventListener('click', closeMenus);
+    return () => window.removeEventListener('click', closeMenus);
   }, []);
 
-  // 1. Direct Add Member
-  const handleDirectAdd = async (e) => {
+  const summary = useMemo(() => {
+    const activeCount = members.filter((m) => m.status === 'ACTIVE').length;
+    const suspendedCount = members.filter((m) => m.status === 'SUSPENDED').length;
+    const pendingInvCount = invitations.filter((i) => i.status === 'PENDING').length;
+    return {
+      totalMembers: members.length,
+      activeCount,
+      pendingInvCount,
+      suspendedCount,
+    };
+  }, [members, invitations]);
+
+  const removalRequests = useMemo(
+    () => members.filter((m) => m.status === 'PENDING_REMOVAL'),
+    [members]
+  );
+
+  const filteredMembers = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    const list = members.filter((m) => {
+      if (roleFilter !== 'ALL' && m.role !== roleFilter) return false;
+      if (statusFilter !== 'ALL' && m.status !== statusFilter) return false;
+      if (warehouseFilter !== 'ALL') {
+        const mode = m.warehouseAccessMode || ((m.warehouseIds || []).length > 0 ? 'SELECTED' : 'ALL');
+        if (warehouseFilter === 'UNRESTRICTED') {
+          if (mode !== 'ALL') return false;
+        } else {
+          const ids = (m.warehouseIds || []).map((w) => String(w._id || w));
+          if (mode !== 'ALL' && !ids.includes(warehouseFilter)) return false;
+        }
+      }
+      if (q) {
+        const hay = [
+          m.userId?.name,
+          m.userId?.displayName,
+          m.userId?.email,
+          m.employeeId,
+          m.designation,
+        ]
+          .filter(Boolean)
+          .join(' ')
+          .toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+
+    list.sort((a, b) => {
+      if (sortBy === 'nameAsc') return (a.userId?.name || '').localeCompare(b.userId?.name || '');
+      if (sortBy === 'role') return (a.role || '').localeCompare(b.role || '');
+      return new Date(b.joinedAt || b.createdAt).getTime() - new Date(a.joinedAt || a.createdAt).getTime();
+    });
+    return list;
+  }, [members, search, roleFilter, statusFilter, warehouseFilter, sortBy]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredMembers.length / pageSize));
+  const pagedMembers = useMemo(
+    () => filteredMembers.slice((page - 1) * pageSize, page * pageSize),
+    [filteredMembers, page]
+  );
+
+  const openAddWizard = (mode) => {
+    setAddDropdownOpen(false);
+    setAddModalMode(mode);
+    setWizardStep(1);
+    setWhPickerSearch('');
+    setGeneratedInviteResult(null);
+    setAddErrors({});
+    setAddForm({
+      name: '',
+      email: '',
+      employeeId: '',
+      designation: '',
+      businessPhone: '',
+      password: '',
+      role: 'WORKER',
+      warehouseAccessMode: 'ALL',
+      warehouseIds: [],
+      expiresInDays: 7,
+    });
+  };
+
+  const validateWizardStep = (step) => {
+    const errs = {};
+    if (step === 1) {
+      if (addModalMode === 'direct' && (!addForm.name.trim() || addForm.name.trim().length < 2)) {
+        errs.name = 'Full name must be at least 2 characters.';
+      }
+      const emCheck = validateEmailAddress(addForm.email);
+      if (!addForm.email.trim() || !emCheck.valid) {
+        errs.email = emCheck.error || 'Valid email address is required.';
+      }
+      if (addForm.businessPhone.trim()) {
+        const phCheck = validateIndianMobile(addForm.businessPhone);
+        if (!phCheck.valid) errs.businessPhone = phCheck.error;
+      }
+    }
+    if (step === 3 && addForm.warehouseAccessMode === 'SELECTED' && addForm.warehouseIds.length === 0) {
+      errs.warehouseIds = 'Select at least one warehouse when Restricted Access is chosen.';
+    }
+    setAddErrors(errs);
+    return Object.keys(errs).length === 0;
+  };
+
+  const handleSubmitWizard = async () => {
+    if (!validateWizardStep(3)) return;
+    try {
+      setAddSubmitting(true);
+      if (addModalMode === 'invite') {
+        const res = await api.post('/companies/invitations', {
+          email: addForm.email.trim(),
+          role: addForm.role === 'COMPANY_ADMIN' ? 'MANAGER' : addForm.role,
+          warehouseAccessMode: addForm.warehouseAccessMode,
+          warehouseIds: addForm.warehouseAccessMode === 'ALL' ? [] : addForm.warehouseIds,
+          expiresInDays: Number(addForm.expiresInDays || 7),
+        });
+        setGeneratedInviteResult(res.data);
+        toast.success('Invitation link created. Copy and share it with the recipient.');
+        await loadTeamData();
+      } else {
+        await api.post('/companies/members/direct', {
+          name: addForm.name.trim(),
+          email: addForm.email.trim(),
+          employeeId: addForm.employeeId.trim(),
+          designation: addForm.designation.trim(),
+          businessPhone: addForm.businessPhone.trim(),
+          password: addForm.password.trim() || undefined,
+          role: addForm.role,
+          warehouseAccessMode: addForm.warehouseAccessMode,
+          warehouseIds: addForm.warehouseAccessMode === 'ALL' ? [] : addForm.warehouseIds,
+        });
+        toast.success(`Added ${addForm.name || addForm.email} to ${company?.name}.`);
+        setAddModalMode(null);
+        await loadTeamData();
+      }
+    } catch (err) {
+      const parsed = parseApiError(err, { fallback: 'Could not complete member action.' });
+      if (parsed.fieldErrors) setAddErrors(parsed.fieldErrors);
+      toast.error(parsed.message);
+    } finally {
+      setAddSubmitting(false);
+    }
+  };
+
+  const openEditModal = (m) => {
+    const mode = m.warehouseAccessMode || ((m.warehouseIds || []).length > 0 ? 'SELECTED' : 'ALL');
+    setEditMember(m);
+    setEditErrors({});
+    setEditForm({
+      role: m.role || 'WORKER',
+      warehouseAccessMode: mode,
+      warehouseIds: (m.warehouseIds || []).map((w) => String(w._id || w)),
+      employeeId: m.employeeId || '',
+      designation: m.designation || '',
+      businessPhone: m.businessPhone || '',
+    });
+  };
+
+  const handleSaveEditMember = async (e) => {
     e.preventDefault();
-    if (!directEmail.trim() || !directName.trim()) {
-      toast.error('Name and Email are required');
+    if (!editMember) return;
+    if (editForm.warehouseAccessMode === 'SELECTED' && editForm.warehouseIds.length === 0) {
+      setEditErrors({ warehouseIds: 'Select at least one warehouse when Restricted Access is selected.' });
       return;
     }
+    if (editForm.businessPhone.trim()) {
+      const phCheck = validateIndianMobile(editForm.businessPhone);
+      if (!phCheck.valid) {
+        setEditErrors({ businessPhone: phCheck.error });
+        return;
+      }
+    }
 
     try {
-      setDirectSubmitting(true);
-      await api.post('/companies/members/direct', {
-        name: directName.trim(),
-        email: directEmail.trim(),
-        password: directPassword.trim() || 'Password123!',
-        role: directRole,
-        warehouseIds: directWarehouses
+      setEditSaving(true);
+      await api.put(`/companies/members/${editMember._id}`, {
+        role: editForm.role,
+        warehouseAccessMode: editForm.warehouseAccessMode,
+        warehouseIds: editForm.warehouseAccessMode === 'ALL' ? [] : editForm.warehouseIds,
+        employeeId: editForm.employeeId.trim(),
+        designation: editForm.designation.trim(),
+        businessPhone: editForm.businessPhone.trim(),
       });
-      toast.success(`Team member ${directName} added successfully!`);
-      setShowAddModal(false);
-      setDirectName('');
-      setDirectEmail('');
-      setDirectWarehouses([]);
-      fetchData();
+      toast.success('Member role, warehouse access, and details updated.');
+      const editedUserId = editMember.userId?._id || editMember.userId;
+      setEditMember(null);
+      await loadTeamData();
+      if (String(editedUserId) === String(user?._id)) {
+        await refreshUser();
+      }
     } catch (err) {
-      toast.error(err?.response?.data?.message || 'Failed to add team member');
+      const parsed = parseApiError(err, { fallback: 'Could not update team member.' });
+      if (parsed.fieldErrors) setEditErrors(parsed.fieldErrors);
+      toast.error(parsed.message);
     } finally {
-      setDirectSubmitting(false);
+      setEditSaving(false);
     }
-  };
-
-  // 2. Create Invite
-  const handleCreateInvite = async (e) => {
-    e.preventDefault();
-    if (!inviteEmail.trim()) {
-      toast.error('Email is required');
-      return;
-    }
-
-    try {
-      setInviteSubmitting(true);
-      const res = await api.post('/companies/invitations', {
-        email: inviteEmail.trim(),
-        role: inviteRole,
-        warehouseIds: inviteWarehouses,
-        expiresInDays: inviteExpiry
-      });
-      toast.success('Invitation token generated!');
-      setGeneratedInvite(res.data);
-      fetchData();
-    } catch (err) {
-      toast.error(err?.response?.data?.message || 'Failed to create invitation');
-    } finally {
-      setInviteSubmitting(false);
-    }
-  };
-
-  const handleRevokeInvitation = async (id) => {
-    if (!window.confirm('Are you sure you want to revoke this invitation?')) return;
-    try {
-      await api.delete(`/companies/invitations/${id}`);
-      toast.success('Invitation revoked');
-      fetchData();
-    } catch (err) {
-      toast.error(err?.response?.data?.message || 'Failed to revoke invitation');
-    }
-  };
-
-  // 3. Status Toggle (Active/Suspended)
-  const handleStatusChange = async (memberId, currentStatus) => {
-    const nextStatus = currentStatus === 'ACTIVE' ? 'SUSPENDED' : 'ACTIVE';
-    if (!window.confirm(`Are you sure you want to ${nextStatus === 'SUSPENDED' ? 'suspend' : 'activate'} this member?`)) return;
-
-    try {
-      await api.put(`/companies/members/${memberId}/status`, { status: nextStatus });
-      toast.success(`Member status updated to ${nextStatus}`);
-      fetchData();
-    } catch (err) {
-      toast.error(err?.response?.data?.message || 'Failed to update member status');
-    }
-  };
-
-  // 4. Request Member Removal (Requires Admin Approval)
-  const handleOpenRemovalModal = (member) => {
-    setRemovalTarget(member);
-    setRemovalReason('');
   };
 
   const handleSubmitRemovalRequest = async (e) => {
     e.preventDefault();
-    if (!removalTarget) return;
-
+    if (!removalModalMember) return;
     try {
       setRemovalSubmitting(true);
-      const res = await api.post(`/companies/members/${removalTarget._id}/request-removal`, {
-        reason: removalReason.trim() || 'Removal requested by management'
+      await api.post(`/companies/members/${removalModalMember._id}/request-removal`, {
+        reason: removalReason.trim() || 'Requested by management',
       });
-      toast.success(res.data?.message || 'Removal request submitted for Company Admin approval');
-      setRemovalTarget(null);
+      toast.success('Removal request submitted for Company Admin approval.');
+      setRemovalModalMember(null);
       setRemovalReason('');
-      fetchData();
+      await loadTeamData();
     } catch (err) {
-      toast.error(err?.response?.data?.message || 'Failed to submit removal request');
+      toast.error(parseApiError(err, { fallback: 'Failed to submit removal request.' }).message);
     } finally {
       setRemovalSubmitting(false);
     }
   };
 
-  // 5. Admin Approve Removal (COMPANY_ADMIN only)
-  const handleApproveRemoval = async (memberId) => {
-    if (!window.confirm('COMPANY ADMIN CONFIRMATION: Are you sure you want to permanently remove and purge this member from the organization?')) return;
-
-    try {
-      await api.post(`/companies/members/${memberId}/approve-removal`);
-      toast.success('Team member removal permanently approved and processed');
-      fetchData();
-    } catch (err) {
-      toast.error(err?.response?.data?.message || 'Failed to approve member removal');
-    }
-  };
-
-  // 6. Admin Reject Removal (COMPANY_ADMIN only)
-  const handleRejectRemoval = async (memberId) => {
-    try {
-      await api.post(`/companies/members/${memberId}/reject-removal`);
-      toast.success('Removal request rejected. Member restored to Active status.');
-      fetchData();
-    } catch (err) {
-      toast.error(err?.response?.data?.message || 'Failed to reject removal');
-    }
-  };
-
-  // 7. Edit Permissions / Scope
-  const handleSaveEditMember = async (e) => {
-    e.preventDefault();
-    if (!editingMember) return;
-
-    try {
-      setEditLoading(true);
-      await Promise.all([
-        api.put(`/companies/members/${editingMember._id}/role`, { role: editRole }),
-        api.put(`/companies/members/${editingMember._id}/warehouses`, { warehouseIds: editWarehouses })
-      ]);
-      toast.success('Member permissions updated');
-      setEditingMember(null);
-      fetchData();
-    } catch (err) {
-      toast.error(err?.response?.data?.message || 'Failed to update member permissions');
-    } finally {
-      setEditLoading(false);
-    }
-  };
-
-  const copyToClipboard = (token) => {
-    navigator.clipboard.writeText(token);
-    setCopied(true);
-    toast.success('Invite code copied to clipboard!');
-    setTimeout(() => setCopied(false), 3000);
-  };
-
-  const pendingRemovalMembers = members.filter(m => m.status === 'PENDING_REMOVAL');
-
-  if (!isManager && !loading) {
+  if (!isManager) {
     return (
-      <div className="max-w-md mx-auto my-16 bg-white p-8 rounded-2xl border border-gray-200 text-center shadow-sm">
-        <div className="w-14 h-14 bg-amber-100 text-amber-700 rounded-2xl flex items-center justify-center mx-auto mb-4">
-          <ShieldAlert size={28} />
+      <div className="max-w-2xl mx-auto mt-10 bg-[#FFFDF9] border border-espresso-200 rounded-3xl p-8 text-center shadow-editorial space-y-4">
+        <div className="w-12 h-12 rounded-2xl bg-red-50 border border-red-200 text-red-600 flex items-center justify-center mx-auto">
+          <Lock size={22} />
         </div>
-        <h2 className="text-xl font-bold text-gray-900 mb-2">Access Restricted</h2>
-        <p className="text-sm text-gray-500">
-          Team & Organization Management is reserved for Company Admins and Managers. Please contact your organization administrator for permission changes.
+        <h1 className="text-xl font-extrabold text-espresso-900">Access Restricted</h1>
+        <p className="text-xs sm:text-sm text-espresso-600 max-w-md mx-auto">
+          Team Management is available only to Managers and Company Administrators. Contact your Company Admin if you need access changes.
         </p>
       </div>
     );
   }
 
   return (
-    <div className="space-y-6 pb-16 max-w-6xl mx-auto">
-      {/* Top Banner */}
+    <div className="space-y-6 pb-16">
+      {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <div className="flex items-center gap-3 flex-wrap">
-            <h1 className="text-2xl sm:text-3xl font-extrabold text-espresso-900 tracking-tight">
-              Team & Organization Management
-            </h1>
-            <span className="bg-brand-50 text-brand-700 border border-brand-200 text-xs font-bold px-3 py-1 rounded-full uppercase tracking-wider font-mono">
-              {company?.code || 'KF-INDIA'}
-            </span>
-          </div>
-          <p className="text-espresso-500 text-sm mt-1">
-            Manage multi-tenant roles, regional warehouse scopes, and enforce strict admin-approved employee offboarding.
+          <h1 className="text-2xl sm:text-3xl font-extrabold text-espresso-900 tracking-tight">
+            Team Management
+          </h1>
+          <p className="text-xs sm:text-sm text-espresso-500 mt-0.5">
+            Manage team members, warehouse access and permissions.
           </p>
         </div>
 
-        {isCompanyAdmin && (
+        <div className="flex items-center gap-2.5">
           <button
-            onClick={() => {
-              setGeneratedInvite(null);
-              setShowAddModal(true);
-            }}
-            className="flex items-center gap-2 px-5 py-2.5 bg-brand-600 hover:bg-brand-700 text-cream font-bold rounded-xl shadow-terracotta transition-all self-start sm:self-center"
+            type="button"
+            onClick={loadTeamData}
+            disabled={loading}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#FFFDF9] border border-espresso-200 text-xs font-bold text-espresso-800 hover:bg-espresso-50"
           >
-            <UserPlus size={18} />
-            Add Team Member
+            <RefreshCw size={14} className={loading ? 'animate-spin' : ''} /> Refresh
           </button>
-        )}
-      </div>
 
-      {/* Feature Guide Accordion / Card */}
-      <div className="bg-[#FFFDF9] rounded-3xl border border-espresso-200 shadow-editorial overflow-hidden">
-        <div
-          onClick={() => setShowGuide(!showGuide)}
-          className="p-4 bg-gradient-to-r from-brand-50/70 via-[#FFF8F2] to-[#FFFDF9] flex items-center justify-between cursor-pointer select-none hover:bg-brand-50/80 transition-colors"
-        >
-          <div className="flex items-center gap-3">
-            <div className="p-2 bg-brand-600 text-cream rounded-xl shadow-sm">
-              <Info size={18} />
-            </div>
-            <div>
-              <h2 className="text-sm font-bold text-espresso-900 flex items-center gap-2">
-                How to Use Team Management in KarkhanaFlow
-                <span className="text-[10px] bg-brand-100 text-brand-700 px-2 py-0.5 rounded font-extrabold uppercase">
-                  Governance Guide
-                </span>
-              </h2>
-              <p className="text-xs text-espresso-600">
-                Learn how RBAC roles, facility access boundaries, and admin-approved removals safeguard operations.
-              </p>
-            </div>
-          </div>
-          <button className="text-brand-600 p-1 rounded-lg hover:bg-brand-100/60">
-            {showGuide ? <ChevronUp size={20} /> : <ChevronDown size={20} />}
-          </button>
-        </div>
+          {isCompanyAdmin && (
+            <div className="relative" onClick={(e) => e.stopPropagation()}>
+              <button
+                type="button"
+                onClick={() => setAddDropdownOpen((o) => !o)}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-cream text-xs sm:text-sm font-bold shadow-terracotta transition-colors"
+              >
+                <UserPlus size={15} /> + Add Member
+              </button>
 
-        {showGuide && (
-          <div className="p-6 grid grid-cols-1 md:grid-cols-3 gap-6 bg-white border-t border-indigo-50 text-xs">
-            <div className="space-y-2 p-4 rounded-xl bg-gray-50/80 border border-gray-100">
-              <div className="flex items-center gap-2 text-indigo-700 font-bold">
-                <Shield size={16} /> 1. Business Roles (RBAC)
-              </div>
-              <ul className="space-y-1.5 text-gray-600">
-                <li><b className="text-gray-900">Company Admin:</b> Supreme executive authority. Full control over settings, hubs, all transfer & audit approvals, and exclusive member removal sign-offs.</li>
-                <li><b className="text-gray-900">Manager:</b> Inventory valuation, stock planning &amp; forecasting, audit reconciliations, and transfer approvals.</li>
-                <li><b className="text-gray-900">Worker:</b> Floor operations (receipts, deliveries, counts) strictly restricted to assigned facilities.</li>
-              </ul>
-            </div>
-
-            <div className="space-y-2 p-4 rounded-xl bg-gray-50/80 border border-gray-100">
-              <div className="flex items-center gap-2 text-indigo-700 font-bold">
-                <MapPin size={16} /> 2. Warehouse Facility Scoping
-              </div>
-              <p className="text-gray-600">
-                When adding or editing a worker, restrict their permissions to specific hubs (e.g. <b>Mumbai Hub BOM-01</b>). 
-                Restricted workers are blocked from viewing stock balances, ledger entries, or audits belonging to other hubs.
-              </p>
-            </div>
-
-            <div className="space-y-2 p-4 rounded-xl bg-amber-50/80 border border-amber-200">
-              <div className="flex items-center gap-2 text-amber-800 font-bold">
-                <ShieldAlert size={16} /> 3. Mandatory Admin Removal Sign-off
-              </div>
-              <p className="text-amber-900">
-                To prevent accidental loss of accountability, <b>no employee can be purged without Company Admin approval</b>. 
-                Any removal enters <span className="font-bold underline">Pending Removal Approval</span> until verified by an Admin.
-              </p>
-            </div>
-          </div>
-        )}
-      </div>
-
-      {/* PENDING REMOVAL APPROVALS BANNER */}
-      {pendingRemovalMembers.length > 0 && (
-        <div className="bg-gradient-to-r from-amber-500 via-amber-600 to-orange-600 rounded-2xl p-5 text-white shadow-lg space-y-4 animate-in fade-in slide-in-from-top-2">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <div className="p-2 bg-white/20 rounded-xl backdrop-blur-sm">
-                <ShieldAlert size={22} />
-              </div>
-              <div>
-                <h3 className="font-extrabold text-base tracking-tight">
-                  Pending Member Removal Approvals ({pendingRemovalMembers.length})
-                </h3>
-                <p className="text-amber-100 text-xs">
-                  {isCompanyAdmin 
-                    ? 'Review and decide whether to permanently remove or retain these team members.'
-                    : 'Removal requests submitted by management are currently awaiting Company Admin sign-off.'
-                  }
-                </p>
-              </div>
-            </div>
-            <span className="bg-white/20 text-white text-xs font-bold px-3 py-1 rounded-full uppercase">
-              Action Required
-            </span>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
-            {pendingRemovalMembers.map((m) => (
-              <div key={m._id} className="bg-white/10 backdrop-blur-md rounded-xl p-4 border border-white/20 flex flex-col justify-between gap-3">
-                <div>
-                  <div className="flex items-center justify-between">
-                    <span className="font-bold text-white text-sm">{m.userId?.name}</span>
-                    <span className="text-[11px] bg-white/20 px-2 py-0.5 rounded font-mono">
-                      {m.role}
-                    </span>
-                  </div>
-                  <p className="text-xs text-amber-100">{m.userId?.email}</p>
-                  <div className="mt-2 text-xs bg-black/20 rounded-lg p-2 text-amber-50">
-                    <p className="font-semibold text-[11px] uppercase tracking-wider text-amber-200">
-                      Reason for Removal:
-                    </p>
-                    <p className="italic">{m.removalRequest?.reason || 'No specific reason provided'}</p>
-                    {m.removalRequest?.requestedBy && (
-                      <p className="text-[10px] text-amber-300 mt-1">
-                        Requested by: {m.removalRequest.requestedBy.name} ({m.removalRequest.requestedBy.email})
-                      </p>
-                    )}
-                  </div>
+              {addDropdownOpen && (
+                <div className="absolute right-0 mt-1.5 w-60 bg-[#FFFDF9] rounded-2xl shadow-editorial-lg border border-espresso-200 py-1.5 z-40">
+                  <button
+                    type="button"
+                    onClick={() => openAddWizard('invite')}
+                    className="w-full text-left px-4 py-2.5 hover:bg-espresso-50 text-xs font-bold text-espresso-900 flex items-start gap-2.5"
+                  >
+                    <Mail size={15} className="text-brand-600 mt-0.5 shrink-0" />
+                    <div>
+                      <div>Invite by Email</div>
+                      <div className="text-[10px] font-normal text-espresso-500">Generate a single-use invite link</div>
+                    </div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openAddWizard('direct')}
+                    className="w-full text-left px-4 py-2.5 hover:bg-espresso-50 text-xs font-bold text-espresso-900 flex items-start gap-2.5"
+                  >
+                    <UserCheck size={15} className="text-emerald-600 mt-0.5 shrink-0" />
+                    <div>
+                      <div>Create Member Account</div>
+                      <div className="text-[10px] font-normal text-espresso-500">Enroll user immediately into company</div>
+                    </div>
+                  </button>
                 </div>
-
-                {isCompanyAdmin ? (
-                  <div className="flex gap-2 pt-1">
-                    <button
-                      onClick={() => handleApproveRemoval(m._id)}
-                      className="flex-1 bg-red-700 hover:bg-red-800 text-white font-bold py-1.5 px-3 rounded-lg text-xs shadow transition-colors flex items-center justify-center gap-1.5"
-                    >
-                      <ShieldCheck size={14} /> Approve Removal
-                    </button>
-                    <button
-                      onClick={() => handleRejectRemoval(m._id)}
-                      className="flex-1 bg-white/20 hover:bg-white/30 text-white font-bold py-1.5 px-3 rounded-lg text-xs transition-colors flex items-center justify-center gap-1.5"
-                    >
-                      <XCircle size={14} /> Reject & Retain
-                    </button>
-                  </div>
-                ) : (
-                  <div className="text-[11px] text-amber-200 italic text-center py-1 bg-black/10 rounded">
-                    Awaiting Company Admin final authorization
-                  </div>
-                )}
-              </div>
-            ))}
-          </div>
+              )}
+            </div>
+          )}
         </div>
+      </div>
+
+      {error && (
+        <LoadErrorState
+          title="Could not load team directory"
+          message={error.message}
+          requestId={error.requestId}
+          onRetry={loadTeamData}
+        />
       )}
 
-      {/* Tabs */}
-      <div className="flex border-b border-gray-200 gap-6">
-        <button
-          onClick={() => setActiveTab('members')}
-          className={`pb-3 text-sm font-bold border-b-2 flex items-center gap-2 transition-colors ${
-            activeTab === 'members'
-              ? 'border-indigo-600 text-indigo-600'
-              : 'border-transparent text-gray-500 hover:text-gray-700'
-          }`}
-        >
-          <Users size={16} /> Team Members ({members.length})
-        </button>
-        <button
-          onClick={() => setActiveTab('invitations')}
-          className={`pb-3 text-sm font-bold border-b-2 flex items-center gap-2 transition-colors ${
-            activeTab === 'invitations'
-              ? 'border-indigo-600 text-indigo-600'
-              : 'border-transparent text-gray-500 hover:text-gray-700'
-          }`}
-        >
-          <Clock size={16} /> Pending Invitations ({invitations.filter(i => i.status === 'PENDING').length})
-        </button>
+      {/* 4 Summary Cards */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="bg-[#FFFDF9] border border-espresso-200 rounded-2xl p-4 shadow-editorial">
+          <span className="text-[11px] font-extrabold uppercase tracking-wider text-espresso-500">Total Members</span>
+          <p className="text-2xl font-extrabold text-espresso-900 mt-1 tabular-nums">{summary.totalMembers}</p>
+          <span className="text-[11px] text-espresso-400">Enrolled accounts in {company?.code}</span>
+        </div>
+        <div className="bg-[#FFFDF9] border border-espresso-200 rounded-2xl p-4 shadow-editorial">
+          <span className="text-[11px] font-extrabold uppercase tracking-wider text-emerald-700">Active Members</span>
+          <p className="text-2xl font-extrabold text-emerald-700 mt-1 tabular-nums">{summary.activeCount}</p>
+          <span className="text-[11px] text-espresso-400">Currently authorized to sign in</span>
+        </div>
+        <div className="bg-[#FFFDF9] border border-espresso-200 rounded-2xl p-4 shadow-editorial">
+          <span className="text-[11px] font-extrabold uppercase tracking-wider text-amber-700">Pending Invitations</span>
+          <p className="text-2xl font-extrabold text-amber-700 mt-1 tabular-nums">{summary.pendingInvCount}</p>
+          <span className="text-[11px] text-espresso-400">Awaiting acceptance</span>
+        </div>
+        <div className="bg-[#FFFDF9] border border-espresso-200 rounded-2xl p-4 shadow-editorial">
+          <span className="text-[11px] font-extrabold uppercase tracking-wider text-red-600">Suspended Members</span>
+          <p className="text-2xl font-extrabold text-red-600 mt-1 tabular-nums">{summary.suspendedCount}</p>
+          <span className="text-[11px] text-espresso-400">Access paused</span>
+        </div>
       </div>
 
-      {/* TAB 1: MEMBERS */}
+      {/* 5 Tabs */}
+      <div className="bg-[#FFFDF9] border border-espresso-200 rounded-2xl p-1.5 flex items-center gap-1 overflow-x-auto">
+        {[
+          { id: 'members', label: 'Team Members', count: members.length, icon: Users },
+          { id: 'invitations', label: 'Invitations', count: invitations.length, icon: Mail },
+          { id: 'removals', label: 'Removal Requests', count: removalRequests.length, icon: AlertTriangle },
+          { id: 'permissions', label: 'Roles & Permissions', icon: Shield },
+          { id: 'activity', label: 'Activity History', count: activities.length, icon: History },
+        ].map((tab) => {
+          const Icon = tab.icon;
+          const active = activeTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setActiveTab(tab.id)}
+              className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-all ${
+                active ? 'bg-brand-600 text-cream shadow-terracotta' : 'text-espresso-700 hover:bg-espresso-100/70'
+              }`}
+            >
+              <Icon size={14} />
+              <span>{tab.label}</span>
+              {tab.count !== undefined && (
+                <span className={`text-[10px] px-1.5 py-0.2 rounded-full ${active ? 'bg-white/20 text-cream' : 'bg-espresso-100 text-espresso-700'}`}>
+                  {tab.count}
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* TAB 1: TEAM MEMBERS */}
       {activeTab === 'members' && (
-        <div className="bg-[#FFFDF9] rounded-2xl border border-espresso-200/80 shadow-editorial overflow-hidden">
-          {loading ? (
-            <div className="p-12 text-center text-gray-500 flex items-center justify-center gap-2">
-              <RefreshCw size={18} className="animate-spin text-brand-600" /> Loading team roster...
+        <div className="bg-[#FFFDF9] border border-espresso-200 rounded-3xl shadow-editorial overflow-hidden">
+          <div className="p-4 border-b border-espresso-100 bg-espresso-50/50 flex flex-wrap items-center gap-2.5">
+            <div className="relative flex-1 min-w-[200px]">
+              <Search size={14} className="absolute left-3 top-2.5 text-espresso-400" />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => { setSearch(e.target.value); setPage(1); }}
+                placeholder="Search name, email, employee ID..."
+                className="w-full pl-8 pr-7 py-2 text-xs bg-white border border-espresso-200 rounded-xl"
+              />
+              {search && (
+                <button type="button" onClick={() => setSearch('')} className="absolute right-2.5 top-2.5 text-espresso-400">
+                  <X size={12} />
+                </button>
+              )}
             </div>
+
+            <select
+              value={roleFilter}
+              onChange={(e) => { setRoleFilter(e.target.value); setPage(1); }}
+              className="px-3 py-2 text-xs font-semibold bg-white border border-espresso-200 rounded-xl"
+            >
+              <option value="ALL">All Roles</option>
+              <option value="COMPANY_ADMIN">Company Admin</option>
+              <option value="MANAGER">Manager</option>
+              <option value="WORKER">Worker</option>
+            </select>
+
+            <select
+              value={statusFilter}
+              onChange={(e) => { setStatusFilter(e.target.value); setPage(1); }}
+              className="px-3 py-2 text-xs font-semibold bg-white border border-espresso-200 rounded-xl"
+            >
+              <option value="ALL">All Statuses</option>
+              <option value="ACTIVE">Active</option>
+              <option value="SUSPENDED">Suspended</option>
+              <option value="PENDING_REMOVAL">Removal Pending</option>
+            </select>
+
+            <select
+              value={warehouseFilter}
+              onChange={(e) => { setWarehouseFilter(e.target.value); setPage(1); }}
+              className="px-3 py-2 text-xs font-semibold bg-white border border-espresso-200 rounded-xl"
+            >
+              <option value="ALL">All Warehouse Scopes</option>
+              <option value="UNRESTRICTED">Unrestricted (All Warehouses)</option>
+              {warehouses.map((w) => (
+                <option key={w._id} value={w._id}>
+                  {w.name} ({w.code})
+                </option>
+              ))}
+            </select>
+
+            <select
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value)}
+              className="px-3 py-2 text-xs font-semibold bg-white border border-espresso-200 rounded-xl"
+            >
+              <option value="joinedDesc">Newest Joined</option>
+              <option value="nameAsc">Name (A-Z)</option>
+              <option value="role">Role</option>
+            </select>
+
+            {(search || roleFilter !== 'ALL' || statusFilter !== 'ALL' || warehouseFilter !== 'ALL') && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearch('');
+                  setRoleFilter('ALL');
+                  setStatusFilter('ALL');
+                  setWarehouseFilter('ALL');
+                  setPage(1);
+                }}
+                className="px-3 py-2 text-xs font-bold text-brand-700 bg-brand-50 rounded-xl"
+              >
+                Clear Filters
+              </button>
+            )}
+          </div>
+
+          {loading ? (
+            <div className="p-12 text-center text-xs text-espresso-400 animate-pulse">Loading team members...</div>
+          ) : pagedMembers.length === 0 ? (
+            <div className="p-12 text-center text-xs text-espresso-500">No team members match the current filters.</div>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm text-gray-700">
-                <thead className="bg-gray-50 text-xs font-bold text-gray-500 uppercase tracking-wider border-b border-gray-200">
+              <table className="w-full text-xs text-left">
+                <thead className="bg-espresso-50/80 border-b border-espresso-200 text-espresso-500 uppercase text-[10px] font-extrabold">
                   <tr>
-                    <th className="px-6 py-4">User</th>
-                    <th className="px-6 py-4">Business Role</th>
-                    <th className="px-6 py-4">Warehouse Facility Scope</th>
-                    <th className="px-6 py-4">Status</th>
-                    {isManager && <th className="px-6 py-4 text-right">Actions</th>}
+                    <th className="px-4 py-3">Member</th>
+                    <th className="px-4 py-3">Employee ID &amp; Designation</th>
+                    <th className="px-4 py-3">Role</th>
+                    <th className="px-4 py-3">Warehouse Access</th>
+                    <th className="px-4 py-3">Status</th>
+                    <th className="px-4 py-3">Joined</th>
+                    <th className="px-4 py-3">Last Active</th>
+                    <th className="px-4 py-3 text-right">Actions</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-gray-100">
-                  {members.map((m) => {
-                    const isSelf = m.userId?._id === user?._id;
-                    const isPendingRemoval = m.status === 'PENDING_REMOVAL';
+                <tbody className="divide-y divide-espresso-100/70">
+                  {pagedMembers.map((m) => {
+                    const u = m.userId || {};
+                    const st = getStatusBadge(m.status);
+                    const whMode = m.warehouseAccessMode || ((m.warehouseIds || []).length > 0 ? 'SELECTED' : 'ALL');
+                    const isSelf = String(u._id) === String(user?._id);
+                    const avatarSrc = getUserAvatarUrl(u);
 
                     return (
-                      <tr key={m._id} className={`hover:bg-gray-50/60 transition-colors ${isPendingRemoval ? 'bg-amber-50/40' : ''}`}>
-                        <td className="px-6 py-4">
-                          <div className="flex items-center gap-3">
-                            <div className="h-10 w-10 rounded-xl bg-indigo-100 border border-indigo-200 flex items-center justify-center font-bold text-indigo-700 shrink-0 shadow-sm">
-                              {m.userId?.name?.charAt(0)?.toUpperCase() || 'U'}
+                      <tr
+                        key={m._id}
+                        onClick={() => setDrawerMember(m)}
+                        className="hover:bg-espresso-50/60 cursor-pointer transition-colors"
+                      >
+                        <td className="px-4 py-3">
+                          <div className="flex items-center gap-2.5">
+                            <div className="h-9 w-9 rounded-full bg-brand-100 border border-brand-200 text-brand-700 font-extrabold flex items-center justify-center shrink-0 overflow-hidden">
+                              {avatarSrc ? (
+                                <img src={avatarSrc} alt={u.name} className="h-full w-full object-cover" />
+                              ) : (
+                                <span>{u.name?.charAt(0)?.toUpperCase() || 'U'}</span>
+                              )}
                             </div>
-                            <div>
-                              <p className="font-bold text-gray-900 flex items-center gap-2">
-                                {m.userId?.name || 'Unknown User'}
-                                {isSelf && (
-                                  <span className="text-[10px] bg-indigo-100 text-indigo-800 px-1.5 py-0.5 rounded font-bold">
-                                    You
-                                  </span>
-                                )}
-                              </p>
-                              <p className="text-xs text-gray-400">{m.userId?.email}</p>
+                            <div className="min-w-0">
+                              <div className="font-bold text-espresso-900 truncate">
+                                {u.displayName || u.name} {isSelf && <span className="text-[10px] text-brand-600">(You)</span>}
+                              </div>
+                              <div className="text-[11px] text-espresso-500 truncate">{u.email}</div>
                             </div>
                           </div>
                         </td>
-
-                        <td className="px-6 py-4">
-                          <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold ${
-                            m.role === 'COMPANY_ADMIN' ? 'bg-brand-100 text-brand-700' :
-                            m.role === 'MANAGER' ? 'bg-blue-100 text-blue-700' :
-                            'bg-gray-100 text-gray-700'
-                          }`}>
-                            <Shield size={12} />
-                            {m.role === 'COMPANY_ADMIN' ? 'Company Admin' : m.role}
+                        <td className="px-4 py-3">
+                          <div className="font-mono font-bold text-espresso-800">{m.employeeId || '—'}</div>
+                          <div className="text-[11px] text-espresso-500">{m.designation || '—'}</div>
+                        </td>
+                        <td className="px-4 py-3">
+                          <span className="px-2 py-0.5 rounded-lg bg-espresso-100 text-espresso-800 font-bold text-[11px]">
+                            {ROLE_LABELS[m.role] || m.role}
                           </span>
                         </td>
-
-                        <td className="px-6 py-4">
-                          {(m.warehouseIds?.length || 0) === 0 ? (
-                            <span className="text-xs font-semibold text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-lg border border-emerald-100 flex items-center gap-1.5 w-fit">
-                              <CheckCircle size={13} /> Unrestricted (All 4 Regional Hubs)
-                            </span>
+                        <td className="px-4 py-3">
+                          {whMode === 'ALL' ? (
+                            <span className="text-espresso-700 font-semibold">All Warehouses</span>
                           ) : (
-                            <div className="flex flex-wrap gap-1.5">
-                              {m.warehouseIds?.map((w, idx) => (
-                                <span key={w?._id || idx} className="text-xs bg-gray-100 text-gray-800 px-2.5 py-1 rounded-lg border border-gray-200 flex items-center gap-1 font-medium">
-                                  <MapPin size={11} className="text-indigo-600" /> {w?.name || 'Assigned Hub'}
+                            <div className="flex flex-wrap gap-1 max-w-[200px]">
+                              {(m.warehouseIds || []).map((wh) => (
+                                <span key={wh._id || wh} className="text-[10px] font-mono bg-brand-50 text-brand-700 border border-brand-200 px-1.5 py-0.5 rounded">
+                                  {wh.code || wh.name}
                                 </span>
                               ))}
                             </div>
                           )}
                         </td>
+                        <td className="px-4 py-3">
+                          <span className={`inline-flex px-2 py-0.5 rounded-full text-[10px] font-extrabold border ${st.cls}`}>
+                            {st.label}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3 font-mono text-espresso-600 whitespace-nowrap">
+                          {new Date(m.joinedAt || m.createdAt).toLocaleDateString('en-IN')}
+                        </td>
+                        <td className="px-4 py-3 text-espresso-500 whitespace-nowrap">
+                          {u.lastLoginAt ? new Date(u.lastLoginAt).toLocaleDateString('en-IN') : 'Never recorded'}
+                        </td>
+                        <td className="px-4 py-3 text-right" onClick={(e) => e.stopPropagation()}>
+                          <div className="relative inline-block">
+                            <button
+                              type="button"
+                              aria-label="Member actions"
+                              onClick={() => setOpenMenuId((cur) => (cur === m._id ? null : m._id))}
+                              className="p-1.5 rounded-lg hover:bg-espresso-100 text-espresso-600"
+                            >
+                              <MoreVertical size={15} />
+                            </button>
 
-                        <td className="px-6 py-4">
-                          {isPendingRemoval ? (
-                            <span className="inline-flex items-center gap-1.5 text-xs font-extrabold px-3 py-1 rounded-full bg-amber-100 text-amber-900 border border-amber-200 shadow-sm animate-pulse">
-                              <AlertTriangle size={13} /> Awaiting Admin Approval
-                            </span>
-                          ) : (
-                            <span className={`inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1 rounded-full ${
-                              m.status === 'ACTIVE' 
-                                ? 'bg-emerald-100 text-emerald-800' 
-                                : 'bg-red-100 text-red-800'
-                            }`}>
-                              {m.status === 'ACTIVE' ? <CheckCircle size={13} /> : <XCircle size={13} />}
-                              {m.status}
-                            </span>
+                            {openMenuId === m._id && (
+                              <div className="absolute right-0 mt-1 w-48 bg-[#FFFDF9] rounded-xl shadow-editorial-lg border border-espresso-200 py-1 z-40 text-left">
+                                <button
+                                  type="button"
+                                  onClick={() => { setOpenMenuId(null); setDrawerMember(m); }}
+                                  className="w-full px-3.5 py-2 text-xs font-semibold hover:bg-espresso-50 flex items-center gap-2"
+                                >
+                                  <Eye size={13} /> View Details
+                                </button>
+                                {isCompanyAdmin && (
+                                  <button
+                                    type="button"
+                                    onClick={() => { setOpenMenuId(null); openEditModal(m); }}
+                                    className="w-full px-3.5 py-2 text-xs font-semibold hover:bg-espresso-50 flex items-center gap-2"
+                                  >
+                                    <Edit3 size={13} /> Edit Role &amp; Access
+                                  </button>
+                                )}
+                                {isCompanyAdmin && !isSelf && m.status !== 'PENDING_REMOVAL' && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setOpenMenuId(null);
+                                      const nextStatus = m.status === 'ACTIVE' ? 'SUSPENDED' : 'ACTIVE';
+                                      setConfirmState({
+                                        title: nextStatus === 'SUSPENDED' ? 'Suspend Member?' : 'Reactivate Member?',
+                                        message: `${nextStatus === 'SUSPENDED' ? 'Suspending' : 'Reactivating'} ${u.name} will immediately ${nextStatus === 'SUSPENDED' ? 'block' : 'restore'} their access to ${company?.name}.`,
+                                        confirmLabel: nextStatus === 'SUSPENDED' ? 'Suspend' : 'Reactivate',
+                                        variant: nextStatus === 'SUSPENDED' ? 'danger' : 'primary',
+                                        onConfirm: async () => {
+                                          try {
+                                            await api.put(`/companies/members/${m._id}/status`, { status: nextStatus });
+                                            toast.success(`Member ${nextStatus === 'SUSPENDED' ? 'suspended' : 'reactivated'}.`);
+                                            await loadTeamData();
+                                          } catch (err) {
+                                            toast.error(parseApiError(err, { fallback: 'Status update failed.' }).message);
+                                          } finally {
+                                            setConfirmState(null);
+                                          }
+                                        },
+                                      });
+                                    }}
+                                    className="w-full px-3.5 py-2 text-xs font-semibold hover:bg-espresso-50 flex items-center gap-2"
+                                  >
+                                    <Ban size={13} /> {m.status === 'ACTIVE' ? 'Suspend Member' : 'Reactivate Member'}
+                                  </button>
+                                )}
+                                {!isSelf && m.status !== 'PENDING_REMOVAL' && (
+                                  <button
+                                    type="button"
+                                    onClick={() => { setOpenMenuId(null); setRemovalModalMember(m); setRemovalReason(''); }}
+                                    className="w-full px-3.5 py-2 text-xs font-semibold text-amber-700 hover:bg-amber-50 flex items-center gap-2"
+                                  >
+                                    <AlertTriangle size={13} /> Request Removal
+                                  </button>
+                                )}
+                                {isCompanyAdmin && !isSelf && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setOpenMenuId(null);
+                                      setConfirmState({
+                                        title: 'Remove Member from Company?',
+                                        message: `Remove ${u.name} (${u.email}) from ${company?.name}? Their historical ledger & invoice records and any memberships in other companies are preserved.`,
+                                        confirmLabel: 'Remove Member',
+                                        variant: 'danger',
+                                        onConfirm: async () => {
+                                          try {
+                                            await api.delete(`/companies/members/${m._id}`);
+                                            toast.success('Member removed from active company.');
+                                            await loadTeamData();
+                                          } catch (err) {
+                                            toast.error(parseApiError(err, { fallback: 'Could not remove member.' }).message);
+                                          } finally {
+                                            setConfirmState(null);
+                                          }
+                                        },
+                                      });
+                                    }}
+                                    className="w-full px-3.5 py-2 text-xs font-bold text-red-600 hover:bg-red-50 flex items-center gap-2"
+                                  >
+                                    <Trash2 size={13} /> Remove Member
+                                  </button>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {totalPages > 1 && (
+            <div className="px-5 py-3 border-t border-espresso-100 flex items-center justify-between text-xs">
+              <span className="text-espresso-500">Page {page} of {totalPages}</span>
+              <div className="flex gap-2">
+                <button type="button" disabled={page <= 1} onClick={() => setPage((p) => p - 1)} className="px-3 py-1 border rounded-lg disabled:opacity-40">Prev</button>
+                <button type="button" disabled={page >= totalPages} onClick={() => setPage((p) => p + 1)} className="px-3 py-1 border rounded-lg disabled:opacity-40">Next</button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* TAB 2: INVITATIONS */}
+      {activeTab === 'invitations' && (
+        <div className="bg-[#FFFDF9] border border-espresso-200 rounded-3xl shadow-editorial overflow-hidden">
+          {invitations.length === 0 ? (
+            <div className="p-12 text-center text-xs text-espresso-500">No invitations have been issued yet.</div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs text-left">
+                <thead className="bg-espresso-50/80 border-b border-espresso-200 text-espresso-500 uppercase text-[10px] font-extrabold">
+                  <tr>
+                    <th className="px-4 py-3">Invitee Email</th>
+                    <th className="px-4 py-3">Assigned Role</th>
+                    <th className="px-4 py-3">Warehouses</th>
+                    <th className="px-4 py-3">Created</th>
+                    <th className="px-4 py-3">Expires</th>
+                    <th className="px-4 py-3">Invited By</th>
+                    <th className="px-4 py-3">Status</th>
+                    <th className="px-4 py-3 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-espresso-100/70">
+                  {invitations.map((inv) => {
+                    const st = getStatusBadge(inv.status);
+                    return (
+                      <tr key={inv._id} className="hover:bg-espresso-50/50">
+                        <td className="px-4 py-3 font-bold text-espresso-900">{inv.email}</td>
+                        <td className="px-4 py-3">{ROLE_LABELS[inv.role] || inv.role}</td>
+                        <td className="px-4 py-3">
+                          {(inv.warehouseIds || []).length === 0
+                            ? 'All Warehouses'
+                            : inv.warehouseIds.map((w) => w.code || w.name).join(', ')}
+                        </td>
+                        <td className="px-4 py-3 font-mono text-espresso-500">{new Date(inv.createdAt).toLocaleDateString('en-IN')}</td>
+                        <td className="px-4 py-3 font-mono text-espresso-500">{new Date(inv.expiresAt).toLocaleDateString('en-IN')}</td>
+                        <td className="px-4 py-3 text-espresso-600">{inv.invitedBy?.name || '—'}</td>
+                        <td className="px-4 py-3">
+                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold border ${st.cls}`}>
+                            {st.label}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3 text-right space-x-2 whitespace-nowrap">
+                          {isCompanyAdmin && (inv.status === 'PENDING' || inv.status === 'EXPIRED') && (
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                try {
+                                  const res = await api.post(`/companies/invitations/${inv._id}/resend`);
+                                  setGeneratedInviteResult(res.data);
+                                  setAddModalMode('invite');
+                                  toast.success('New invitation token generated. Share the link below.');
+                                  await loadTeamData();
+                                } catch (err) {
+                                  toast.error(parseApiError(err, { fallback: 'Could not resend invitation.' }).message);
+                                }
+                              }}
+                              className="px-2.5 py-1 rounded-lg bg-brand-50 text-brand-700 hover:bg-brand-100 font-bold"
+                            >
+                              Resend
+                            </button>
+                          )}
+                          {isCompanyAdmin && inv.status === 'PENDING' && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setConfirmState({
+                                  title: 'Revoke Invitation?',
+                                  message: `Revoke pending invitation for ${inv.email}? Existing token will stop working immediately.`,
+                                  confirmLabel: 'Revoke Invitation',
+                                  variant: 'danger',
+                                  onConfirm: async () => {
+                                    try {
+                                      await api.delete(`/companies/invitations/${inv._id}`);
+                                      toast.success('Invitation revoked.');
+                                      await loadTeamData();
+                                    } catch (err) {
+                                      toast.error(parseApiError(err, { fallback: 'Could not revoke invitation.' }).message);
+                                    } finally {
+                                      setConfirmState(null);
+                                    }
+                                  },
+                                })
+                              }
+                              className="px-2.5 py-1 rounded-lg bg-red-50 text-red-700 hover:bg-red-100 font-bold"
+                            >
+                              Revoke
+                            </button>
                           )}
                         </td>
-
-                        {isManager && (
-                          <td className="px-6 py-4 text-right space-x-2">
-                            {isCompanyAdmin && (
-                              <button
-                                onClick={() => {
-                                  setEditingMember(m);
-                                  setEditRole(m.role);
-                                  setEditWarehouses(m.warehouseIds?.map(w => w._id) || []);
-                                }}
-                                className="text-indigo-600 hover:text-indigo-800 font-bold text-xs px-2.5 py-1 rounded-lg hover:bg-indigo-50 transition-colors"
-                              >
-                                Edit Scope
-                              </button>
-                            )}
-
-                            {!isSelf && (
-                              <>
-                                {isCompanyAdmin && !isPendingRemoval && (
-                                  <button
-                                    onClick={() => handleStatusChange(m._id, m.status)}
-                                    className={`text-xs font-medium px-2 py-1 rounded-lg transition-colors ${
-                                      m.status === 'ACTIVE' 
-                                        ? 'text-amber-600 hover:bg-amber-50' 
-                                        : 'text-emerald-600 hover:bg-emerald-50'
-                                    }`}
-                                  >
-                                    {m.status === 'ACTIVE' ? 'Suspend' : 'Activate'}
-                                  </button>
-                                )}
-
-                                {isPendingRemoval ? (
-                                  isCompanyAdmin ? (
-                                    <div className="inline-flex gap-1">
-                                      <button
-                                        onClick={() => handleApproveRemoval(m._id)}
-                                        className="text-xs bg-red-600 hover:bg-red-700 text-white font-bold px-2.5 py-1 rounded-lg shadow-sm"
-                                        title="Approve Permanent Removal"
-                                      >
-                                        Approve
-                                      </button>
-                                      <button
-                                        onClick={() => handleRejectRemoval(m._id)}
-                                        className="text-xs bg-gray-100 hover:bg-gray-200 text-gray-700 font-medium px-2 py-1 rounded-lg"
-                                        title="Reject and Restore to Active"
-                                      >
-                                        Reject
-                                      </button>
-                                    </div>
-                                  ) : (
-                                    <span className="text-xs text-gray-400 italic">Admin Review Pending</span>
-                                  )
-                                ) : (
-                                  <button
-                                    onClick={() => handleOpenRemovalModal(m)}
-                                    className="text-red-500 hover:text-red-700 font-bold text-xs px-2.5 py-1 rounded-lg hover:bg-red-50 transition-colors"
-                                  >
-                                    Request Removal
-                                  </button>
-                                )}
-                              </>
-                            )}
-                          </td>
-                        )}
                       </tr>
                     );
                   })}
@@ -614,511 +973,756 @@ const TeamManagement = () => {
         </div>
       )}
 
-      {/* TAB 2: INVITATIONS */}
-      {activeTab === 'invitations' && (
-        <div className="bg-[#FFFDF9] rounded-2xl border border-espresso-200/80 shadow-editorial overflow-hidden">
-          {invitations.length === 0 ? (
-            <div className="p-12 text-center text-gray-500">
-              No pending or historical invitations found.
+      {/* TAB 3: REMOVAL REQUESTS */}
+      {activeTab === 'removals' && (
+        <div className="bg-[#FFFDF9] border border-espresso-200 rounded-3xl shadow-editorial overflow-hidden">
+          {removalRequests.length === 0 ? (
+            <div className="p-12 text-center text-xs text-espresso-500">No pending member removal requests.</div>
+          ) : (
+            <div className="divide-y divide-espresso-100">
+              {removalRequests.map((reqItem) => (
+                <div key={reqItem._id} className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-2">
+                      <span className="font-bold text-sm text-espresso-900">{reqItem.userId?.name}</span>
+                      <span className="text-xs text-espresso-500">{reqItem.userId?.email}</span>
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-orange-50 text-orange-800 border border-orange-200">
+                        Removal Pending
+                      </span>
+                    </div>
+                    <p className="text-xs text-espresso-700">
+                      Reason: <strong>{reqItem.removalRequest?.reason || '—'}</strong>
+                    </p>
+                    <p className="text-[11px] text-espresso-400">
+                      Requested by {reqItem.removalRequest?.requestedBy?.name || 'Management'} on{' '}
+                      {reqItem.removalRequest?.requestedAt
+                        ? new Date(reqItem.removalRequest.requestedAt).toLocaleDateString('en-IN')
+                        : '—'}
+                    </p>
+                  </div>
+
+                  {isCompanyAdmin && (
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setConfirmState({
+                            title: 'Approve Member Removal?',
+                            message: `Permanently remove ${reqItem.userId?.name} from ${company?.name}? Their historical transactions remain intact.`,
+                            confirmLabel: 'Approve Removal',
+                            variant: 'danger',
+                            onConfirm: async () => {
+                              try {
+                                await api.post(`/companies/members/${reqItem._id}/approve-removal`);
+                                toast.success('Removal approved.');
+                                await loadTeamData();
+                              } catch (err) {
+                                toast.error(parseApiError(err, { fallback: 'Approval failed.' }).message);
+                              } finally {
+                                setConfirmState(null);
+                              }
+                            },
+                          })
+                        }
+                        className="px-3.5 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold"
+                      >
+                        Approve Removal
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setConfirmState({
+                            title: 'Reject Removal Request?',
+                            message: `Restore ${reqItem.userId?.name} to Active status in ${company?.name}?`,
+                            confirmLabel: 'Reject Request',
+                            variant: 'primary',
+                            onConfirm: async () => {
+                              try {
+                                await api.post(`/companies/members/${reqItem._id}/reject-removal`);
+                                toast.success('Removal request rejected; member restored to Active.');
+                                await loadTeamData();
+                              } catch (err) {
+                                toast.error(parseApiError(err, { fallback: 'Action failed.' }).message);
+                              } finally {
+                                setConfirmState(null);
+                              }
+                            },
+                          })
+                        }
+                        className="px-3.5 py-2 rounded-xl border border-espresso-200 bg-white hover:bg-espresso-50 text-xs font-bold text-espresso-800"
+                      >
+                        Reject
+                      </button>
+                    </div>
+                  )}
+                </div>
+              ))}
             </div>
+          )}
+        </div>
+      )}
+
+      {/* TAB 4: ROLES & PERMISSIONS MATRIX */}
+      {activeTab === 'permissions' && (
+        <div className="bg-[#FFFDF9] border border-espresso-200 rounded-3xl shadow-editorial overflow-hidden">
+          <div className="p-5 border-b border-espresso-100">
+            <h2 className="text-base font-extrabold text-espresso-900">Enforced Role Permissions Matrix</h2>
+            <p className="text-xs text-espresso-500 mt-0.5">
+              Authoritative company-scoped permissions enforced by the API middleware.
+            </p>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs text-left">
+              <thead className="bg-espresso-50/80 border-b border-espresso-200 text-espresso-500 uppercase text-[10px] font-extrabold">
+                <tr>
+                  <th className="px-5 py-3">Module / Capability</th>
+                  <th className="px-5 py-3">Company Admin</th>
+                  <th className="px-5 py-3">Manager</th>
+                  <th className="px-5 py-3">Worker</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-espresso-100/70">
+                {PERMISSION_MATRIX.map((row) => (
+                  <tr key={row.module} className="hover:bg-espresso-50/50">
+                    <td className="px-5 py-3 font-bold text-espresso-900">{row.module}</td>
+                    <td className="px-5 py-3 text-emerald-700 font-semibold">{row.admin}</td>
+                    <td className="px-5 py-3 text-espresso-700">{row.manager}</td>
+                    <td className="px-5 py-3 text-espresso-500">{row.worker}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 5: ACTIVITY HISTORY */}
+      {activeTab === 'activity' && (
+        <div className="bg-[#FFFDF9] border border-espresso-200 rounded-3xl shadow-editorial overflow-hidden">
+          {activities.length === 0 ? (
+            <div className="p-12 text-center text-xs text-espresso-500">No recorded team management events yet.</div>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm text-gray-700">
-                <thead className="bg-gray-50 text-xs font-bold text-gray-500 uppercase tracking-wider border-b border-gray-200">
+              <table className="w-full text-xs text-left">
+                <thead className="bg-espresso-50/80 border-b border-espresso-200 text-espresso-500 uppercase text-[10px] font-extrabold">
                   <tr>
-                    <th className="px-6 py-4">Invited Email</th>
-                    <th className="px-6 py-4">Role</th>
-                    <th className="px-6 py-4">Warehouse Scope</th>
-                    <th className="px-6 py-4">Status</th>
-                    <th className="px-6 py-4">Expires</th>
-                    {isCompanyAdmin && <th className="px-6 py-4 text-right">Actions</th>}
+                    <th className="px-4 py-3">Timestamp</th>
+                    <th className="px-4 py-3">Action</th>
+                    <th className="px-4 py-3">Target Member / Email</th>
+                    <th className="px-4 py-3">Performed By</th>
+                    <th className="px-4 py-3">Details / Reason</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-gray-100">
-                  {invitations.map((inv) => (
-                    <tr key={inv._id} className="hover:bg-gray-50/60 transition-colors">
-                      <td className="px-6 py-4 font-bold text-gray-900">{inv.email}</td>
-                      <td className="px-6 py-4">
-                        <span className="text-xs font-bold bg-blue-50 text-blue-700 px-2.5 py-1 rounded-full">
-                          {inv.role}
-                        </span>
+                <tbody className="divide-y divide-espresso-100/70">
+                  {activities.map((act) => (
+                    <tr key={act._id}>
+                      <td className="px-4 py-3 font-mono text-espresso-500 whitespace-nowrap">
+                        {new Date(act.createdAt).toLocaleString('en-IN')}
                       </td>
-                      <td className="px-6 py-4 text-xs">
-                        {(inv.warehouseIds?.length || 0) === 0 ? (
-                          <span className="text-emerald-700 font-semibold">All Warehouses</span>
-                        ) : (
-                          inv.warehouseIds?.map(w => w?.name || 'Assigned Hub').join(', ')
+                      <td className="px-4 py-3 font-bold text-espresso-900">
+                        {ACTION_LABELS[act.action] || act.action}
+                      </td>
+                      <td className="px-4 py-3 text-espresso-700">
+                        {act.targetName || act.targetEmail || '—'}
+                        {act.targetName && act.targetEmail && (
+                          <div className="text-[10px] text-espresso-400">{act.targetEmail}</div>
                         )}
                       </td>
-                      <td className="px-6 py-4">
-                        <span className={`text-xs font-bold px-3 py-1 rounded-full ${
-                          inv.status === 'PENDING' ? 'bg-amber-100 text-amber-700' :
-                          inv.status === 'ACCEPTED' ? 'bg-green-100 text-green-700' :
-                          'bg-red-100 text-red-700'
-                        }`}>
-                          {inv.status}
-                        </span>
+                      <td className="px-4 py-3 text-espresso-700">{act.actorName || act.actorEmail || '—'}</td>
+                      <td className="px-4 py-3 text-espresso-600">
+                        {act.reason || (act.details ? Object.entries(act.details).map(([k, v]) => `${k}: ${v}`).join(', ') : '—')}
                       </td>
-                      <td className="px-6 py-4 text-xs text-gray-500">
-                        {new Date(inv.expiresAt).toLocaleDateString()}
-                      </td>
-                      {isCompanyAdmin && (
-                        <td className="px-6 py-4 text-right">
-                          {inv.status === 'PENDING' && (
-                            <button
-                              onClick={() => handleRevokeInvitation(inv._id)}
-                              className="text-xs text-red-600 hover:text-red-800 font-bold px-2 py-1 rounded hover:bg-red-50"
-                            >
-                              Revoke
-                            </button>
-                          )}
-                        </td>
-                      )}
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
           )}
+
+          {activityTotalPages > 1 && (
+            <div className="px-5 py-3 border-t border-espresso-100 flex items-center justify-between text-xs">
+              <span>Page {activityPage} of {activityTotalPages}</span>
+              <div className="flex gap-2">
+                <button type="button" disabled={activityPage <= 1} onClick={() => loadActivity(activityPage - 1)} className="px-3 py-1 border rounded-lg disabled:opacity-40">Prev</button>
+                <button type="button" disabled={activityPage >= activityTotalPages} onClick={() => loadActivity(activityPage + 1)} className="px-3 py-1 border rounded-lg disabled:opacity-40">Next</button>
+              </div>
+            </div>
+          )}
         </div>
       )}
 
-      {/* MODAL: ADD TEAM MEMBER (DIRECT OR INVITE) */}
-      {showAddModal && (
-        <div className="fixed inset-0 z-50 bg-espresso-950/60 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-[#FFFDF9] rounded-3xl max-w-lg w-full p-6 sm:p-8 shadow-editorial-lg border border-espresso-200 animate-in fade-in zoom-in-95 max-h-[90vh] overflow-y-auto">
-            <div className="flex justify-between items-center mb-6 pb-3 border-b border-gray-100">
-              <h3 className="text-lg font-extrabold text-gray-900 flex items-center gap-2">
-                <UserPlus className="text-brand-600" size={22} />
-                Add New Team Member
-              </h3>
-              <button onClick={() => setShowAddModal(false)} className="text-gray-400 hover:text-gray-600">
-                <X size={20} />
+      {/* RIGHT-SIDE MEMBER DETAILS DRAWER */}
+      {drawerMember && (
+        <div className="fixed inset-0 z-50 flex justify-end bg-espresso-950/60 backdrop-blur-xs">
+          <div className="w-full max-w-md bg-[#FFFDF9] h-full shadow-editorial-lg border-l border-espresso-200 flex flex-col">
+            <div className="p-5 border-b border-espresso-200 flex items-start justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="h-12 w-12 rounded-full bg-brand-100 border border-brand-200 text-brand-700 font-extrabold flex items-center justify-center shrink-0 overflow-hidden">
+                  {getUserAvatarUrl(drawerMember.userId) ? (
+                    <img src={getUserAvatarUrl(drawerMember.userId)} alt={drawerMember.userId?.name} className="h-full w-full object-cover" />
+                  ) : (
+                    <span>{drawerMember.userId?.name?.charAt(0)?.toUpperCase() || 'U'}</span>
+                  )}
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-base font-extrabold text-espresso-900 truncate">
+                    {drawerMember.userId?.displayName || drawerMember.userId?.name}
+                  </h3>
+                  <p className="text-xs text-espresso-500 truncate">{drawerMember.userId?.email}</p>
+                </div>
+              </div>
+              <button type="button" onClick={() => setDrawerMember(null)} className="p-1.5 rounded-xl hover:bg-espresso-100">
+                <X size={18} />
               </button>
             </div>
 
-            {/* Mode Selector Tabs */}
-            <div className="flex bg-gray-100 p-1 rounded-xl mb-6">
-              <button
-                type="button"
-                onClick={() => setAddMode('direct')}
-                className={`flex-1 py-2 text-xs font-bold rounded-lg transition-all ${
-                  addMode === 'direct' ? 'bg-white text-indigo-700 shadow-sm' : 'text-gray-600 hover:text-gray-900'
-                }`}
-              >
-                Direct Provision (Instant Access)
-              </button>
-              <button
-                type="button"
-                onClick={() => setAddMode('invite')}
-                className={`flex-1 py-2 text-xs font-bold rounded-lg transition-all ${
-                  addMode === 'invite' ? 'bg-white text-indigo-700 shadow-sm' : 'text-gray-600 hover:text-gray-900'
-                }`}
-              >
-                Generate Single-Use Code
-              </button>
-            </div>
-
-            {addMode === 'direct' ? (
-              /* TAB A: DIRECT ADD FORM */
-              <form onSubmit={handleDirectAdd} className="space-y-4">
+            <div className="flex-1 overflow-y-auto p-5 space-y-5 text-xs">
+              <div className="grid grid-cols-2 gap-3 bg-espresso-50 border border-espresso-200 rounded-2xl p-4">
                 <div>
-                  <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Full Name</label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="e.g. Ramesh Patel"
-                    value={directName}
-                    onChange={(e) => setDirectName(e.target.value)}
-                    className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3.5 py-2 text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                  />
+                  <span className="text-espresso-400 block text-[10px] uppercase font-bold">Role</span>
+                  <strong className="text-espresso-900">{ROLE_LABELS[drawerMember.role] || drawerMember.role}</strong>
                 </div>
-
                 <div>
-                  <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Email Address</label>
-                  <input
-                    type="email"
-                    required
-                    placeholder="ramesh@company.com"
-                    value={directEmail}
-                    onChange={(e) => setDirectEmail(e.target.value)}
-                    className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3.5 py-2 text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                  />
+                  <span className="text-espresso-400 block text-[10px] uppercase font-bold">Status</span>
+                  <span className={`inline-flex px-2 py-0.5 rounded-full text-[10px] font-extrabold border mt-0.5 ${getStatusBadge(drawerMember.status).cls}`}>
+                    {getStatusBadge(drawerMember.status).label}
+                  </span>
                 </div>
-
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Business Role</label>
-                    <select
-                      value={directRole}
-                      onChange={(e) => setDirectRole(e.target.value)}
-                      className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-sm focus:bg-white"
-                    >
-                      <option value="WORKER">Worker (Operations)</option>
-                      <option value="MANAGER">Manager (Reviews)</option>
-                      <option value="COMPANY_ADMIN">Company Admin</option>
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Temporary Password</label>
-                    <input
-                      type="text"
-                      value={directPassword}
-                      onChange={(e) => setDirectPassword(e.target.value)}
-                      className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-sm font-mono"
-                    />
-                  </div>
-                </div>
-
                 <div>
-                  <label className="block text-xs font-bold text-gray-700 uppercase mb-1">
-                    Assigned Warehouses (Leave empty for Full Hub Access)
-                  </label>
-                  <div className="max-h-36 overflow-y-auto border border-gray-200 rounded-xl p-2.5 space-y-1.5 bg-gray-50">
-                    <label className="flex items-center gap-2 text-xs font-semibold text-gray-700">
-                      <input
-                        type="checkbox"
-                        checked={directWarehouses.length === 0}
-                        onChange={(e) => {
-                          if (e.target.checked) setDirectWarehouses([]);
-                        }}
-                      />
-                      Unrestricted (All Company Warehouses)
-                    </label>
-                    {warehouses.map(w => (
-                      <label key={w._id} className="flex items-center gap-2 text-xs text-gray-600">
-                        <input
-                          type="checkbox"
-                          checked={directWarehouses.includes(w._id)}
-                          onChange={(e) => {
-                            if (e.target.checked) {
-                              setDirectWarehouses([...directWarehouses, w._id]);
-                            } else {
-                              setDirectWarehouses(directWarehouses.filter(id => id !== w._id));
-                            }
-                          }}
-                        />
+                  <span className="text-espresso-400 block text-[10px] uppercase font-bold">Employee ID</span>
+                  <strong className="font-mono text-espresso-900">{drawerMember.employeeId || '—'}</strong>
+                </div>
+                <div>
+                  <span className="text-espresso-400 block text-[10px] uppercase font-bold">Designation</span>
+                  <strong className="text-espresso-900">{drawerMember.designation || '—'}</strong>
+                </div>
+                <div>
+                  <span className="text-espresso-400 block text-[10px] uppercase font-bold">Business Phone</span>
+                  <strong className="text-espresso-900">{drawerMember.businessPhone || drawerMember.userId?.phone || '—'}</strong>
+                </div>
+                <div>
+                  <span className="text-espresso-400 block text-[10px] uppercase font-bold">Joined Date</span>
+                  <strong className="font-mono text-espresso-900">
+                    {new Date(drawerMember.joinedAt || drawerMember.createdAt).toLocaleDateString('en-IN')}
+                  </strong>
+                </div>
+              </div>
+
+              <div>
+                <h4 className="font-extrabold uppercase text-[10px] tracking-wider text-espresso-500 mb-2">
+                  Assigned Warehouses
+                </h4>
+                {(drawerMember.warehouseAccessMode || ((drawerMember.warehouseIds || []).length > 0 ? 'SELECTED' : 'ALL')) === 'ALL' ? (
+                  <p className="font-semibold text-espresso-800 bg-white border border-espresso-200 rounded-xl px-3 py-2">
+                    Unrestricted access across all company warehouses
+                  </p>
+                ) : (
+                  <div className="flex flex-wrap gap-1.5">
+                    {(drawerMember.warehouseIds || []).map((w) => (
+                      <span key={w._id || w} className="px-2.5 py-1 rounded-xl bg-brand-50 text-brand-700 border border-brand-200 font-semibold">
                         {w.name} ({w.code})
-                      </label>
+                      </span>
                     ))}
                   </div>
+                )}
+              </div>
+
+              <div>
+                <h4 className="font-extrabold uppercase text-[10px] tracking-wider text-espresso-500 mb-2">
+                  Effective Permissions
+                </h4>
+                <ul className="space-y-1.5 bg-white border border-espresso-200 rounded-2xl p-3.5">
+                  {(EFFECTIVE_PERMISSIONS_BY_ROLE[drawerMember.role] || []).map((perm) => (
+                    <li key={perm} className="flex items-start gap-2 text-espresso-700">
+                      <CheckCircle2 size={13} className="text-emerald-600 shrink-0 mt-0.5" />
+                      <span>{perm}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+
+              <div>
+                <h4 className="font-extrabold uppercase text-[10px] tracking-wider text-espresso-500 mb-2">
+                  Recent Team Activity
+                </h4>
+                <div className="space-y-2">
+                  {activities
+                    .filter((a) => String(a.targetMembership) === String(drawerMember._id))
+                    .slice(0, 5)
+                    .map((a) => (
+                      <div key={a._id} className="p-2.5 rounded-xl bg-white border border-espresso-200 flex items-center justify-between">
+                        <div>
+                          <div className="font-bold text-espresso-900">{ACTION_LABELS[a.action] || a.action}</div>
+                          <div className="text-[10px] text-espresso-500">By {a.actorName || a.actorEmail}</div>
+                        </div>
+                        <span className="text-[10px] font-mono text-espresso-400">
+                          {new Date(a.createdAt).toLocaleDateString('en-IN')}
+                        </span>
+                      </div>
+                    ))}
                 </div>
+              </div>
+            </div>
 
-                <div className="flex gap-3 pt-3">
-                  <button
-                    type="button"
-                    onClick={() => setShowAddModal(false)}
-                    className="flex-1 bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold py-2.5 rounded-xl text-sm"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={directSubmitting}
-                    className="flex-1 bg-gradient-to-r from-brand-600 to-brand-700 hover:from-brand-500 hover:to-brand-600 text-cream-50 font-bold py-2.5 rounded-xl text-sm shadow-terracotta transition-all"
-                  >
-                    {directSubmitting ? 'Provisioning...' : 'Provision Member'}
-                  </button>
-                </div>
-              </form>
-            ) : (
-              /* TAB B: INVITATION TOKEN GENERATOR */
-              generatedInvite ? (
-                <div className="space-y-4">
-                  <div className="bg-green-50 border border-green-200 p-4 rounded-xl text-center">
-                    <CheckCircle size={32} className="text-green-600 mx-auto mb-2" />
-                    <h4 className="font-bold text-green-900 text-base">Invitation Created!</h4>
-                    <p className="text-xs text-green-700 mt-1">
-                      An invitation was issued for <b>{generatedInvite.invitation.email}</b> ({generatedInvite.invitation.role}).
-                    </p>
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-bold text-gray-700 uppercase mb-1">
-                      Single-Use Invitation Code
-                    </label>
-                    <div className="flex items-center gap-2">
-                      <input
-                        type="text"
-                        readOnly
-                        value={generatedInvite.rawToken}
-                        className="w-full bg-gray-50 border border-gray-200 rounded-lg p-2 font-mono text-xs text-gray-800"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => copyToClipboard(generatedInvite.rawToken)}
-                        className="bg-brand-600 hover:bg-brand-700 text-cream-50 px-3 py-2 rounded-lg shrink-0 flex items-center gap-1.5 text-xs font-bold"
-                        title="Copy Invitation Code"
-                      >
-                        {copied ? <Check size={15} /> : <Copy size={15} />}
-                        <span>{copied ? 'Copied!' : 'Copy Code'}</span>
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="bg-indigo-50/80 border border-indigo-100 rounded-xl p-3.5 text-xs text-indigo-950 space-y-2 text-left">
-                    <div className="font-bold flex items-center gap-1.5 text-indigo-900">
-                      <Info size={15} className="text-indigo-600 shrink-0" /> Where the worker logs in with this code:
-                    </div>
-                    <ol className="list-decimal list-inside text-gray-700 space-y-1 pl-1">
-                      <li>Worker registers or signs in at <b>/register</b> or <b>/login</b> using <b>{generatedInvite.invitation.email}</b>.</li>
-                      <li>Because they have no company yet, they are automatically routed to the <b>Onboarding screen (/onboarding)</b>.</li>
-                      <li>They click the <b>"Join with Invite"</b> tab.</li>
-                      <li>They paste this code and click <b>"Join Company Workspace"</b>.</li>
-                    </ol>
-                  </div>
-
-                  <button
-                    onClick={() => setShowAddModal(false)}
-                    className="w-full bg-gray-100 hover:bg-gray-200 text-gray-800 font-bold py-2.5 rounded-xl text-sm"
-                  >
-                    Done
-                  </button>
-                </div>
-              ) : (
-                <form onSubmit={handleCreateInvite} className="space-y-4">
-                  <div>
-                    <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Employee Email</label>
-                    <input
-                      type="email"
-                      required
-                      placeholder="colleague@example.com"
-                      value={inviteEmail}
-                      onChange={(e) => setInviteEmail(e.target.value)}
-                      className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3.5 py-2 text-sm focus:bg-white"
-                    />
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Assigned Role</label>
-                      <select
-                        value={inviteRole}
-                        onChange={(e) => setInviteRole(e.target.value)}
-                        className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-sm focus:bg-white"
-                      >
-                        <option value="WORKER">Worker</option>
-                        <option value="MANAGER">Manager</option>
-                      </select>
-                    </div>
-
-                    <div>
-                      <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Expiration</label>
-                      <select
-                        value={inviteExpiry}
-                        onChange={(e) => setInviteExpiry(parseInt(e.target.value))}
-                        className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-sm focus:bg-white"
-                      >
-                        <option value="7">7 Days</option>
-                        <option value="14">14 Days</option>
-                        <option value="30">30 Days</option>
-                      </select>
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-bold text-gray-700 uppercase mb-1">
-                      Warehouse Permissions
-                    </label>
-                    <div className="max-h-36 overflow-y-auto border border-gray-200 rounded-xl p-2.5 space-y-1.5 bg-gray-50">
-                      <label className="flex items-center gap-2 text-xs font-semibold text-gray-700">
-                        <input
-                          type="checkbox"
-                          checked={inviteWarehouses.length === 0}
-                          onChange={(e) => {
-                            if (e.target.checked) setInviteWarehouses([]);
-                          }}
-                        />
-                        Unrestricted (All Warehouses)
-                      </label>
-                      {warehouses.map(w => (
-                        <label key={w._id} className="flex items-center gap-2 text-xs text-gray-600">
-                          <input
-                            type="checkbox"
-                            checked={inviteWarehouses.includes(w._id)}
-                            onChange={(e) => {
-                              if (e.target.checked) {
-                                setInviteWarehouses([...inviteWarehouses, w._id]);
-                              } else {
-                                setInviteWarehouses(inviteWarehouses.filter(id => id !== w._id));
-                              }
-                            }}
-                          />
-                          {w.name}
-                        </label>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div className="flex gap-2 pt-2">
-                    <button
-                      type="button"
-                      onClick={() => setShowAddModal(false)}
-                      className="flex-1 bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold py-2.5 rounded-xl text-sm"
-                    >
-                      Cancel
-                    </button>
-                    <button
-                      type="submit"
-                      disabled={inviteSubmitting}
-                      className="flex-1 bg-gradient-to-r from-brand-600 to-brand-700 hover:from-brand-500 hover:to-brand-600 text-cream-50 font-bold py-2.5 rounded-xl text-sm shadow-terracotta"
-                    >
-                      {inviteSubmitting ? 'Creating...' : 'Generate Code'}
-                    </button>
-                  </div>
-                </form>
-              )
+            {isCompanyAdmin && (
+              <div className="p-4 border-t border-espresso-200 bg-espresso-50/70 flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => openEditModal(drawerMember)}
+                  className="flex-1 px-3 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-cream text-xs font-bold"
+                >
+                  Edit Member
+                </button>
+              </div>
             )}
           </div>
         </div>
       )}
 
-      {/* MODAL: REMOVAL REQUEST (WITH ADMIN APPROVAL POLICY) */}
-      {removalTarget && (
-        <div className="fixed inset-0 z-50 bg-espresso-950/60 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-[#FFFDF9] rounded-3xl max-w-md w-full p-6 shadow-editorial-lg border border-espresso-200 animate-in fade-in zoom-in-95 space-y-4">
-            <div className="flex justify-between items-center pb-2 border-b border-gray-100">
-              <h3 className="text-lg font-extrabold text-red-600 flex items-center gap-2">
-                <AlertTriangle size={20} />
-                Request Member Removal
-              </h3>
-              <button onClick={() => setRemovalTarget(null)} className="text-gray-400 hover:text-gray-600">
-                <X size={20} />
+      {/* MULTI-STEP ADD / INVITE MEMBER WIZARD */}
+      {addModalMode && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-espresso-950/70 backdrop-blur-xs overflow-y-auto">
+          <div className="bg-[#FFFDF9] rounded-3xl border border-espresso-200 shadow-editorial-lg w-full max-w-xl p-6 space-y-5 my-auto">
+            <div className="flex items-center justify-between">
+              <div>
+                <h2 className="text-lg font-extrabold text-espresso-900">
+                  {addModalMode === 'invite' ? 'Invite Team Member by Email' : 'Create Member Account'}
+                </h2>
+                <p className="text-xs text-espresso-500">Step {wizardStep} of 4</p>
+              </div>
+              <button type="button" onClick={() => setAddModalMode(null)} className="p-1.5 rounded-xl hover:bg-espresso-100">
+                <X size={18} />
               </button>
             </div>
 
-            <div className="p-3 bg-red-50 border border-red-200 rounded-xl text-xs text-red-800 space-y-1">
-              <p className="font-bold flex items-center gap-1">
-                <Lock size={14} /> Mandatory Admin Approval Policy Enforced
-              </p>
-              <p>
-                Submitting this request will place <b>{removalTarget.userId?.name}</b> in 
-                <span className="font-semibold underline ml-1">Pending Removal Approval</span> status. 
-                They will <b>not be deleted</b> until a Company Admin formally reviews and approves the removal.
-              </p>
-            </div>
-
-            <form onSubmit={handleSubmitRemovalRequest} className="space-y-4">
-              <div>
-                <label className="block text-xs font-bold text-gray-700 uppercase mb-1">
-                  Reason for Removal (Required for Audit Trail)
-                </label>
-                <textarea
-                  rows={3}
-                  required
-                  placeholder="e.g. Employee resigned, contract term ended, or role reorganized"
-                  value={removalReason}
-                  onChange={(e) => setRemovalReason(e.target.value)}
-                  className="w-full bg-gray-50 border border-gray-200 rounded-xl p-3 text-xs focus:bg-white focus:outline-none focus:ring-2 focus:ring-red-500"
-                />
+            {generatedInviteResult ? (
+              <div className="space-y-4 bg-emerald-50 border border-emerald-200 rounded-2xl p-4 text-xs">
+                <p className="font-bold text-emerald-900">
+                  Single-use invitation created for {generatedInviteResult.invitation?.email}.
+                </p>
+                <p className="text-emerald-800">
+                  No automated email was sent. Copy the onboarding link or invitation code below and share it securely:
+                </p>
+                <div className="bg-white border border-emerald-200 rounded-xl p-2.5 font-mono text-[11px] break-all select-all">
+                  {`${window.location.origin}/onboarding?token=${generatedInviteResult.rawToken}`}
+                </div>
+                <div className="flex justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard.writeText(
+                        `${window.location.origin}/onboarding?token=${generatedInviteResult.rawToken}`
+                      );
+                      setCopiedInvite(true);
+                      toast.success('Invitation link copied.');
+                      setTimeout(() => setCopiedInvite(false), 2000);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-700 text-white font-bold"
+                  >
+                    {copiedInvite ? <Check size={13} /> : <Copy size={13} />} Copy Invite Link
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setGeneratedInviteResult(null); setAddModalMode(null); }}
+                    className="px-3.5 py-2 rounded-xl border border-espresso-200 bg-white font-bold"
+                  >
+                    Done
+                  </button>
+                </div>
               </div>
+            ) : (
+              <>
+                {wizardStep === 1 && (
+                  <div className="space-y-3 text-xs">
+                    {addModalMode === 'direct' && (
+                      <div>
+                        <label className="block font-bold uppercase text-espresso-700 mb-1">Full Name *</label>
+                        <input
+                          type="text"
+                          value={addForm.name}
+                          onChange={(e) => setAddForm((p) => ({ ...p, name: e.target.value }))}
+                          className="w-full px-3.5 py-2 bg-white border border-espresso-200 rounded-xl text-sm"
+                        />
+                        {addErrors.name && <p className="text-red-600 mt-1">{addErrors.name}</p>}
+                      </div>
+                    )}
+                    <div>
+                      <label className="block font-bold uppercase text-espresso-700 mb-1">Email Address *</label>
+                      <input
+                        type="email"
+                        value={addForm.email}
+                        onChange={(e) => setAddForm((p) => ({ ...p, email: e.target.value }))}
+                        className="w-full px-3.5 py-2 bg-white border border-espresso-200 rounded-xl text-sm"
+                      />
+                      {addErrors.email && <p className="text-red-600 mt-1">{addErrors.email}</p>}
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block font-bold uppercase text-espresso-700 mb-1">Employee ID</label>
+                        <input
+                          type="text"
+                          value={addForm.employeeId}
+                          onChange={(e) => setAddForm((p) => ({ ...p, employeeId: e.target.value.toUpperCase() }))}
+                          placeholder="EMP-001"
+                          className="w-full px-3.5 py-2 bg-white border border-espresso-200 rounded-xl text-sm font-mono uppercase"
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-bold uppercase text-espresso-700 mb-1">Designation</label>
+                        <input
+                          type="text"
+                          value={addForm.designation}
+                          onChange={(e) => setAddForm((p) => ({ ...p, designation: e.target.value }))}
+                          placeholder="Warehouse Supervisor"
+                          className="w-full px-3.5 py-2 bg-white border border-espresso-200 rounded-xl text-sm"
+                        />
+                      </div>
+                    </div>
+                    <div>
+                      <label className="block font-bold uppercase text-espresso-700 mb-1">Business Phone (Optional)</label>
+                      <input
+                        type="text"
+                        value={addForm.businessPhone}
+                        onChange={(e) => setAddForm((p) => ({ ...p, businessPhone: e.target.value }))}
+                        placeholder="9876543210"
+                        className="w-full px-3.5 py-2 bg-white border border-espresso-200 rounded-xl text-sm"
+                      />
+                      {addErrors.businessPhone && <p className="text-red-600 mt-1">{addErrors.businessPhone}</p>}
+                    </div>
+                  </div>
+                )}
 
-              <div className="flex gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setRemovalTarget(null)}
-                  className="flex-1 bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold py-2.5 rounded-xl text-xs"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={removalSubmitting}
-                  className="flex-1 bg-red-600 hover:bg-red-700 text-white font-bold py-2.5 rounded-xl text-xs shadow-md transition-all"
-                >
-                  {removalSubmitting ? 'Submitting...' : 'Submit Removal Request'}
-                </button>
-              </div>
-            </form>
+                {wizardStep === 2 && (
+                  <div className="space-y-2.5 text-xs">
+                    {(addModalMode === 'invite' ? ['WORKER', 'MANAGER'] : ['WORKER', 'MANAGER', 'COMPANY_ADMIN']).map((rCode) => (
+                      <label
+                        key={rCode}
+                        className={`block p-3.5 rounded-2xl border cursor-pointer transition-all ${
+                          addForm.role === rCode
+                            ? 'bg-brand-50/70 border-brand-500 ring-2 ring-brand-200'
+                            : 'bg-white border-espresso-200 hover:border-espresso-300'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between">
+                          <span className="font-extrabold text-espresso-900">{ROLE_LABELS[rCode]}</span>
+                          <input
+                            type="radio"
+                            name="wizardRole"
+                            checked={addForm.role === rCode}
+                            onChange={() => setAddForm((p) => ({ ...p, role: rCode }))}
+                            className="accent-brand-600"
+                          />
+                        </div>
+                        <p className="text-[11px] text-espresso-600 mt-1">{ROLE_DESCRIPTIONS[rCode]}</p>
+                      </label>
+                    ))}
+                  </div>
+                )}
+
+                {wizardStep === 3 && (
+                  <div className="space-y-3 text-xs">
+                    <div className="grid grid-cols-2 gap-2.5">
+                      <button
+                        type="button"
+                        onClick={() => setAddForm((p) => ({ ...p, warehouseAccessMode: 'ALL', warehouseIds: [] }))}
+                        className={`p-3 rounded-xl border text-left ${
+                          addForm.warehouseAccessMode === 'ALL'
+                            ? 'bg-brand-50 border-brand-500 font-bold text-brand-800'
+                            : 'bg-white border-espresso-200'
+                        }`}
+                      >
+                        All Warehouses
+                        <span className="block text-[10px] font-normal text-espresso-500 mt-0.5">Unrestricted company access</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setAddForm((p) => ({ ...p, warehouseAccessMode: 'SELECTED' }))}
+                        className={`p-3 rounded-xl border text-left ${
+                          addForm.warehouseAccessMode === 'SELECTED'
+                            ? 'bg-brand-50 border-brand-500 font-bold text-brand-800'
+                            : 'bg-white border-espresso-200'
+                        }`}
+                      >
+                        Selected Warehouses
+                        <span className="block text-[10px] font-normal text-espresso-500 mt-0.5">Restricted to checked locations</span>
+                      </button>
+                    </div>
+
+                    {addForm.warehouseAccessMode === 'SELECTED' && (
+                      <div className="space-y-2">
+                        <input
+                          type="text"
+                          value={whPickerSearch}
+                          onChange={(e) => setWhPickerSearch(e.target.value)}
+                          placeholder="Search warehouses..."
+                          className="w-full px-3 py-1.5 bg-white border border-espresso-200 rounded-xl text-xs"
+                        />
+                        <div className="max-h-44 overflow-y-auto border border-espresso-200 rounded-xl divide-y divide-espresso-100 bg-white">
+                          {warehouses
+                            .filter((w) => !whPickerSearch.trim() || `${w.name} ${w.code}`.toLowerCase().includes(whPickerSearch.trim().toLowerCase()))
+                            .map((w) => {
+                              const checked = addForm.warehouseIds.includes(w._id);
+                              return (
+                                <label key={w._id} className="flex items-center justify-between px-3 py-2 cursor-pointer hover:bg-espresso-50">
+                                  <span>
+                                    <strong className="text-espresso-900">{w.name}</strong>{' '}
+                                    <span className="font-mono text-espresso-400">({w.code})</span>
+                                  </span>
+                                  <input
+                                    type="checkbox"
+                                    checked={checked}
+                                    onChange={() =>
+                                      setAddForm((p) => ({
+                                        ...p,
+                                        warehouseIds: checked
+                                          ? p.warehouseIds.filter((id) => id !== w._id)
+                                          : [...p.warehouseIds, w._id],
+                                      }))
+                                    }
+                                    className="accent-brand-600"
+                                  />
+                                </label>
+                              );
+                            })}
+                        </div>
+                        {addErrors.warehouseIds && <p className="text-red-600 font-semibold">{addErrors.warehouseIds}</p>}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {wizardStep === 4 && (
+                  <div className="space-y-3 text-xs bg-espresso-50 border border-espresso-200 rounded-2xl p-4">
+                    <h3 className="font-extrabold text-espresso-900">Review Assignment</h3>
+                    <div className="space-y-1.5 text-espresso-700">
+                      {addForm.name && <div>Name: <strong>{addForm.name}</strong></div>}
+                      <div>Email: <strong>{addForm.email}</strong></div>
+                      <div>Role: <strong>{ROLE_LABELS[addForm.role]}</strong></div>
+                      <div>
+                        Warehouse Access:{' '}
+                        <strong>
+                          {addForm.warehouseAccessMode === 'ALL'
+                            ? 'All Warehouses'
+                            : `${addForm.warehouseIds.length} Selected Warehouse(s)`}
+                        </strong>
+                      </div>
+                    </div>
+                    <div className="pt-2 border-t border-espresso-200">
+                      <span className="font-bold text-[10px] uppercase text-espresso-500 block mb-1">Effective Permissions</span>
+                      <ul className="space-y-1">
+                        {(EFFECTIVE_PERMISSIONS_BY_ROLE[addForm.role] || []).map((perm) => (
+                          <li key={perm} className="flex items-start gap-1.5 text-[11px] text-espresso-700">
+                            <CheckCircle2 size={12} className="text-emerald-600 shrink-0 mt-0.5" /> {perm}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  </div>
+                )}
+
+                <div className="flex items-center justify-between pt-2 border-t border-espresso-100">
+                  <button
+                    type="button"
+                    onClick={() => (wizardStep > 1 ? setWizardStep((s) => s - 1) : setAddModalMode(null))}
+                    className="px-4 py-2 rounded-xl border border-espresso-200 text-xs font-bold"
+                  >
+                    {wizardStep > 1 ? 'Back' : 'Cancel'}
+                  </button>
+                  {wizardStep < 4 ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (validateWizardStep(wizardStep)) setWizardStep((s) => s + 1);
+                      }}
+                      className="inline-flex items-center gap-1 px-4 py-2 rounded-xl bg-brand-600 text-cream text-xs font-bold"
+                    >
+                      Next <ChevronRight size={14} />
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={addSubmitting}
+                      onClick={handleSubmitWizard}
+                      className="px-5 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-cream text-xs font-bold shadow-terracotta disabled:opacity-50"
+                    >
+                      {addSubmitting ? 'Submitting...' : addModalMode === 'invite' ? 'Confirm & Create Invite' : 'Confirm & Create Member'}
+                    </button>
+                  )}
+                </div>
+              </>
+            )}
           </div>
         </div>
       )}
 
-      {/* MODAL: EDIT MEMBER SCOPE */}
-      {editingMember && (
-        <div className="fixed inset-0 z-50 bg-espresso-950/60 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-gray-100 animate-in fade-in zoom-in-95">
-            <div className="flex justify-between items-center mb-4 pb-2 border-b border-gray-100">
-              <h3 className="text-lg font-extrabold text-gray-900">
-                Edit Member Permissions
-              </h3>
-              <button onClick={() => setEditingMember(null)} className="text-gray-400 hover:text-gray-600">
-                <X size={20} />
+      {/* ATOMIC UNIFIED EDIT MEMBER MODAL */}
+      {editMember && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-espresso-950/70 backdrop-blur-xs overflow-y-auto">
+          <form
+            onSubmit={handleSaveEditMember}
+            className="bg-[#FFFDF9] rounded-3xl border border-espresso-200 shadow-editorial-lg w-full max-w-lg p-6 space-y-4 my-auto"
+          >
+            <div className="flex items-center justify-between">
+              <div>
+                <h2 className="text-lg font-extrabold text-espresso-900">Edit Team Member</h2>
+                <p className="text-xs text-espresso-500">{editMember.userId?.name} ({editMember.userId?.email})</p>
+              </div>
+              <button type="button" onClick={() => setEditMember(null)} className="p-1.5 rounded-xl hover:bg-espresso-100">
+                <X size={18} />
               </button>
             </div>
 
-            <form onSubmit={handleSaveEditMember} className="space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
               <div>
-                <p className="text-xs text-gray-500">Member:</p>
-                <p className="font-bold text-gray-900">{editingMember.userId?.name} ({editingMember.userId?.email})</p>
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Role</label>
+                <label className="block font-bold uppercase text-espresso-700 mb-1">Role</label>
                 <select
-                  value={editRole}
-                  onChange={(e) => setEditRole(e.target.value)}
-                  className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3.5 py-2 text-sm focus:bg-white"
+                  value={editForm.role}
+                  onChange={(e) => setEditForm((p) => ({ ...p, role: e.target.value }))}
+                  className="w-full px-3 py-2 bg-white border border-espresso-200 rounded-xl text-sm font-semibold"
                 >
                   <option value="WORKER">Worker</option>
                   <option value="MANAGER">Manager</option>
                   <option value="COMPANY_ADMIN">Company Admin</option>
                 </select>
               </div>
-
               <div>
-                <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Warehouse Permissions</label>
-                <div className="max-h-36 overflow-y-auto border border-gray-200 rounded-xl p-2.5 space-y-1.5 bg-gray-50">
-                  <label className="flex items-center gap-2 text-xs font-semibold text-gray-700">
-                    <input
-                      type="checkbox"
-                      checked={editWarehouses.length === 0}
-                      onChange={(e) => {
-                        if (e.target.checked) setEditWarehouses([]);
-                      }}
-                    />
-                    Unrestricted (All Warehouses)
-                  </label>
-                  {warehouses.map(w => (
-                    <label key={w._id} className="flex items-center gap-2 text-xs text-gray-600">
-                      <input
-                        type="checkbox"
-                        checked={editWarehouses.includes(w._id)}
-                        onChange={(e) => {
-                          if (e.target.checked) {
-                            setEditWarehouses([...editWarehouses, w._id]);
-                          } else {
-                            setEditWarehouses(editWarehouses.filter(id => id !== w._id));
-                          }
-                        }}
-                      />
-                      {w.name}
-                    </label>
-                  ))}
-                </div>
+                <label className="block font-bold uppercase text-espresso-700 mb-1">Employee ID</label>
+                <input
+                  type="text"
+                  value={editForm.employeeId}
+                  onChange={(e) => setEditForm((p) => ({ ...p, employeeId: e.target.value.toUpperCase() }))}
+                  className="w-full px-3 py-2 bg-white border border-espresso-200 rounded-xl text-sm font-mono uppercase"
+                />
+                {editErrors.employeeId && <p className="text-red-600 mt-1">{editErrors.employeeId}</p>}
               </div>
+              <div>
+                <label className="block font-bold uppercase text-espresso-700 mb-1">Designation</label>
+                <input
+                  type="text"
+                  value={editForm.designation}
+                  onChange={(e) => setEditForm((p) => ({ ...p, designation: e.target.value }))}
+                  className="w-full px-3 py-2 bg-white border border-espresso-200 rounded-xl text-sm"
+                />
+              </div>
+              <div>
+                <label className="block font-bold uppercase text-espresso-700 mb-1">Business Phone</label>
+                <input
+                  type="text"
+                  value={editForm.businessPhone}
+                  onChange={(e) => setEditForm((p) => ({ ...p, businessPhone: e.target.value }))}
+                  className="w-full px-3 py-2 bg-white border border-espresso-200 rounded-xl text-sm"
+                />
+                {editErrors.businessPhone && <p className="text-red-600 mt-1">{editErrors.businessPhone}</p>}
+              </div>
+            </div>
 
-              <div className="flex gap-2 pt-2">
+            <div className="space-y-2 text-xs">
+              <label className="block font-bold uppercase text-espresso-700">Warehouse Access Mode</label>
+              <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
-                  onClick={() => setEditingMember(null)}
-                  className="flex-1 bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold py-2.5 rounded-xl text-sm"
+                  onClick={() => setEditForm((p) => ({ ...p, warehouseAccessMode: 'ALL', warehouseIds: [] }))}
+                  className={`p-2.5 rounded-xl border font-bold ${
+                    editForm.warehouseAccessMode === 'ALL' ? 'bg-brand-50 border-brand-500 text-brand-800' : 'bg-white border-espresso-200'
+                  }`}
                 >
-                  Cancel
+                  All Warehouses
                 </button>
                 <button
-                  type="submit"
-                  disabled={editLoading}
-                  className="flex-1 bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-2.5 rounded-xl text-sm shadow-sm"
+                  type="button"
+                  onClick={() => setEditForm((p) => ({ ...p, warehouseAccessMode: 'SELECTED' }))}
+                  className={`p-2.5 rounded-xl border font-bold ${
+                    editForm.warehouseAccessMode === 'SELECTED' ? 'bg-brand-50 border-brand-500 text-brand-800' : 'bg-white border-espresso-200'
+                  }`}
                 >
-                  {editLoading ? 'Saving...' : 'Save Permissions'}
+                  Selected Warehouses
                 </button>
               </div>
-            </form>
-          </div>
+              {editForm.warehouseAccessMode === 'SELECTED' && (
+                <div className="max-h-40 overflow-y-auto border border-espresso-200 rounded-xl divide-y divide-espresso-100 bg-white">
+                  {warehouses.map((w) => {
+                    const checked = editForm.warehouseIds.includes(w._id);
+                    return (
+                      <label key={w._id} className="flex items-center justify-between px-3 py-2 cursor-pointer hover:bg-espresso-50">
+                        <span>{w.name} <span className="font-mono text-espresso-400">({w.code})</span></span>
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() =>
+                            setEditForm((p) => ({
+                              ...p,
+                              warehouseIds: checked ? p.warehouseIds.filter((x) => x !== w._id) : [...p.warehouseIds, w._id],
+                            }))
+                          }
+                          className="accent-brand-600"
+                        />
+                      </label>
+                    );
+                  })}
+                </div>
+              )}
+              {editErrors.warehouseIds && <p className="text-red-600 font-semibold">{editErrors.warehouseIds}</p>}
+            </div>
+
+            <div className="flex justify-end gap-2 pt-3 border-t border-espresso-100">
+              <button type="button" onClick={() => setEditMember(null)} className="px-4 py-2 rounded-xl border border-espresso-200 text-xs font-bold">
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={editSaving}
+                className="px-5 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-cream text-xs font-bold disabled:opacity-50"
+              >
+                {editSaving ? 'Saving...' : 'Save Changes Atomically'}
+              </button>
+            </div>
+          </form>
         </div>
       )}
+
+      {/* REMOVAL REQUEST REASON MODAL */}
+      {removalModalMember && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-espresso-950/70 backdrop-blur-xs">
+          <form
+            onSubmit={handleSubmitRemovalRequest}
+            className="bg-[#FFFDF9] rounded-2xl border border-espresso-200 shadow-editorial-lg w-full max-w-md p-6 space-y-4"
+          >
+            <h3 className="text-base font-extrabold text-espresso-900">Request Member Removal</h3>
+            <p className="text-xs text-espresso-600">
+              Submitting a removal request for <strong>{removalModalMember.userId?.name}</strong> marks them as Removal Pending until approved by a Company Admin.
+            </p>
+            <div>
+              <label className="block text-xs font-bold uppercase text-espresso-700 mb-1">Reason for Removal *</label>
+              <textarea
+                rows={3}
+                required
+                value={removalReason}
+                onChange={(e) => setRemovalReason(e.target.value)}
+                placeholder="e.g. Role transition or branch handover complete"
+                className="w-full px-3 py-2 bg-white border border-espresso-200 rounded-xl text-xs"
+              />
+            </div>
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setRemovalModalMember(null)} className="px-4 py-2 rounded-xl border border-espresso-200 text-xs font-bold">
+                Cancel
+              </button>
+              <button type="submit" disabled={removalSubmitting} className="px-4 py-2 rounded-xl bg-amber-600 text-white text-xs font-bold">
+                {removalSubmitting ? 'Submitting...' : 'Submit Request'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      <ConfirmDialog
+        isOpen={Boolean(confirmState)}
+        title={confirmState?.title}
+        message={confirmState?.message}
+        confirmLabel={confirmState?.confirmLabel}
+        variant={confirmState?.variant || 'danger'}
+        onConfirm={confirmState?.onConfirm}
+        onCancel={() => setConfirmState(null)}
+      />
     </div>
   );
 };

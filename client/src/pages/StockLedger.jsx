@@ -247,11 +247,11 @@ const StockLedger = () => {
             { id: 'TRANSFER', label: 'Transfers' },
             { id: 'RETURN', label: 'Returns' },
             { id: 'ADJUSTMENT', label: 'Adjustments' },
-            { id: 'PRODUCTION_CONSUME', label: 'Prod. Consume' },
-            { id: 'PRODUCTION_WASTAGE', label: 'Wastage' },
-            { id: 'PRODUCTION_OUTPUT', label: 'Prod. Output' },
-            { id: 'SERVICE_ISSUE', label: 'Service Issue' },
-            { id: 'SERVICE_RETURN', label: 'Service Return' }
+            { id: 'PRODUCTION_CONSUME', label: 'Hist. Prod. Consume' },
+            { id: 'PRODUCTION_WASTAGE', label: 'Hist. Wastage' },
+            { id: 'PRODUCTION_OUTPUT', label: 'Hist. Prod. Output' },
+            { id: 'SERVICE_ISSUE', label: 'Hist. Service Issue' },
+            { id: 'SERVICE_RETURN', label: 'Hist. Service Return' }
           ].map(op => (
             <button
               key={op.id}

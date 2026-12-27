@@ -3,7 +3,6 @@ const request = require('supertest');
 const jwt = require('jsonwebtoken');
 const app = require('../app');
 const { getJwtSecret, validateConfig } = require('../config/env');
-const planningCache = require('../services/planningCache.service');
 const { connectTestDB, clearTestDB, disconnectTestDB } = require('./testDb');
 const User = require('../models/User');
 const Company = require('../models/Company');
@@ -14,7 +13,6 @@ const Stock = require('../models/Stock');
 const StockLedger = require('../models/StockLedger');
 const Operation = require('../models/Operation');
 const Audit = require('../models/Audit');
-const Reservation = require('../models/Reservation');
 const Invoice = require('../models/Invoice');
 
 jest.setTimeout(120000);
@@ -28,7 +26,6 @@ afterAll(async () => {
 });
 
 afterEach(async () => {
-  planningCache.invalidate();
   await clearTestDB();
 });
 
@@ -36,13 +33,13 @@ const generateToken = (id) => {
   return jwt.sign({ id }, getJwtSecret(), { expiresIn: '30d' });
 };
 
-describe('Multi-Company Isolation, Warehouse Scoping, Cache & Config Security', () => {
+describe('Multi-Company Isolation, Warehouse Scoping & Config Security', () => {
   let adminA, managerA1, adminB, multiUser;
   let tokenAdminA, tokenManagerA1, tokenAdminB, tokenMulti;
   let companyA, companyB;
   let whA1, whA2, whB1;
   let prodA, prodB;
-  let opA2, auditA2, resA2, invA2;
+  let opA2, auditA2, invA2;
 
   beforeEach(async () => {
     adminA = await User.create({ name: 'Admin A', email: 'admina@compa.com', password: 'Password123!', role: 'ADMIN' });
@@ -149,17 +146,6 @@ describe('Multi-Company Isolation, Warehouse Scoping, Cache & Config Security', 
       countedBy: adminA._id
     });
 
-    resA2 = await Reservation.create({
-      company: companyA._id,
-      owner: adminA._id,
-      product: prodA._id,
-      warehouse: whA2._id,
-      quantity: 5,
-      orderReference: 'ORD-A2-1',
-      status: 'ACTIVE',
-      user: adminA._id
-    });
-
     invA2 = await Invoice.create({
       company: companyA._id,
       owner: adminA._id,
@@ -204,111 +190,45 @@ describe('Multi-Company Isolation, Warehouse Scoping, Cache & Config Security', 
     it('rejects JWT signed with legacy hardcoded "secret" fallback', async () => {
       const forgedToken = jwt.sign({ id: adminA._id }, 'secret', { expiresIn: '1h' });
       const res = await request(app)
-        .get('/api/v1/planning/overview')
+        .get('/api/v1/products')
         .set('Authorization', `Bearer ${forgedToken}`);
 
       expect(res.status).toBe(401);
     });
   });
 
-  describe('2. Cached & In-Flight Stock Planning Scoping (Company + Warehouse)', () => {
-    it('isolates cached overview, recommendations, transfers, and refresh across companies and warehouse scopes', async () => {
-      // 1. Admin A warms Company A cache
-      const resA1 = await request(app)
-        .get('/api/v1/planning/overview')
-        .set('Authorization', `Bearer ${tokenAdminA}`);
-      expect(resA1.status).toBe(200);
-      expect(resA1.body.meta.fromCache).toBe(false);
-      expect(resA1.body.topCriticalItems.map(i => i.product.sku)).toEqual(['MOT-ALPHA-01']);
-      expect(resA1.body.kpis.transferOpportunitiesCount).toBe(1); // A2 -> A1
-
-      // 2. Admin B hits overview immediately while A is cached -> MUST NOT see A's cached result
-      const resB = await request(app)
-        .get('/api/v1/planning/overview')
-        .set('Authorization', `Bearer ${tokenAdminB}`);
-      expect(resB.status).toBe(200);
-      expect(resB.body.meta.fromCache).toBe(false);
-      expect(resB.body.topCriticalItems.map(i => i.product.sku)).toEqual(['MOT-BETA-01']);
-      expect(resB.body.kpis.transferOpportunitiesCount).toBe(0);
-
-      // 3. Manager A1 (restricted to whA1) hits overview -> MUST NOT reuse Admin A's all-warehouse cache
-      const resM1 = await request(app)
-        .get('/api/v1/planning/overview')
-        .set('Authorization', `Bearer ${tokenManagerA1}`);
-      expect(resM1.status).toBe(200);
-      expect(resM1.body.meta.fromCache).toBe(false);
-      expect(resM1.body.topCriticalItems.map(i => i.warehouse.code)).toEqual(['A-BOM']);
-      expect(resM1.body.kpis.excessCount).toBe(0); // whA2 excess hidden
-      expect(resM1.body.kpis.transferOpportunitiesCount).toBe(0); // whA2 surplus hidden
-
-      // 4. Refresh by Company B MUST NOT invalidate Company A's cache
-      const refB = await request(app)
-        .post('/api/v1/planning/refresh')
-        .set('Authorization', `Bearer ${tokenAdminB}`);
-      expect(refB.status).toBe(200);
-
-      const resA2 = await request(app)
-        .get('/api/v1/planning/overview')
-        .set('Authorization', `Bearer ${tokenAdminA}`);
-      expect(resA2.body.meta.fromCache).toBe(true);
+  describe('2. Removed Planning Endpoints & Warehouse Scoping on Valuation/Summary', () => {
+    it('returns 404 for removed planning, intelligence, reservation, production, and service-job routes', async () => {
+      const removedRoutes = [
+        '/api/v1/planning/overview',
+        '/api/v1/intelligence/overview',
+        '/api/v1/reservations',
+        '/api/v1/production',
+        '/api/v1/service-jobs',
+        '/api/v1/inventory/forecast',
+      ];
+      for (const route of removedRoutes) {
+        const res = await request(app).get(route).set('Authorization', `Bearer ${tokenAdminA}`);
+        expect(res.status).toBe(404);
+      }
     });
 
-    it('isolates concurrent in-flight stock planning requests across companies and warehouse scopes', async () => {
-      const [resA, resB, resM1] = await Promise.all([
-        request(app).get('/api/v1/planning/overview').set('Authorization', `Bearer ${tokenAdminA}`),
-        request(app).get('/api/v1/planning/overview').set('Authorization', `Bearer ${tokenAdminB}`),
-        request(app).get('/api/v1/planning/overview').set('Authorization', `Bearer ${tokenManagerA1}`)
-      ]);
-
-      expect(resA.status).toBe(200);
-      expect(resB.status).toBe(200);
-      expect(resM1.status).toBe(200);
-
-      expect(resA.body.topCriticalItems.map(i => i.product.sku)).toEqual(['MOT-ALPHA-01']);
-      expect(resA.body.kpis.excessCount).toBe(1);
-
-      expect(resB.body.topCriticalItems.map(i => i.product.sku)).toEqual(['MOT-BETA-01']);
-      expect(resB.body.kpis.excessCount).toBe(0);
-
-      expect(resM1.body.topCriticalItems.map(i => i.product.sku)).toEqual(['MOT-ALPHA-01']);
-      expect(resM1.body.kpis.excessCount).toBe(0);
-    });
-
-    it('scopes recommendations, forecast, simulation, and transfer proposals to active company and permitted warehouses', async () => {
-      // Restricted Manager A1 can query allowed warehouse A-BOM, never B or A-DEL
-      const recAllowed = await request(app)
-        .get(`/api/v1/planning/recommendations?warehouse=${whA1._id}`)
+    it('scopes warehouse summary and ledger endpoints to active company and permitted warehouses', async () => {
+      const sumAllowed = await request(app)
+        .get(`/api/v1/warehouses/${whA1._id}/summary`)
         .set('Authorization', `Bearer ${tokenManagerA1}`);
-      expect(recAllowed.status).toBe(200);
-      expect(recAllowed.body.every(r => r.warehouse.code === 'A-BOM')).toBe(true);
+      expect(sumAllowed.status).toBe(200);
 
-      // Restricted Manager A1 cannot request forecast/recommendations/simulation/proposal for whA2 or Company B
-      const recForb = await request(app)
-        .get(`/api/v1/planning/recommendations?warehouse=${whA2._id}`)
+      const sumForbidden = await request(app)
+        .get(`/api/v1/warehouses/${whA2._id}/summary`)
         .set('Authorization', `Bearer ${tokenManagerA1}`);
-      expect(recForb.status).toBe(403);
+      expect(sumForbidden.status).toBe(403);
 
-      const fcForb = await request(app)
-        .get(`/api/v1/planning/forecast/${prodA._id}?warehouseId=${whA2._id}`)
+      const ledgerM1 = await request(app)
+        .get('/api/v1/inventory/ledger')
         .set('Authorization', `Bearer ${tokenManagerA1}`);
-      expect(fcForb.status).toBe(403);
-
-      const simForb = await request(app)
-        .post('/api/v1/planning/simulate')
-        .set('Authorization', `Bearer ${tokenManagerA1}`)
-        .send({ productId: prodA._id, warehouseId: whA2._id });
-      expect(simForb.status).toBe(403);
-
-      const propForb = await request(app)
-        .post('/api/v1/planning/transfers/propose')
-        .set('Authorization', `Bearer ${tokenManagerA1}`)
-        .send({ productId: prodA._id, sourceWarehouseId: whA2._id, destinationWarehouseId: whA1._id, quantity: 5 });
-      expect(propForb.status).toBe(403);
-
-      const fcCrossComp = await request(app)
-        .get(`/api/v1/planning/forecast/${prodB._id}`)
-        .set('Authorization', `Bearer ${tokenAdminA}`);
-      expect(fcCrossComp.status).toBe(404);
+      expect(ledgerM1.status).toBe(200);
+      expect(ledgerM1.body.every((entry) => entry.warehouse?._id?.toString() === whA1._id.toString())).toBe(true);
     });
   });
 
@@ -348,11 +268,6 @@ describe('Multi-Company Isolation, Warehouse Scoping, Cache & Config Security', 
         warehouse: whA2._id, productIds: [prodA._id]
       })).status).toBe(403);
 
-      expect((await request(app).put(`/api/v1/reservations/${resA2._id}/cancel`).set('Authorization', `Bearer ${tokenManagerA1}`)).status).toBe(403);
-      expect((await request(app).post('/api/v1/reservations').set('Authorization', `Bearer ${tokenManagerA1}`).send({
-        product: prodA._id, warehouse: whA2._id, quantity: 2, orderReference: 'ORD-X'
-      })).status).toBe(403);
-
       expect((await request(app).get(`/api/v1/invoices/${invA2._id}`).set('Authorization', `Bearer ${tokenManagerA1}`)).status).toBe(403);
       expect((await request(app).post('/api/v1/invoices').set('Authorization', `Bearer ${tokenManagerA1}`).send({
         customer: { name: 'Blocked Client' }, sourceWarehouse: whA2._id, items: [{ product: prodA._id, quantity: 1 }], deductStock: true
@@ -362,10 +277,6 @@ describe('Multi-Company Isolation, Warehouse Scoping, Cache & Config Security', 
       const invListM1 = await request(app).get('/api/v1/invoices').set('Authorization', `Bearer ${tokenManagerA1}`);
       expect(invListM1.status).toBe(200);
       expect(invListM1.body.length).toBe(0);
-
-      const resListM1 = await request(app).get('/api/v1/reservations').set('Authorization', `Bearer ${tokenManagerA1}`);
-      expect(resListM1.status).toBe(200);
-      expect(resListM1.body.length).toBe(0);
     });
 
     it('rejects spoofed x-company-id for unauthorized companies instead of falling back', async () => {
@@ -379,7 +290,7 @@ describe('Multi-Company Isolation, Warehouse Scoping, Cache & Config Security', 
   });
 
   describe('4. Legitimate Company Switching Across Multiple Memberships', () => {
-    it('switches dashboard, search, and cached intelligence cleanly between Company A and Company B', async () => {
+    it('switches products, stock search, and ledger cleanly between Company A and Company B', async () => {
       // 1. Check /auth/me lists both memberships
       const meRes = await request(app)
         .get('/api/v1/auth/me')
@@ -387,12 +298,7 @@ describe('Multi-Company Isolation, Warehouse Scoping, Cache & Config Security', 
       expect(meRes.status).toBe(200);
       expect(meRes.body.companies.length).toBe(2);
 
-      // 2. Warm Admin A's Company A cache first
-      await request(app)
-        .get('/api/v1/planning/overview')
-        .set('Authorization', `Bearer ${tokenAdminA}`);
-
-      // 3. Multi-user switches to Company A (restricted to whA1)
+      // 2. Multi-user switches to Company A (restricted to whA1)
       const stockA = await request(app)
         .get('/api/v1/inventory/stock?search=Motor')
         .set('Authorization', `Bearer ${tokenMulti}`)
@@ -400,15 +306,14 @@ describe('Multi-Company Isolation, Warehouse Scoping, Cache & Config Security', 
       expect(stockA.status).toBe(200);
       expect(stockA.body.map(s => s.warehouse.code)).toEqual(['A-BOM']);
 
-      const intelA = await request(app)
-        .get('/api/v1/planning/overview')
+      const prodListA = await request(app)
+        .get('/api/v1/products')
         .set('Authorization', `Bearer ${tokenMulti}`)
         .set('x-company-id', companyA._id.toString());
-      expect(intelA.status).toBe(200);
-      expect(intelA.body.topCriticalItems.map(i => i.product.sku)).toEqual(['MOT-ALPHA-01']);
-      expect(intelA.body.kpis.excessCount).toBe(0); // whA2 hidden for multiUser in Company A
+      expect(prodListA.status).toBe(200);
+      expect(prodListA.body.map(p => p.sku)).toEqual(['MOT-ALPHA-01']);
 
-      // 4. Multi-user switches to Company B (MANAGER, whB1)
+      // 3. Multi-user switches to Company B (MANAGER, whB1)
       const stockB = await request(app)
         .get('/api/v1/inventory/stock?search=Motor')
         .set('Authorization', `Bearer ${tokenMulti}`)
@@ -417,23 +322,20 @@ describe('Multi-Company Isolation, Warehouse Scoping, Cache & Config Security', 
       expect(stockB.body.map(s => s.warehouse.code)).toEqual(['B-BLR']);
       expect(stockB.body[0].product.sku).toBe('MOT-BETA-01');
 
-      const intelB = await request(app)
-        .get('/api/v1/planning/overview')
+      const prodListB = await request(app)
+        .get('/api/v1/products')
         .set('Authorization', `Bearer ${tokenMulti}`)
         .set('x-company-id', companyB._id.toString());
-      expect(intelB.status).toBe(200);
-      expect(intelB.body.meta.fromCache).toBe(false);
-      expect(intelB.body.topCriticalItems.map(i => i.product.sku)).toEqual(['MOT-BETA-01']);
+      expect(prodListB.status).toBe(200);
+      expect(prodListB.body.map(p => p.sku)).toEqual(['MOT-BETA-01']);
 
-      // 5. Switch back to Company A -> cached Company A whA1 scope intact
-      const intelABack = await request(app)
-        .get('/api/v1/planning/overview')
+      // 4. Switch back to Company A -> Company A scope intact
+      const stockABack = await request(app)
+        .get('/api/v1/inventory/stock?search=Motor')
         .set('Authorization', `Bearer ${tokenMulti}`)
         .set('x-company-id', companyA._id.toString());
-      expect(intelABack.status).toBe(200);
-      expect(intelABack.body.meta.fromCache).toBe(true);
-      expect(intelABack.body.topCriticalItems.map(i => i.product.sku)).toEqual(['MOT-ALPHA-01']);
-      expect(intelABack.body.kpis.excessCount).toBe(0);
+      expect(stockABack.status).toBe(200);
+      expect(stockABack.body.map(s => s.warehouse.code)).toEqual(['A-BOM']);
     });
   });
 });

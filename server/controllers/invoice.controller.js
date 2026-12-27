@@ -3,117 +3,109 @@ const mongoose = require('mongoose');
 const Invoice = require('../models/Invoice');
 const Operation = require('../models/Operation');
 const Product = require('../models/Product');
-const Warehouse = require('../models/Warehouse');
 const Company = require('../models/Company');
-const { validateOperation, runWithTransaction } = require('../services/inventory.service');
-const { assertWarehouseAccess, applyWarehouseFilter } = require('../middleware/auth.middleware');
+const MediaAsset = require('../models/MediaAsset');
+const { fetchLogoBufferForPdf } = require('../services/imagekit.service');
 
-/**
- * Generate next sequential invoice number for the company
- * Format: INV-YYYY-0001
- */
-const generateInvoiceNumber = async (companyId, session = null) => {
-  const year = new Date().getFullYear();
-  const prefix = `INV-${year}-`;
-
-  const lastInvoice = await Invoice.findOne({
-    company: companyId,
-    invoiceNumber: { $regex: `^${prefix}` }
-  }).sort({ createdAt: -1 }).session(session);
-
-  let sequence = 1;
-  if (lastInvoice && lastInvoice.invoiceNumber) {
-    const parts = lastInvoice.invoiceNumber.split('-');
-    const lastSeq = parseInt(parts[parts.length - 1], 10);
-    if (!isNaN(lastSeq)) {
-      sequence = lastSeq + 1;
-    }
-  }
-
-  return `${prefix}${String(sequence).padStart(4, '0')}`;
-};
-
-/**
- * Generate next sequential payment receipt number for the company
- * Format: RCT-YYYY-0001
- */
-const generateReceiptNumber = async (companyId, session = null) => {
-  const year = new Date().getFullYear();
-  const prefix = `RCT-${year}-`;
-
-  // Find all invoices with payments for this company
-  const invoicesWithPayments = await Invoice.find({
-    company: companyId,
-    'payments.receiptNumber': { $regex: `^${prefix}` }
-  }).select('payments.receiptNumber').session(session);
-
-  let maxSeq = 0;
-  for (const inv of invoicesWithPayments) {
-    for (const p of inv.payments || []) {
-      if (p.receiptNumber && p.receiptNumber.startsWith(prefix)) {
-        const parts = p.receiptNumber.split('-');
-        const seq = parseInt(parts[parts.length - 1], 10);
-        if (!isNaN(seq) && seq > maxSeq) {
-          maxSeq = seq;
-        }
+async function resolveLogoAssetBuffer(invoice) {
+  try {
+    const rawUrl = invoice?.sellerSnapshot?.logoUrl || '';
+    const filePath = invoice?.sellerSnapshot?.logoFilePath || '';
+    const match = String(rawUrl).match(/\/api\/v1\/assets\/([0-9a-fA-F]{24})\/([0-9a-fA-F]{32})/);
+    if (match) {
+      const asset = await MediaAsset.findOne({ _id: match[1], accessToken: match[2] }).select('data').lean();
+      if (asset?.data) {
+        return Buffer.isBuffer(asset.data)
+          ? asset.data
+          : Buffer.from(asset.data?.buffer ? asset.data.buffer : asset.data);
       }
     }
+    if (/^https?:\/\//i.test(rawUrl) || filePath) {
+      return await fetchLogoBufferForPdf({ filePath, url: rawUrl });
+    }
+    if (invoice?.company?.billingSettings?.branding?.logoAssetId) {
+      const asset = await MediaAsset.findById(invoice.company.billingSettings.branding.logoAssetId).select('data').lean();
+      if (asset?.data) {
+        return Buffer.isBuffer(asset.data)
+          ? asset.data
+          : Buffer.from(asset.data?.buffer ? asset.data.buffer : asset.data);
+      }
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+const { validateOperation, runWithTransaction } = require('../services/inventory.service');
+const { assertWarehouseOperational } = require('../services/warehouseLifecycle.service');
+const { assertWarehouseAccess, applyWarehouseFilter } = require('../middleware/auth.middleware');
+const { generateNextDocumentNumber } = require('../services/documentNumber.service');
+const { AppError } = require('../utils/appError');
+const {
+  resolveIndianState,
+  normalizeCustomerPayload,
+  toPaise,
+  hasMoreThanTwoDecimals,
+  computePlaceOfSupply,
+  calculateAuthoritativeInvoice,
+  calculatePaymentBalanceState,
+  numberToIndianWords,
+} = require('../utils/indianTaxAndValidation');
+const { buildInvoicePdfBuffer, buildReceiptPdfBuffer } = require('../utils/pdfDocumentGenerator');
+const { buildSellerSnapshot } = require('../utils/companySanitizer');
+
+async function resolveInvoiceLineProducts(companyId, rawItems, session = null) {
+  const productIds = [...new Set(rawItems.map((i) => String(i.product)).filter(Boolean))];
+  const products = await Product.find({
+    _id: { $in: productIds },
+    company: companyId,
+  })
+    .select('name sku hsnCode unitOfMeasure prices status')
+    .session(session)
+    .lean();
+
+  const productMap = new Map(products.map((p) => [String(p._id), p]));
+  for (const pid of productIds) {
+    if (!productMap.has(pid)) {
+      throw new AppError('One or more selected products were not found in your active company.', {
+        statusCode: 404,
+        code: 'PRODUCT_NOT_FOUND',
+      });
+    }
   }
 
-  return `${prefix}${String(maxSeq + 1).padStart(4, '0')}`;
-};
+  return rawItems.map((item) => {
+    const prod = productMap.get(String(item.product));
+    const defaultSellingPrice = prod?.prices?.[0]?.amount ?? 0;
+    const explicitPrice =
+      item.unitPrice !== undefined && item.unitPrice !== null && item.unitPrice !== ''
+        ? Number(item.unitPrice)
+        : defaultSellingPrice;
 
-/**
- * Calculate line items, taxes and totals
- */
-const calculateInvoiceTotals = (items, isInterState = false, shippingCharge = 0, discountTotal = 0) => {
-  let subtotal = 0;
-  let totalTax = 0;
-  const processedItems = [];
+    return {
+      product: prod._id,
+      name: item.name ? String(item.name).trim() : prod.name,
+      sku: item.sku !== undefined && item.sku !== '' ? String(item.sku).trim() : (prod.sku || ''),
+      hsnCode: item.hsnCode !== undefined && item.hsnCode !== '' ? String(item.hsnCode).trim().toUpperCase() : (prod.hsnCode || ''),
+      unitOfMeasure: item.unitOfMeasure || prod.unitOfMeasure || 'Units',
+      quantity: Number(item.quantity),
+      unitPrice: explicitPrice,
+      taxRate: item.taxRate !== undefined && item.taxRate !== null ? Number(item.taxRate) : 18,
+      discount: item.discount !== undefined && item.discount !== null ? Number(item.discount) : 0,
+      discountType: item.discountType,
+    };
+  });
+}
 
-  for (const item of items) {
-    const qty = Number(item.quantity) || 1;
-    const price = Number(item.unitPrice) || 0;
-    const rate = Number(item.taxRate ?? 18);
-    const disc = Number(item.discount) || 0;
-
-    const baseAmount = qty * price;
-    const discountAmount = disc > 0 ? (disc <= 100 ? (baseAmount * disc) / 100 : disc) : 0;
-    const taxableAmount = Math.max(0, baseAmount - discountAmount);
-    const tax = (taxableAmount * rate) / 100;
-    const lineTotal = taxableAmount + tax;
-
-    subtotal += taxableAmount;
-    totalTax += tax;
-
-    processedItems.push({
-      product: item.product,
-      name: item.name || 'Product',
-      sku: item.sku || '',
-      quantity: qty,
-      unitPrice: price,
-      taxRate: rate,
-      taxAmount: Math.round(tax * 100) / 100,
-      discount: disc,
-      lineTotal: Math.round(lineTotal * 100) / 100
-    });
-  }
-
-  subtotal = Math.round(subtotal * 100) / 100;
-  totalTax = Math.round(totalTax * 100) / 100;
-  const shipping = Number(shippingCharge) || 0;
-  const extraDiscount = Number(discountTotal) || 0;
-  const totalAmount = Math.max(0, Math.round((subtotal + totalTax + shipping - extraDiscount) * 100) / 100);
-
-  const taxBreakdown = {
-    totalTax,
-    cgst: isInterState ? 0 : Math.round((totalTax / 2) * 100) / 100,
-    sgst: isInterState ? 0 : Math.round((totalTax / 2) * 100) / 100,
-    igst: isInterState ? totalTax : 0
-  };
-
-  return { processedItems, subtotal, totalTax, taxBreakdown, totalAmount };
-};
+function populateInvoiceQuery(query) {
+  return query
+    .populate('company', 'name code gstin address city state pincode phone email billingSettings')
+    .populate('sourceWarehouse', 'name code location address')
+    .populate('items.product', 'name sku hsnCode prices unitOfMeasure trackingMode variantAttributes')
+    .populate('operation', 'type deliveryNumber deliveryDate deliveryMode status validatedAt')
+    .populate('createdBy', 'name email')
+    .populate('payments.recordedBy', 'name email');
+}
 
 // @desc    Get all invoices with filters
 // @route   GET /api/v1/invoices
@@ -126,7 +118,12 @@ const getInvoices = asyncHandler(async (req, res) => {
   if (companyId) query.company = companyId;
 
   if (status && status !== 'ALL') {
-    query.status = status;
+    if (status === 'OVERDUE') {
+      query.status = { $in: ['SENT', 'PARTIALLY_PAID', 'OVERDUE'] };
+      query.dueDate = { $lt: new Date() };
+    } else {
+      query.status = status;
+    }
   }
 
   const warehouseFilter = applyWarehouseFilter(req, warehouse || null, false);
@@ -137,25 +134,25 @@ const getInvoices = asyncHandler(async (req, res) => {
   if (startDate || endDate) {
     query.invoiceDate = {};
     if (startDate) query.invoiceDate.$gte = new Date(startDate);
-    if (endDate) query.invoiceDate.$lte = new Date(endDate);
+    if (endDate) {
+      const end = new Date(endDate);
+      end.setHours(23, 59, 59, 999);
+      query.invoiceDate.$lte = end;
+    }
   }
 
-  if (search) {
+  if (search && String(search).trim()) {
+    const esc = String(search).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     query.$or = [
-      { invoiceNumber: { $regex: search, $options: 'i' } },
-      { 'customer.name': { $regex: search, $options: 'i' } },
-      { 'customer.phone': { $regex: search, $options: 'i' } },
-      { 'customer.gstin': { $regex: search, $options: 'i' } }
+      { invoiceNumber: { $regex: esc, $options: 'i' } },
+      { 'customer.name': { $regex: esc, $options: 'i' } },
+      { 'customer.companyName': { $regex: esc, $options: 'i' } },
+      { 'customer.phone': { $regex: esc, $options: 'i' } },
+      { 'customer.gstin': { $regex: esc, $options: 'i' } },
     ];
   }
 
-  const invoices = await Invoice.find(query)
-    .populate('sourceWarehouse', 'name code location')
-    .populate('operation', 'type status validatedAt')
-    .populate('createdBy', 'name email')
-    .populate('payments.recordedBy', 'name email')
-    .sort({ invoiceDate: -1, createdAt: -1 });
-
+  const invoices = await populateInvoiceQuery(Invoice.find(query)).sort({ invoiceDate: -1, createdAt: -1 });
   res.json(invoices);
 });
 
@@ -176,11 +173,12 @@ const getAllPayments = asyncHandler(async (req, res) => {
   const invoices = await Invoice.find(query)
     .populate('sourceWarehouse', 'name code')
     .populate('payments.recordedBy', 'name email')
-    .select('invoiceNumber invoiceDate customer totalAmount paidAmount status payments sourceWarehouse');
+    .select('invoiceNumber invoiceDate customer totalAmount paidAmount creditAdjustments status payments sourceWarehouse sellerSnapshot');
 
   const allPayments = [];
 
   for (const inv of invoices) {
+    const balanceState = calculatePaymentBalanceState(inv);
     for (const p of inv.payments || []) {
       let matches = true;
 
@@ -192,16 +190,18 @@ const getAllPayments = asyncHandler(async (req, res) => {
         matches = false;
       }
 
-      if (endDate && new Date(p.paymentDate) > new Date(endDate)) {
-        matches = false;
+      if (endDate) {
+        const end = new Date(endDate);
+        end.setHours(23, 59, 59, 999);
+        if (new Date(p.paymentDate) > end) matches = false;
       }
 
-      if (search) {
-        const s = search.toLowerCase();
+      if (search && String(search).trim()) {
+        const s = search.trim().toLowerCase();
         const inReceipt = p.receiptNumber?.toLowerCase().includes(s);
-        const inRef = p.transactionReference?.toLowerCase().includes(s);
+        const inRef = p.transactionReference?.toLowerCase().includes(s) || p.chequeNumber?.toLowerCase().includes(s);
         const inBank = p.bankName?.toLowerCase().includes(s);
-        const inCust = inv.customer?.name?.toLowerCase().includes(s);
+        const inCust = (inv.customer?.companyName || inv.customer?.name || '').toLowerCase().includes(s);
         const inInv = inv.invoiceNumber?.toLowerCase().includes(s);
         if (!inReceipt && !inRef && !inBank && !inCust && !inInv) {
           matches = false;
@@ -214,32 +214,35 @@ const getAllPayments = asyncHandler(async (req, res) => {
           receiptNumber: p.receiptNumber,
           invoiceId: inv._id,
           invoiceNumber: inv.invoiceNumber,
-          customerName: inv.customer?.name || 'Customer',
+          customerName: inv.customer?.companyName || inv.customer?.name || 'Customer',
           customerGstin: inv.customer?.gstin || '',
           warehouseName: inv.sourceWarehouse?.name || '',
           amount: p.amount,
           paymentDate: p.paymentDate,
           paymentMethod: p.paymentMethod,
-          transactionReference: p.transactionReference || '',
+          transactionReference: p.transactionReference || p.chequeNumber || '',
+          chequeNumber: p.chequeNumber || '',
+          chequeDate: p.chequeDate || null,
           bankName: p.bankName || '',
           payerDetails: p.payerDetails || '',
           notes: p.notes || '',
           status: p.status || 'SUCCESS',
           recordedBy: p.recordedBy ? { name: p.recordedBy.name, email: p.recordedBy.email } : null,
-          invoiceTotalAmount: inv.totalAmount,
-          invoiceStatus: inv.status
+          invoiceTotalAmount: balanceState.effectiveTotal,
+          invoicePaidAmount: balanceState.paidAmount,
+          invoiceOutstandingBalance: balanceState.outstandingBalance,
+          invoiceStatus: inv.status,
+          sellerSnapshot: inv.sellerSnapshot || null,
         });
       }
     }
   }
 
-  // Sort newest payment date first
   allPayments.sort((a, b) => new Date(b.paymentDate) - new Date(a.paymentDate));
-
   res.json(allPayments);
 });
 
-// @desc    Get invoice summary metrics & KPI stats
+// @desc    Get invoice summary metrics & KPI stats (paise-safe)
 // @route   GET /api/v1/invoices/stats
 // @access  Private
 const getInvoiceStats = asyncHandler(async (req, res) => {
@@ -250,11 +253,13 @@ const getInvoiceStats = asyncHandler(async (req, res) => {
     query.sourceWarehouse = warehouseFilter;
   }
 
-  const invoices = await Invoice.find(query).select('status totalAmount paidAmount dueDate payments');
+  const invoices = await Invoice.find(query)
+    .select('status totalAmount paidAmount creditAdjustments dueDate payments')
+    .lean();
 
-  let totalBilled = 0;
-  let totalPaid = 0;
-  let totalOutstanding = 0;
+  let totalBilledPaise = 0;
+  let totalPaidPaise = 0;
+  let totalOutstandingPaise = 0;
   let paidCount = 0;
   let pendingCount = 0;
   let overdueCount = 0;
@@ -262,35 +267,101 @@ const getInvoiceStats = asyncHandler(async (req, res) => {
   const now = new Date();
 
   for (const inv of invoices) {
-    totalBilled += inv.totalAmount || 0;
     totalPaymentTransactions += (inv.payments?.length || 0);
-    
-    if (inv.status === 'PAID') {
-      totalPaid += inv.totalAmount || 0;
-      paidCount++;
-    } else if (inv.status === 'CANCELLED') {
-      // Ignored from active outstanding
-    } else {
-      const paid = inv.paidAmount || 0;
-      totalPaid += paid;
-      totalOutstanding += Math.max(0, (inv.totalAmount || 0) - paid);
-      pendingCount++;
+    if (inv.status === 'CANCELLED') continue;
 
-      if (inv.dueDate && new Date(inv.dueDate) < now) {
-        overdueCount++;
+    const effectivePaise = Math.max(0, toPaise(inv.totalAmount || 0) - toPaise(inv.creditAdjustments || 0));
+    totalBilledPaise += effectivePaise;
+
+    if (inv.status === 'PAID') {
+      totalPaidPaise += effectivePaise;
+      paidCount += 1;
+    } else {
+      const settledPaise = (inv.payments || []).length > 0
+        ? (inv.payments || [])
+            .filter((p) => p && (p.status === 'SUCCESS' || !p.status))
+            .reduce((s, p) => s + toPaise(p.amount || 0), 0)
+        : toPaise(inv.paidAmount || 0);
+      const cappedPaidPaise = Math.min(effectivePaise, settledPaise);
+      totalPaidPaise += cappedPaidPaise;
+      totalOutstandingPaise += Math.max(0, effectivePaise - cappedPaidPaise);
+      pendingCount += 1;
+
+      if (inv.dueDate && new Date(inv.dueDate) < now && effectivePaise > cappedPaidPaise) {
+        overdueCount += 1;
       }
     }
   }
 
   res.json({
-    totalBilled: Math.round(totalBilled),
-    totalPaid: Math.round(totalPaid),
-    totalOutstanding: Math.round(totalOutstanding),
+    totalBilled: Math.round(totalBilledPaise / 100),
+    totalPaid: Math.round(totalPaidPaise / 100),
+    totalOutstanding: Math.round(totalOutstandingPaise / 100),
     totalInvoices: invoices.length,
     totalPaymentTransactions,
     paidCount,
     pendingCount,
-    overdueCount
+    overdueCount,
+  });
+});
+
+// @desc    Read-only payment & invoice reconciliation report (never modifies database records)
+// @route   GET /api/v1/invoices/reconciliation
+// @access  Private (COMPANY_ADMIN, ADMIN, MANAGER)
+const getPaymentReconciliationReport = asyncHandler(async (req, res) => {
+  const companyId = req.company._id;
+  const query = { company: companyId };
+  const warehouseFilter = applyWarehouseFilter(req, null, false);
+  if (warehouseFilter !== undefined) query.sourceWarehouse = warehouseFilter;
+
+  const invoices = await Invoice.find(query)
+    .select('invoiceNumber status totalAmount paidAmount creditAdjustments payments customer invoiceDate')
+    .sort({ invoiceDate: -1 })
+    .lean();
+
+  const anomalies = [];
+  for (const inv of invoices) {
+    const ledgerPaidPaise = (inv.payments || [])
+      .filter((p) => p && (p.status === 'SUCCESS' || !p.status))
+      .reduce((sum, p) => sum + toPaise(p.amount || 0), 0);
+    const storedPaidPaise = toPaise(inv.paidAmount || 0);
+    const totalPaise = toPaise(inv.totalAmount || 0);
+    const effectivePaise = Math.max(0, totalPaise - toPaise(inv.creditAdjustments || 0));
+
+    const flags = [];
+    if (ledgerPaidPaise > effectivePaise || storedPaidPaise > effectivePaise) {
+      flags.push('OVERPAID');
+    }
+    if (inv.status === 'PAID' && (inv.payments || []).length === 0 && effectivePaise > 0) {
+      flags.push('PAID_WITHOUT_RECEIPT');
+    }
+    if (Math.abs(ledgerPaidPaise - storedPaidPaise) > 0 && (inv.payments || []).length > 0) {
+      flags.push('PAID_AMOUNT_MISMATCH');
+    }
+    if ((inv.payments || []).some((p) => Number(p.amount) <= 0)) {
+      flags.push('NON_POSITIVE_PAYMENT_RECORD');
+    }
+
+    if (flags.length > 0) {
+      anomalies.push({
+        invoiceId: inv._id,
+        invoiceNumber: inv.invoiceNumber,
+        status: inv.status,
+        customerName: inv.customer?.companyName || inv.customer?.name || 'Customer',
+        totalAmount: inv.totalAmount,
+        storedPaidAmount: inv.paidAmount || 0,
+        ledgerPaidAmount: ledgerPaidPaise / 100,
+        paymentCount: (inv.payments || []).length,
+        flags,
+      });
+    }
+  }
+
+  res.json({
+    readOnly: true,
+    scannedInvoices: invoices.length,
+    anomalyCount: anomalies.length,
+    anomalies,
   });
 });
 
@@ -302,14 +373,7 @@ const getInvoiceById = asyncHandler(async (req, res) => {
   const query = { _id: req.params.id };
   if (companyId) query.company = companyId;
 
-  const invoice = await Invoice.findOne(query)
-    .populate('company', 'name code gstin address city state pincode phone email')
-    .populate('sourceWarehouse', 'name code location')
-    .populate('items.product', 'name sku prices unitOfMeasure')
-    .populate('operation', 'type status validatedAt items')
-    .populate('createdBy', 'name email')
-    .populate('payments.recordedBy', 'name email');
-
+  const invoice = await populateInvoiceQuery(Invoice.findOne(query));
   if (!invoice) {
     res.status(404);
     throw new Error('Invoice not found');
@@ -329,189 +393,238 @@ const createInvoice = asyncHandler(async (req, res) => {
     sourceWarehouse,
     isInterState,
     shippingCharge,
+    otherCharges,
     discountTotal,
+    roundOff,
+    autoRoundOff,
     dueDate,
     status,
+    documentType,
     paymentMethod,
     paymentReference,
     bankName,
     payerDetails,
     notes,
     terms,
-    deductStock
+    deductStock,
+    dispatchDetails,
+    idempotencyKey,
   } = req.body;
 
-  if (!customer || !customer.name?.trim()) {
-    res.status(400);
-    throw new Error('Customer name is required for billing');
-  }
-
-  if (!items || !Array.isArray(items) || items.length === 0) {
-    res.status(400);
-    throw new Error('At least one item is required on the bill');
-  }
-
-  const companyId = req.company ? req.company._id : null;
+  const companyId = req.company._id;
   const userId = req.user ? req.user._id : null;
   const userRole = req.membership ? req.membership.role : (req.user ? req.user.role : null);
 
-  if (deductStock && !sourceWarehouse) {
-    res.status(400);
-    throw new Error('Source warehouse is required when deducting stock');
+  const cleanIdemKey = String(idempotencyKey || req.headers['x-idempotency-key'] || '').trim() || null;
+  if (cleanIdemKey) {
+    const existing = await populateInvoiceQuery(
+      Invoice.findOne({ company: companyId, idempotencyKey: cleanIdemKey })
+    );
+    if (existing) {
+      return res.status(200).json(existing);
+    }
+  }
+
+  const custCheck = normalizeCustomerPayload(customer || {}, {
+    requireShipping: false,
+    requireCustomerName: true,
+  });
+  if (!custCheck.valid) {
+    const firstMsg = Object.values(custCheck.errors)[0] || 'Please fix highlighted buyer details.';
+    throw new AppError(firstMsg, {
+      statusCode: 400,
+      code: 'VALIDATION_ERROR',
+      fieldErrors: custCheck.errors,
+    });
+  }
+  const normalizedCustomer = custCheck.normalized;
+
+  if (!items || !Array.isArray(items) || items.length === 0) {
+    throw new AppError('At least one item is required on the bill.', {
+      statusCode: 400,
+      code: 'VALIDATION_ERROR',
+      fieldErrors: { items: 'Add at least one item.' },
+    });
   }
 
   if (sourceWarehouse) {
     assertWarehouseAccess(req, sourceWarehouse, 'source warehouse');
-    const whExists = await Warehouse.findOne({ _id: sourceWarehouse, company: companyId }).select('_id');
-    if (!whExists) {
-      res.status(404);
-      throw new Error('Source warehouse not found in active company');
-    }
+    await assertWarehouseOperational(sourceWarehouse, companyId, { label: 'Dispatch warehouse' });
+  }
+  if (deductStock && !sourceWarehouse) {
+    throw new AppError('Please select a dispatch warehouse to deduct stock.', {
+      statusCode: 400,
+      code: 'VALIDATION_ERROR',
+      fieldErrors: { sourceWarehouse: 'Select a dispatch warehouse.' },
+    });
   }
 
-  // Enrich items with product details scoped to active company
-  const productIds = [...new Set(items.map(i => i.product?.toString()).filter(Boolean))];
-  const products = await Product.find({ _id: { $in: productIds }, company: companyId });
-  if (products.length !== productIds.length) {
-    res.status(404);
-    throw new Error('One or more products were not found in active company');
-  }
-  const productMap = new Map(products.map(p => [p._id.toString(), p]));
-
-  const enrichedItems = items.map(i => {
-    const prod = productMap.get(i.product?.toString());
-    const unitPrice = Number(i.unitPrice) || prod?.prices?.[0]?.amount || 0;
-    return {
-      product: i.product,
-      name: i.name || prod?.name || 'Product Item',
-      sku: i.sku || prod?.sku || '',
-      quantity: Number(i.quantity) || 1,
-      unitPrice,
-      taxRate: Number(i.taxRate ?? 18),
-      discount: Number(i.discount) || 0
-    };
+  const companyDoc = await Company.findById(companyId).lean();
+  const sellerSnapshot = buildSellerSnapshot(companyDoc);
+  const pos = computePlaceOfSupply({
+    company: sellerSnapshot,
+    customer: normalizedCustomer,
+    isInterState: typeof isInterState === 'boolean' ? isInterState : undefined,
   });
 
-  const { processedItems, subtotal, taxBreakdown, totalAmount } = calculateInvoiceTotals(
-    enrichedItems,
-    isInterState,
-    shippingCharge,
-    discountTotal
-  );
+  const resolvedItems = await resolveInvoiceLineProducts(companyId, items);
+  const {
+    processedItems,
+    subtotal,
+    taxBreakdown,
+    taxSummary,
+    totalAmount,
+    roundOff: finalRoundOff,
+  } = calculateAuthoritativeInvoice(resolvedItems, {
+    isInterState: pos.isInterState,
+    useUtgst: pos.useUtgst,
+    shippingCharge: shippingCharge ?? 0,
+    otherCharges: otherCharges ?? 0,
+    discountTotal: discountTotal ?? 0,
+    roundOff: roundOff ?? 0,
+    autoRoundOff: Boolean(autoRoundOff),
+  });
 
-  const buildInvoiceDoc = async (session = null) => {
-    const invoiceNumber = await generateInvoiceNumber(companyId, session);
+  const requestedStatus = status === 'DRAFT' ? 'DRAFT' : status === 'PAID' ? 'PAID' : 'SENT';
+  if (requestedStatus === 'PAID' && totalAmount <= 0) {
+    throw new AppError('A zero-value invoice cannot record an immediate payment.', { statusCode: 400 });
+  }
+
+  const bs = companyDoc?.billingSettings || {};
+  const defaultDueDays = Number(bs.defaultPaymentTermsDays ?? 15);
+  const resolvedDocType =
+    documentType ||
+    (sellerSnapshot.gstin || bs.gstRegistered ? 'TAX_INVOICE' : 'BILL_OF_SUPPLY');
+
+  const createInTx = async (session = null) => {
+    const invoiceNumber = await generateNextDocumentNumber({
+      companyId,
+      companyDoc,
+      docType: 'INVOICE',
+      session,
+    });
+
     const initialPayments = [];
-    if (status === 'PAID') {
-      const receiptNumber = await generateReceiptNumber(companyId, session);
+    if (requestedStatus === 'PAID') {
+      const receiptNumber = await generateNextDocumentNumber({
+        companyId,
+        companyDoc,
+        docType: 'RECEIPT',
+        session,
+      });
       initialPayments.push({
         receiptNumber,
         amount: totalAmount,
         paymentDate: new Date(),
-        paymentMethod: paymentMethod || 'UPI',
+        paymentMethod: paymentMethod && paymentMethod !== 'PENDING' ? paymentMethod : 'UPI',
         transactionReference: paymentReference || '',
         bankName: bankName || '',
         payerDetails: payerDetails || '',
         notes: 'Initial settlement on invoice creation',
+        idempotencyKey: cleanIdemKey ? `${cleanIdemKey}-init-pay` : '',
         recordedBy: userId,
-        status: 'SUCCESS'
+        status: 'SUCCESS',
       });
     }
 
-    return new Invoice({
+    const invoice = new Invoice({
       company: companyId,
       invoiceNumber,
+      documentType: resolvedDocType,
       invoiceDate: new Date(),
-      dueDate: dueDate ? new Date(dueDate) : new Date(Date.now() + 15 * 24 * 60 * 60 * 1000),
+      dueDate: dueDate
+        ? new Date(dueDate)
+        : new Date(Date.now() + defaultDueDays * 24 * 60 * 60 * 1000),
       sourceWarehouse: sourceWarehouse || null,
-      customer: {
-        name: customer.name.trim(),
-        email: customer.email?.trim() || '',
-        phone: customer.phone?.trim() || '',
-        gstin: customer.gstin?.trim()?.toUpperCase() || '',
-        address: {
-          street: customer.address?.street || '',
-          city: customer.address?.city || '',
-          state: customer.address?.state || '',
-          pincode: customer.address?.pincode || '',
-          country: customer.address?.country || 'India'
-        }
+      idempotencyKey: cleanIdemKey,
+      sellerSnapshot,
+      buyerSnapshot: normalizedCustomer,
+      customer: normalizedCustomer,
+      dispatchDetails: {
+        ...(dispatchDetails || {}),
+        placeOfSupply: pos.placeOfSupplyName,
+        placeOfSupplyCode: pos.placeOfSupplyCode,
       },
       items: processedItems,
       subtotal,
       taxBreakdown,
-      isInterState: Boolean(isInterState),
-      shippingCharge: Number(shippingCharge) || 0,
-      discountTotal: Number(discountTotal) || 0,
+      taxSummary,
+      isInterState: pos.isInterState,
+      shippingCharge: Math.max(0, Number(shippingCharge) || 0),
+      otherCharges: Math.max(0, Number(otherCharges) || 0),
+      discountTotal: Math.max(0, Number(discountTotal) || 0),
+      roundOff: finalRoundOff,
       totalAmount,
-      currency: 'INR',
-      status: status || 'DRAFT',
-      paidAmount: status === 'PAID' ? totalAmount : 0,
-      paymentMethod: paymentMethod || 'PENDING',
-      paymentReference: paymentReference || '',
-      paymentDate: status === 'PAID' ? new Date() : null,
+      currency: companyDoc?.settings?.currency || 'INR',
+      status: requestedStatus,
+      paidAmount: requestedStatus === 'PAID' ? totalAmount : 0,
+      paymentMethod: requestedStatus === 'PAID' ? (paymentMethod && paymentMethod !== 'PENDING' ? paymentMethod : 'UPI') : 'PENDING',
+      paymentReference: requestedStatus === 'PAID' ? (paymentReference || '') : '',
+      paymentDate: requestedStatus === 'PAID' ? new Date() : null,
       payments: initialPayments,
-      notes: notes || 'Thank you for choosing us for your fulfillment needs.',
-      terms: terms || 'Payment due within 15 days of invoice date.',
+      notes: notes !== undefined ? notes : (bs.defaultNotes || 'Thank you for your business.'),
+      terms: terms !== undefined ? terms : (bs.defaultTerms || 'Payment due within 15 days of invoice date.'),
       createdBy: userId,
-      owner: userId
+      owner: userId,
     });
+
+    if (deductStock && sourceWarehouse) {
+      const deliveryNumber = await generateNextDocumentNumber({
+        companyId,
+        companyDoc,
+        docType: 'DELIVERY',
+        session,
+      });
+      const deliveryOperation = new Operation({
+        company: companyId,
+        owner: userId,
+        createdBy: userId,
+        type: 'DELIVERY',
+        deliveryNumber,
+        deliveryDate: new Date(),
+        sourceWarehouse,
+        status: 'DRAFT',
+        approvalStatus: 'NOT_REQUIRED',
+        invoice: invoice._id,
+        isInterState: pos.isInterState,
+        shippingCharge: Math.max(0, Number(shippingCharge) || 0),
+        otherCharges: Math.max(0, Number(otherCharges) || 0),
+        discountTotal: Math.max(0, Number(discountTotal) || 0),
+        customer: normalizedCustomer,
+        items: processedItems.map((item) => ({
+          product: item.product,
+          quantity: item.quantity,
+          unitPrice: item.unitPrice,
+          taxRate: item.taxRate,
+          discount: item.discount,
+          hsnCode: item.hsnCode,
+          sku: item.sku,
+        })),
+      });
+
+      const savedOp = await deliveryOperation.save({ session });
+      const validatedOp = await validateOperation(savedOp._id, userId, userRole, { session });
+      invoice.operation = validatedOp._id;
+      invoice.dispatchDetails.deliveryNumber = deliveryNumber;
+      invoice.dispatchDetails.deliveryDate = validatedOp.validatedAt || new Date();
+    }
+
+    return await invoice.save(session ? { session } : undefined);
   };
 
   let savedInvoice;
-
-  if (deductStock && sourceWarehouse) {
-    try {
-      savedInvoice = await runWithTransaction(async (session) => {
-        const invoice = await buildInvoiceDoc(session);
-
-        const deliveryOperation = new Operation({
-          company: companyId,
-          owner: userId,
-          createdBy: userId,
-          type: 'DELIVERY',
-          sourceWarehouse,
-          status: 'DRAFT',
-          approvalStatus: 'NOT_REQUIRED',
-          invoice: invoice._id,
-          customer: {
-            name: customer.name.trim(),
-            phone: customer.phone?.trim() || '',
-            email: customer.email?.trim() || '',
-            address: {
-              street: customer.address?.street || '',
-              city: customer.address?.city || '',
-              state: customer.address?.state || '',
-              pincode: customer.address?.pincode || '',
-              country: customer.address?.country || 'India'
-            }
-          },
-          items: processedItems.map(item => ({
-            product: item.product,
-            quantity: item.quantity,
-            unitCost: item.unitPrice
-          }))
-        });
-
-        const savedOp = await deliveryOperation.save({ session });
-        const validatedOp = await validateOperation(savedOp._id, userId, userRole, { session });
-
-        invoice.operation = validatedOp._id;
-        return await invoice.save({ session });
-      });
-    } catch (stockErr) {
-      if (!stockErr.statusCode && stockErr.name !== 'AppError') stockErr.statusCode = 400;
-      throw stockErr;
+  try {
+    if (deductStock && sourceWarehouse || requestedStatus === 'PAID') {
+      savedInvoice = await runWithTransaction(async (session) => createInTx(session));
+    } else {
+      savedInvoice = await createInTx(null);
     }
-  } else {
-    const invoice = await buildInvoiceDoc(null);
-    savedInvoice = await invoice.save();
+  } catch (err) {
+    if (!err.statusCode && err.name !== 'AppError') err.statusCode = 400;
+    throw err;
   }
 
-  const populatedInvoice = await Invoice.findById(savedInvoice._id)
-    .populate('company', 'name code gstin address city state pincode phone email')
-    .populate('sourceWarehouse', 'name code location')
-    .populate('items.product', 'name sku prices unitOfMeasure');
+  const populatedInvoice = await populateInvoiceQuery(Invoice.findById(savedInvoice._id));
   res.status(201).json(populatedInvoice);
 });
 
@@ -520,16 +633,19 @@ const createInvoice = asyncHandler(async (req, res) => {
 // @access  Private
 const createInvoiceFromDelivery = asyncHandler(async (req, res) => {
   const { operationId } = req.params;
-  const companyId = req.company ? req.company._id : null;
+  const companyId = req.company._id;
   const userId = req.user ? req.user._id : null;
   const userRole = req.membership ? req.membership.role : (req.user ? req.user.role : null);
   const shouldDispatch = req.body.dispatchGoods !== false;
+
+  const companyDoc = await Company.findById(companyId).lean();
+  const sellerSnapshot = buildSellerSnapshot(companyDoc);
 
   let txOutcome;
   try {
     txOutcome = await runWithTransaction(async (session) => {
       const operation = await Operation.findOne({ _id: operationId, company: companyId })
-        .populate('items.product', 'name sku prices')
+        .populate('items.product', 'name sku hsnCode prices unitOfMeasure')
         .populate('sourceWarehouse', 'name code')
         .session(session);
 
@@ -546,112 +662,145 @@ const createInvoiceFromDelivery = asyncHandler(async (req, res) => {
         );
       }
 
-      const existingInvoice = await Invoice.findOne({ operation: operation._id })
-        .populate('company', 'name code gstin address city state pincode phone email')
-        .populate('sourceWarehouse', 'name code location')
-        .populate('items.product', 'name sku prices unitOfMeasure')
-        .session(session);
+      const existingInvoice = await populateInvoiceQuery(
+        Invoice.findOne({ operation: operation._id, company: companyId })
+      ).session(session);
       if (existingInvoice) {
         return { existingInvoice };
       }
 
+      // If still DRAFT and requested, deduct inventory ONCE atomically
       if (operation.status === 'DRAFT' && shouldDispatch) {
         await validateOperation(operation._id, userId, userRole, { session });
       }
 
-      const enrichedItems = operation.items.map(i => {
+      const mergedCustInput = {
+        ...(operation.customer?.toObject ? operation.customer.toObject() : (operation.customer || {})),
+        ...(req.body?.customer || {}),
+      };
+      if (!mergedCustInput.name && !mergedCustInput.companyName) {
+        mergedCustInput.name = 'Client Company';
+      }
+      const custCheck = normalizeCustomerPayload(mergedCustInput, {
+        requireShipping: false,
+        requireCustomerName: true,
+      });
+      if (!custCheck.valid) {
+        const firstMsg = Object.values(custCheck.errors)[0] || 'Invalid customer details.';
+        throw new AppError(firstMsg, {
+          statusCode: 400,
+          code: 'VALIDATION_ERROR',
+          fieldErrors: custCheck.errors,
+        });
+      }
+      const normalizedCustomer = custCheck.normalized;
+
+      const enrichedItems = operation.items.map((i) => {
         const prod = i.product;
-        const unitPrice = prod?.prices?.[0]?.amount || i.unitCost || 0;
+        const sellingPrice =
+          i.unitPrice !== null && i.unitPrice !== undefined
+            ? Number(i.unitPrice)
+            : (prod?.prices?.[0]?.amount ?? 0);
         return {
           product: prod?._id || i.product,
           name: prod?.name || 'Delivered Product',
-          sku: prod?.sku || '',
+          sku: i.sku || prod?.sku || '',
+          hsnCode: i.hsnCode || prod?.hsnCode || '',
+          unitOfMeasure: prod?.unitOfMeasure || 'Units',
           quantity: i.quantity,
-          unitPrice,
-          taxRate: 18,
-          discount: 0
+          unitPrice: sellingPrice,
+          taxRate: i.taxRate ?? 18,
+          discount: i.discount ?? 0,
         };
       });
 
-      const isInterState = Boolean(req.body?.isInterState);
-      const { processedItems, subtotal, taxBreakdown, totalAmount } = calculateInvoiceTotals(enrichedItems, isInterState, 0, 0);
+      const requestedInterState =
+        typeof req.body?.isInterState === 'boolean'
+          ? req.body.isInterState
+          : typeof operation.isInterState === 'boolean'
+          ? operation.isInterState
+          : undefined;
 
-      const invoiceNumber = await generateInvoiceNumber(companyId, session);
+      const pos = computePlaceOfSupply({
+        company: sellerSnapshot,
+        customer: normalizedCustomer,
+        isInterState: requestedInterState,
+      });
 
-      const reqCust = req.body?.customer || {};
-      const opCust = operation.customer || {};
+      const {
+        processedItems,
+        subtotal,
+        taxBreakdown,
+        taxSummary,
+        totalAmount,
+        roundOff,
+      } = calculateAuthoritativeInvoice(enrichedItems, {
+        isInterState: pos.isInterState,
+        useUtgst: pos.useUtgst,
+        shippingCharge: req.body?.shippingCharge ?? operation.shippingCharge ?? 0,
+        otherCharges: req.body?.otherCharges ?? operation.otherCharges ?? 0,
+        discountTotal: req.body?.discountTotal ?? operation.discountTotal ?? 0,
+        autoRoundOff: Boolean(req.body?.autoRoundOff),
+      });
 
-      const companyName = (reqCust.companyName || reqCust.name || opCust.companyName || opCust.name || '').trim();
-      const contactName = (reqCust.contactName || reqCust.name || opCust.name || '').trim();
-      const customerName = companyName || contactName || 'Client Company';
-      const customerPhone = (reqCust.phone || opCust.phone || '').trim();
-      const customerEmail = (reqCust.email || opCust.email || '').trim();
-      const customerGstin = (reqCust.gstin || opCust.gstin || '').trim().toUpperCase();
+      const invoiceNumber = await generateNextDocumentNumber({
+        companyId,
+        companyDoc,
+        docType: 'INVOICE',
+        session,
+      });
 
-      const rawAddr = reqCust.address || opCust.address || {};
-      let addressObj = {
-        street: '',
-        city: '',
-        state: '',
-        pincode: '',
-        country: 'India'
-      };
-
-      if (typeof rawAddr === 'string') {
-        addressObj.street = rawAddr;
-      } else if (typeof rawAddr === 'object') {
-        addressObj.street = rawAddr.street || '';
-        addressObj.city = rawAddr.city || '';
-        addressObj.state = rawAddr.state || '';
-        addressObj.pincode = rawAddr.pincode || '';
-        addressObj.country = rawAddr.country || 'India';
-      }
+      const bs = companyDoc?.billingSettings || {};
+      const defaultDueDays = Number(bs.defaultPaymentTermsDays ?? 15);
+      const resolvedDocType =
+        sellerSnapshot.gstin || bs.gstRegistered ? 'TAX_INVOICE' : 'BILL_OF_SUPPLY';
 
       const invoice = new Invoice({
         company: companyId,
         invoiceNumber,
+        documentType: resolvedDocType,
         invoiceDate: new Date(),
-        dueDate: new Date(Date.now() + 15 * 24 * 60 * 60 * 1000),
+        dueDate: new Date(Date.now() + defaultDueDays * 24 * 60 * 60 * 1000),
         operation: operation._id,
         sourceWarehouse: operation.sourceWarehouse?._id || operation.sourceWarehouse,
-        customer: {
-          name: customerName,
-          companyName: companyName,
-          phone: customerPhone,
-          email: customerEmail,
-          gstin: customerGstin,
-          address: addressObj
+        sellerSnapshot,
+        buyerSnapshot: normalizedCustomer,
+        customer: normalizedCustomer,
+        dispatchDetails: {
+          deliveryNumber: operation.deliveryNumber || `DEL-${String(operation._id).slice(-6).toUpperCase()}`,
+          deliveryDate: operation.deliveryDate || operation.validatedAt || operation.createdAt,
+          deliveryMode: operation.deliveryMode || 'SHIPPING',
+          customerReference: operation.customerReference || '',
+          ...(operation.dispatchDetails || {}),
+          placeOfSupply: pos.placeOfSupplyName,
+          placeOfSupplyCode: pos.placeOfSupplyCode,
         },
         items: processedItems,
         subtotal,
         taxBreakdown,
-        isInterState,
-        shippingCharge: 0,
+        taxSummary,
+        isInterState: pos.isInterState,
+        shippingCharge: req.body?.shippingCharge ?? operation.shippingCharge ?? 0,
+        otherCharges: req.body?.otherCharges ?? operation.otherCharges ?? 0,
+        discountTotal: req.body?.discountTotal ?? operation.discountTotal ?? 0,
+        roundOff,
         totalAmount,
-        currency: 'INR',
+        currency: companyDoc?.settings?.currency || 'INR',
         status: 'SENT',
+        paidAmount: 0,
         paymentMethod: 'PENDING',
         payments: [],
+        notes: bs.defaultNotes || 'Thank you for your business.',
+        terms: bs.defaultTerms || 'Payment due within 15 days of invoice date.',
         createdBy: userId,
-        owner: userId
+        owner: userId,
       });
 
       const savedInvoice = await invoice.save({ session });
 
-      const opUpdate = { invoice: savedInvoice._id };
-      if (companyName || customerGstin || addressObj.street) {
-        opUpdate.customer = {
-          name: contactName || customerName,
-          companyName,
-          phone: customerPhone,
-          email: customerEmail,
-          gstin: customerGstin,
-          address: addressObj
-        };
-      }
       await Operation.findOneAndUpdate(
         { _id: operation._id, company: companyId },
-        { $set: opUpdate },
+        { $set: { invoice: savedInvoice._id, customer: normalizedCustomer } },
         { session }
       );
 
@@ -666,97 +815,230 @@ const createInvoiceFromDelivery = asyncHandler(async (req, res) => {
     return res.json(txOutcome.existingInvoice);
   }
 
-  const populatedInvoice = await Invoice.findById(txOutcome.savedInvoice._id)
-    .populate('company', 'name code gstin address city state pincode phone email')
-    .populate('sourceWarehouse', 'name code location')
-    .populate('items.product', 'name sku prices unitOfMeasure')
-    .populate('operation', 'type status validatedAt');
-
+  const populatedInvoice = await populateInvoiceQuery(Invoice.findById(txOutcome.savedInvoice._id));
   res.status(201).json(populatedInvoice);
 });
 
-// @desc    Record payment for an invoice with complete payment receipt tracking
+// @desc    Record payment for an invoice with atomic concurrency, idempotency, and overpayment guards
 // @route   POST /api/v1/invoices/:id/payment
 // @access  Private
 const recordPayment = asyncHandler(async (req, res) => {
-  const { 
-    amount, 
-    paymentMethod, 
-    transactionReference, 
-    bankName, 
-    payerDetails, 
-    paymentDate, 
-    notes 
+  const {
+    amount,
+    paymentMethod,
+    transactionReference,
+    bankName,
+    payerDetails,
+    chequeNumber,
+    chequeDate,
+    paymentDate,
+    notes,
+    status: requestedPaymentStatus,
+    idempotencyKey,
   } = req.body;
 
-  const invoice = await Invoice.findOne({ _id: req.params.id, company: req.company._id });
-
-  if (!invoice) {
-    res.status(404);
-    throw new Error('Invoice not found');
-  }
-  assertWarehouseAccess(req, invoice.sourceWarehouse);
+  const companyId = req.company._id;
+  const userId = req.user ? req.user._id : null;
+  const cleanIdemKey = String(idempotencyKey || req.headers['x-idempotency-key'] || '').trim();
 
   const paymentVal = Number(amount);
-  if (isNaN(paymentVal) || paymentVal <= 0) {
-    res.status(400);
-    throw new Error('Valid payment amount greater than zero is required');
+  if (!Number.isFinite(paymentVal) || paymentVal <= 0 || hasMoreThanTwoDecimals(paymentVal)) {
+    throw new AppError('Enter a valid positive payment amount with up to 2 decimal places.', {
+      statusCode: 400,
+      code: 'INVALID_PAYMENT_AMOUNT',
+      fieldErrors: { amount: 'Enter a valid positive amount (up to 2 decimal places).' },
+    });
   }
 
-  const companyId = req.company ? req.company._id : invoice.company;
-  const receiptNumber = await generateReceiptNumber(companyId);
+  const paymentStatus = requestedPaymentStatus === 'PENDING_CLEARANCE' ? 'PENDING_CLEARANCE' : 'SUCCESS';
+  const resolvedMethod = paymentMethod || 'UPI';
 
-  const newPaymentRecord = {
-    receiptNumber,
-    amount: paymentVal,
-    paymentDate: paymentDate ? new Date(paymentDate) : new Date(),
-    paymentMethod: paymentMethod || 'UPI',
-    transactionReference: transactionReference || req.body.paymentReference || '',
-    bankName: bankName || '',
-    payerDetails: payerDetails || '',
-    notes: notes || '',
-    recordedBy: req.user ? req.user._id : null,
-    status: 'SUCCESS'
-  };
+  let txResult;
+  try {
+    txResult = await runWithTransaction(async (session) => {
+      const invoice = await Invoice.findOne({ _id: req.params.id, company: companyId }).session(session);
+      if (!invoice) {
+        throw new AppError('Invoice not found.', { statusCode: 404, code: 'INVOICE_NOT_FOUND' });
+      }
+      assertWarehouseAccess(req, invoice.sourceWarehouse);
 
-  invoice.payments.push(newPaymentRecord);
+      if (invoice.status === 'CANCELLED') {
+        throw new AppError('Payments cannot be recorded against a cancelled invoice.', {
+          statusCode: 409,
+          code: 'INVOICE_CANCELLED',
+        });
+      }
+      if (invoice.status === 'DRAFT') {
+        throw new AppError('Issue this draft invoice before recording customer payments.', {
+          statusCode: 409,
+          code: 'INVOICE_DRAFT',
+        });
+      }
 
-  // Recalculate total paid from all SUCCESS payment records
-  const totalPaid = invoice.payments
-    .filter(p => p.status === 'SUCCESS')
-    .reduce((sum, p) => sum + p.amount, 0);
+      if (cleanIdemKey) {
+        const duplicate = (invoice.payments || []).find((p) => p.idempotencyKey === cleanIdemKey);
+        if (duplicate) {
+          if (toPaise(duplicate.amount) === toPaise(paymentVal) && duplicate.paymentMethod === resolvedMethod) {
+            return { idempotentReplay: true, receiptNumber: duplicate.receiptNumber, invoiceId: invoice._id };
+          }
+          throw new AppError('This payment reference key was already used for a different amount or method.', {
+            statusCode: 409,
+            code: 'IDEMPOTENCY_CONFLICT',
+          });
+        }
+      }
 
-  invoice.paidAmount = Math.min(invoice.totalAmount, totalPaid);
-  invoice.paymentMethod = paymentMethod || invoice.paymentMethod || 'UPI';
-  invoice.paymentReference = newPaymentRecord.transactionReference || invoice.paymentReference;
-  invoice.paymentDate = newPaymentRecord.paymentDate;
-  
-  if (invoice.paidAmount >= invoice.totalAmount) {
-    invoice.status = 'PAID';
-  } else if (invoice.paidAmount > 0) {
-    invoice.status = 'PARTIALLY_PAID';
+      const balanceBefore = calculatePaymentBalanceState(invoice);
+      if (invoice.status === 'PAID' || balanceBefore.outstandingPaise <= 0) {
+        throw new AppError('This invoice is already paid in full. Overpayment is not allowed.', {
+          statusCode: 409,
+          code: 'INVOICE_ALREADY_PAID',
+        });
+      }
+
+      const payPaise = toPaise(paymentVal);
+      if (payPaise > balanceBefore.outstandingPaise) {
+        throw new AppError(
+          `Payment amount ₹${paymentVal.toLocaleString('en-IN', { minimumFractionDigits: 2 })} exceeds remaining balance of ₹${balanceBefore.outstandingBalance.toLocaleString('en-IN', { minimumFractionDigits: 2 })}.`,
+          {
+            statusCode: 400,
+            code: 'OVERPAYMENT_REJECTED',
+            fieldErrors: {
+              amount: `Maximum collectible amount is ₹${balanceBefore.outstandingBalance.toFixed(2)}.`,
+            },
+          }
+        );
+      }
+
+      const companyDoc = await Company.findById(companyId).select('billingSettings').session(session).lean();
+      const receiptNumber = await generateNextDocumentNumber({
+        companyId,
+        companyDoc,
+        docType: 'RECEIPT',
+        date: paymentDate ? new Date(paymentDate) : new Date(),
+        session,
+      });
+
+      const newPaymentRecord = {
+        receiptNumber,
+        amount: paymentVal,
+        paymentDate: paymentDate ? new Date(paymentDate) : new Date(),
+        paymentMethod: resolvedMethod,
+        transactionReference: String(transactionReference || req.body.paymentReference || '').trim(),
+        bankName: String(bankName || '').trim(),
+        payerDetails: String(payerDetails || '').trim(),
+        chequeNumber: String(chequeNumber || '').trim(),
+        chequeDate: chequeDate ? new Date(chequeDate) : null,
+        notes: String(notes || '').trim(),
+        idempotencyKey: cleanIdemKey,
+        recordedBy: userId,
+        status: paymentStatus,
+      };
+
+      const projectedPayments = [...(invoice.payments || []), newPaymentRecord];
+      const balanceAfter = calculatePaymentBalanceState({
+        totalAmount: invoice.totalAmount,
+        creditAdjustments: invoice.creditAdjustments || 0,
+        payments: projectedPayments,
+      });
+
+      let nextStatus = invoice.status;
+      if (paymentStatus === 'SUCCESS') {
+        if (balanceAfter.outstandingPaise === 0) {
+          nextStatus = 'PAID';
+        } else if (balanceAfter.settledPaidPaise > 0) {
+          nextStatus = 'PARTIALLY_PAID';
+        }
+      }
+
+      const updatedDoc = await Invoice.findOneAndUpdate(
+        {
+          _id: invoice._id,
+          company: companyId,
+          __v: invoice.__v,
+          status: { $nin: ['PAID', 'CANCELLED', 'DRAFT'] },
+        },
+        {
+          $push: { payments: newPaymentRecord },
+          $set: {
+            paidAmount: balanceAfter.paidAmount,
+            status: nextStatus,
+            paymentMethod: resolvedMethod,
+            paymentReference: newPaymentRecord.transactionReference || invoice.paymentReference,
+            paymentDate: newPaymentRecord.paymentDate,
+          },
+          $inc: { __v: 1 },
+        },
+        { new: true, session }
+      );
+
+      if (!updatedDoc) {
+        throw new AppError('Invoice was updated concurrently. Please review its current balance and retry.', {
+          statusCode: 409,
+          code: 'CONCURRENT_PAYMENT_CONFLICT',
+        });
+      }
+
+      return { idempotentReplay: false, receiptNumber, invoiceId: updatedDoc._id };
+    });
+  } catch (err) {
+    if (!err.statusCode && err.name !== 'AppError') err.statusCode = 400;
+    throw err;
   }
 
-  if (notes) {
-    invoice.notes = `${invoice.notes || ''}\n[Receipt ${receiptNumber}]: ₹${paymentVal} via ${invoice.paymentMethod}`.trim();
-  }
-
-  await invoice.save();
-
-  const populatedInvoice = await Invoice.findById(invoice._id)
-    .populate('company', 'name code gstin address city state pincode phone email')
-    .populate('sourceWarehouse', 'name code location')
-    .populate('items.product', 'name sku prices unitOfMeasure')
-    .populate('payments.recordedBy', 'name email');
-
+  const populatedInvoice = await populateInvoiceQuery(Invoice.findById(txResult.invoiceId));
   res.json({
-    message: `Payment of ₹${paymentVal} recorded successfully`,
-    receiptNumber,
-    invoice: populatedInvoice
+    message: txResult.idempotentReplay
+      ? `Payment receipt ${txResult.receiptNumber} already recorded.`
+      : `Payment of ₹${paymentVal.toLocaleString('en-IN', { minimumFractionDigits: 2 })} recorded successfully.`,
+    receiptNumber: txResult.receiptNumber,
+    idempotentReplay: txResult.idempotentReplay,
+    invoice: populatedInvoice,
   });
 });
 
-// @desc    Update invoice status (e.g. CANCELLED, DRAFT, SENT)
+// @desc    Update clearance status for a pending cheque/DD payment
+// @route   PATCH /api/v1/invoices/:id/payments/:paymentId/clearance
+// @access  Private
+const updatePaymentClearance = asyncHandler(async (req, res) => {
+  const { status: nextClearanceStatus, notes } = req.body;
+  const companyId = req.company._id;
+
+  const updated = await runWithTransaction(async (session) => {
+    const invoice = await Invoice.findOne({ _id: req.params.id, company: companyId }).session(session);
+    if (!invoice) {
+      throw new AppError('Invoice not found.', { statusCode: 404 });
+    }
+    assertWarehouseAccess(req, invoice.sourceWarehouse);
+
+    const payment = invoice.payments.id(req.params.paymentId);
+    if (!payment) {
+      throw new AppError('Payment record not found.', { statusCode: 404 });
+    }
+
+    payment.status = nextClearanceStatus;
+    if (notes !== undefined && String(notes).trim()) {
+      payment.notes = `${payment.notes ? `${payment.notes} | ` : ''}${String(notes).trim()}`;
+    }
+
+    const balanceAfter = calculatePaymentBalanceState(invoice);
+    if (balanceAfter.outstandingPaise === 0) {
+      invoice.status = 'PAID';
+    } else if (balanceAfter.settledPaidPaise > 0) {
+      invoice.status = 'PARTIALLY_PAID';
+    } else if (invoice.status === 'PAID' || invoice.status === 'PARTIALLY_PAID') {
+      invoice.status = invoice.dueDate && new Date(invoice.dueDate) < new Date() ? 'OVERDUE' : 'SENT';
+    }
+    invoice.paidAmount = balanceAfter.paidAmount;
+    await invoice.save({ session });
+    return invoice;
+  });
+
+  const populatedInvoice = await populateInvoiceQuery(Invoice.findById(updated._id));
+  res.json({ message: 'Payment clearance updated', invoice: populatedInvoice });
+});
+
+// @desc    Update invoice status (forbids bypassing payment ledger to set PAID)
 // @route   PUT /api/v1/invoices/:id/status
 // @access  Private
 const updateInvoiceStatus = asyncHandler(async (req, res) => {
@@ -769,12 +1051,22 @@ const updateInvoiceStatus = asyncHandler(async (req, res) => {
   }
   assertWarehouseAccess(req, invoice.sourceWarehouse);
 
-  invoice.status = status;
-  if (status === 'PAID') {
-    invoice.paidAmount = invoice.totalAmount;
-    invoice.paymentDate = new Date();
+  if (status === 'PAID' || status === 'PARTIALLY_PAID') {
+    throw new AppError(
+      'Direct status change to Paid is not allowed. Use Record Payment so a verifiable receipt voucher is generated.',
+      { statusCode: 400, code: 'PAYMENT_STATUS_BYPASS_FORBIDDEN' }
+    );
   }
 
+  const balanceState = calculatePaymentBalanceState(invoice);
+  if (status === 'CANCELLED' && balanceState.settledPaidPaise > 0) {
+    throw new AppError(
+      'Cannot cancel an invoice that already has recorded payments.',
+      { statusCode: 409, code: 'CANNOT_CANCEL_PAID_INVOICE' }
+    );
+  }
+
+  invoice.status = status;
   const updated = await invoice.save();
   res.json(updated);
 });
@@ -783,7 +1075,7 @@ const updateInvoiceStatus = asyncHandler(async (req, res) => {
 // @route   PUT /api/v1/invoices/:id
 // @access  Private
 const updateInvoice = asyncHandler(async (req, res) => {
-  const companyId = req.company ? req.company._id : null;
+  const companyId = req.company._id;
   const invoice = await Invoice.findOne({ _id: req.params.id, company: companyId });
 
   if (!invoice) {
@@ -798,103 +1090,200 @@ const updateInvoice = asyncHandler(async (req, res) => {
     dueDate,
     isInterState,
     shippingCharge,
+    otherCharges,
     discountTotal,
+    roundOff,
+    autoRoundOff,
     notes,
     terms,
-    status
+    status,
+    dispatchDetails,
   } = req.body;
 
-  // 1. Update customer & recipient company details
+  if (status && status === 'PAID' && invoice.status !== 'PAID') {
+    throw new AppError(
+      'Cannot mark invoice as Paid via edit. Use Record Payment to collect funds and issue a receipt.',
+      { statusCode: 400, code: 'PAYMENT_STATUS_BYPASS_FORBIDDEN' }
+    );
+  }
+
   if (customer) {
-    const companyName = (customer.companyName || customer.name || invoice.customer?.companyName || invoice.customer?.name || '').trim();
-    const contactName = (customer.contactName || customer.name || invoice.customer?.name || '').trim();
-
-    invoice.customer.name = companyName || contactName || invoice.customer.name;
-    invoice.customer.companyName = companyName || invoice.customer.companyName || '';
-    if (customer.email !== undefined) invoice.customer.email = customer.email.trim();
-    if (customer.phone !== undefined) invoice.customer.phone = customer.phone.trim();
-    if (customer.gstin !== undefined) invoice.customer.gstin = customer.gstin.trim().toUpperCase();
-
-    if (customer.address) {
-      if (typeof customer.address === 'string') {
-        invoice.customer.address.street = customer.address;
-      } else if (typeof customer.address === 'object') {
-        if (customer.address.street !== undefined) invoice.customer.address.street = customer.address.street;
-        if (customer.address.city !== undefined) invoice.customer.address.city = customer.address.city;
-        if (customer.address.state !== undefined) invoice.customer.address.state = customer.address.state;
-        if (customer.address.pincode !== undefined) invoice.customer.address.pincode = customer.address.pincode;
-        if (customer.address.country !== undefined) invoice.customer.address.country = customer.address.country;
-      }
-    }
-
-    // Keep linked delivery operation in sync
-    if (invoice.operation) {
-      await Operation.findByIdAndUpdate(invoice.operation, {
-        customer: {
-          name: contactName || companyName,
-          companyName,
-          phone: invoice.customer.phone,
-          email: invoice.customer.email,
-          gstin: invoice.customer.gstin,
-          address: invoice.customer.address
-        }
+    const mergedCust = {
+      ...(invoice.customer?.toObject ? invoice.customer.toObject() : (invoice.customer || {})),
+      ...customer,
+      address: {
+        ...(invoice.customer?.address?.toObject ? invoice.customer.address.toObject() : (invoice.customer?.address || {})),
+        ...(typeof customer.address === 'object' ? customer.address : customer.address ? { street: customer.address } : {}),
+      },
+      shippingAddress: {
+        ...(invoice.customer?.shippingAddress?.toObject ? invoice.customer.shippingAddress.toObject() : (invoice.customer?.shippingAddress || {})),
+        ...(typeof customer.shippingAddress === 'object' ? customer.shippingAddress : {}),
+      },
+    };
+    const custCheck = normalizeCustomerPayload(mergedCust, {
+      requireShipping: false,
+      requireCustomerName: true,
+    });
+    if (!custCheck.valid) {
+      const firstMsg = Object.values(custCheck.errors)[0] || 'Invalid customer details.';
+      throw new AppError(firstMsg, {
+        statusCode: 400,
+        code: 'VALIDATION_ERROR',
+        fieldErrors: custCheck.errors,
       });
+    }
+    invoice.customer = custCheck.normalized;
+    invoice.buyerSnapshot = custCheck.normalized;
+
+    if (invoice.operation) {
+      await Operation.findOneAndUpdate(
+        { _id: invoice.operation, company: companyId },
+        { customer: custCheck.normalized }
+      );
     }
   }
 
-  // 2. Metadata updates
   if (dueDate) invoice.dueDate = new Date(dueDate);
   if (notes !== undefined) invoice.notes = notes;
   if (terms !== undefined) invoice.terms = terms;
   if (isInterState !== undefined) invoice.isInterState = Boolean(isInterState);
-  if (shippingCharge !== undefined) invoice.shippingCharge = Number(shippingCharge) || 0;
-  if (discountTotal !== undefined) invoice.discountTotal = Number(discountTotal) || 0;
+  if (shippingCharge !== undefined) invoice.shippingCharge = Math.max(0, Number(shippingCharge) || 0);
+  if (otherCharges !== undefined) invoice.otherCharges = Math.max(0, Number(otherCharges) || 0);
+  if (discountTotal !== undefined) invoice.discountTotal = Math.max(0, Number(discountTotal) || 0);
+  if (dispatchDetails) {
+    invoice.dispatchDetails = {
+      ...(invoice.dispatchDetails?.toObject ? invoice.dispatchDetails.toObject() : (invoice.dispatchDetails || {})),
+      ...dispatchDetails,
+    };
+  }
 
-  // 3. Recalculate totals if line items or adjustments changed
-  const itemsToProcess = items || invoice.items;
-  if (items || isInterState !== undefined || shippingCharge !== undefined || discountTotal !== undefined) {
-    const { processedItems, subtotal, taxBreakdown, totalAmount } = calculateInvoiceTotals(
-      itemsToProcess,
-      invoice.isInterState,
-      invoice.shippingCharge,
-      invoice.discountTotal
-    );
+  if (items || isInterState !== undefined || shippingCharge !== undefined || otherCharges !== undefined || discountTotal !== undefined || roundOff !== undefined || autoRoundOff !== undefined) {
+    const resolvedItems = items
+      ? await resolveInvoiceLineProducts(companyId, items)
+      : invoice.items;
+    const pos = computePlaceOfSupply({
+      company: invoice.sellerSnapshot || req.company,
+      customer: invoice.customer,
+      isInterState: invoice.isInterState,
+    });
+    const calc = calculateAuthoritativeInvoice(resolvedItems, {
+      isInterState: pos.isInterState,
+      useUtgst: pos.useUtgst,
+      shippingCharge: invoice.shippingCharge,
+      otherCharges: invoice.otherCharges || 0,
+      discountTotal: invoice.discountTotal,
+      roundOff: roundOff !== undefined ? roundOff : (invoice.roundOff || 0),
+      autoRoundOff: Boolean(autoRoundOff),
+    });
 
-    invoice.items = processedItems;
-    invoice.subtotal = subtotal;
-    invoice.taxBreakdown = taxBreakdown;
-    invoice.totalAmount = totalAmount;
+    const currentBalance = calculatePaymentBalanceState({
+      totalAmount: calc.totalAmount,
+      creditAdjustments: invoice.creditAdjustments || 0,
+      payments: invoice.payments || [],
+    });
 
-    if (invoice.paidAmount >= invoice.totalAmount) {
-      invoice.status = 'PAID';
-    } else if (invoice.paidAmount > 0) {
-      invoice.status = 'PARTIALLY_PAID';
-    } else if (status) {
-      invoice.status = status;
+    if (currentBalance.settledPaidPaise > currentBalance.effectivePaise) {
+      throw new AppError(
+        `Invoice total (₹${calc.totalAmount.toFixed(2)}) cannot be reduced below already collected payments (₹${currentBalance.settledPaidTotal.toFixed(2)}).`,
+        { statusCode: 400, code: 'TOTAL_BELOW_PAID' }
+      );
     }
-  } else if (status) {
+
+    invoice.items = calc.processedItems;
+    invoice.subtotal = calc.subtotal;
+    invoice.taxBreakdown = calc.taxBreakdown;
+    invoice.taxSummary = calc.taxSummary;
+    invoice.roundOff = calc.roundOff;
+    invoice.totalAmount = calc.totalAmount;
+    invoice.paidAmount = currentBalance.paidAmount;
+
+    if (currentBalance.outstandingPaise === 0 && currentBalance.effectivePaise > 0 && currentBalance.settledPaidPaise > 0) {
+      invoice.status = 'PAID';
+    } else if (currentBalance.settledPaidPaise > 0) {
+      invoice.status = 'PARTIALLY_PAID';
+    } else if (status && status !== 'PAID' && status !== 'PARTIALLY_PAID') {
+      invoice.status = status;
+    } else if (invoice.status === 'PAID' || invoice.status === 'PARTIALLY_PAID') {
+      invoice.status = 'SENT';
+    }
+  } else if (status && status !== 'PAID' && status !== 'PARTIALLY_PAID') {
+    const balanceState = calculatePaymentBalanceState(invoice);
+    if (status === 'CANCELLED' && balanceState.settledPaidPaise > 0) {
+      throw new AppError('Cannot cancel an invoice with recorded payments.', { statusCode: 409 });
+    }
     invoice.status = status;
   }
 
   await invoice.save();
 
-  const populatedInvoice = await Invoice.findById(invoice._id)
-    .populate('company', 'name code gstin address city state pincode phone email')
-    .populate('sourceWarehouse', 'name code location')
-    .populate('items.product', 'name sku prices unitOfMeasure')
-    .populate('payments.recordedBy', 'name email');
-
+  const populatedInvoice = await populateInvoiceQuery(Invoice.findById(invoice._id));
   res.json(populatedInvoice);
+});
+
+// @desc    Download real vector A4 PDF for an invoice
+// @route   GET /api/v1/invoices/:id/pdf
+// @access  Private
+const downloadInvoicePdf = asyncHandler(async (req, res) => {
+  const invoice = await populateInvoiceQuery(
+    Invoice.findOne({ _id: req.params.id, company: req.company._id })
+  ).lean();
+
+  if (!invoice) {
+    res.status(404);
+    throw new Error('Invoice not found');
+  }
+  assertWarehouseAccess(req, invoice.sourceWarehouse?._id || invoice.sourceWarehouse);
+
+  const logoAssetBuffer = await resolveLogoAssetBuffer(invoice);
+  const buffer = buildInvoicePdfBuffer(invoice, { numberToIndianWords, logoAssetBuffer });
+  const safeFilename = `${String(invoice.invoiceNumber || 'Invoice').replace(/[\\/]/g, '-')}.pdf`;
+  res.setHeader('Content-Type', 'application/pdf');
+  res.setHeader('Content-Disposition', `attachment; filename="${safeFilename}"`);
+  res.setHeader('Content-Length', buffer.length);
+  res.send(buffer);
+});
+
+// @desc    Download real vector PDF voucher for a specific payment receipt
+// @route   GET /api/v1/invoices/:id/payments/:paymentId/pdf
+// @access  Private
+const downloadReceiptPdf = asyncHandler(async (req, res) => {
+  const invoice = await populateInvoiceQuery(
+    Invoice.findOne({ _id: req.params.id, company: req.company._id })
+  ).lean();
+
+  if (!invoice) {
+    res.status(404);
+    throw new Error('Invoice not found');
+  }
+  assertWarehouseAccess(req, invoice.sourceWarehouse?._id || invoice.sourceWarehouse);
+
+  const payment = (invoice.payments || []).find((p) => String(p._id) === String(req.params.paymentId));
+  if (!payment) {
+    res.status(404);
+    throw new Error('Payment receipt not found');
+  }
+
+  const logoAssetBuffer = await resolveLogoAssetBuffer(invoice);
+  const buffer = buildReceiptPdfBuffer(payment, invoice, invoice.company, { numberToIndianWords, logoAssetBuffer });
+  const safeFilename = `${String(payment.receiptNumber || 'Receipt').replace(/[\\/]/g, '-')}.pdf`;
+  res.setHeader('Content-Type', 'application/pdf');
+  res.setHeader('Content-Disposition', `attachment; filename="${safeFilename}"`);
+  res.setHeader('Content-Length', buffer.length);
+  res.send(buffer);
 });
 
 module.exports = {
   getInvoices,
   getAllPayments,
   getInvoiceStats,
+  getPaymentReconciliationReport,
   getInvoiceById,
   createInvoice,
   createInvoiceFromDelivery,
   updateInvoice,
   recordPayment,
-  updateInvoiceStatus
+  updatePaymentClearance,
+  updateInvoiceStatus,
+  downloadInvoicePdf,
+  downloadReceiptPdf,
 };

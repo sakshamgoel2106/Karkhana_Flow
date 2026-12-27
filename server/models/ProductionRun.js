@@ -1,3 +1,4 @@
+// LEGACY READ-ONLY COMPATIBILITY MODEL — NO ACTIVE ROUTES
 const mongoose = require('mongoose');
 
 const lotAllocationSchema = new mongoose.Schema({

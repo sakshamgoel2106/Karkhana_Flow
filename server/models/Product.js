@@ -7,6 +7,7 @@ const productSchema = new mongoose.Schema({
   name: { type: String, required: true },
   sku: { type: String, required: true },
   barcode: { type: String, trim: true, default: '' },
+  hsnCode: { type: String, trim: true, uppercase: true, default: '' },
   description: { type: String },
   category: { type: String },
   prices: [{

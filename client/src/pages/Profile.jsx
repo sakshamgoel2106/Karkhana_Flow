@@ -1,370 +1,686 @@
-import React, { useState } from 'react';
-import { 
-  UserCircle, Mail, Shield, Building2, MapPin, KeyRound, 
-  CheckCircle, AlertCircle, Save, Lock, Globe, Clock, Sparkles
+import React, { useState, useEffect, useMemo, useRef } from 'react';
+import {
+  Mail, Building2, MapPin, Lock, Eye, EyeOff, Save,
+  CheckCircle2, Sliders, Phone, RotateCcw
 } from 'lucide-react';
-import { useAuth } from '../context/AuthContext';
-import api from '../lib/api';
 import toast from 'react-hot-toast';
+import { useAuth } from '../context/AuthContext';
+import api, { parseApiError, getUserAvatarUrl } from '../lib/api';
+import { validateIndianMobile } from '../lib/invoiceUtils';
+import { revokeObjectUrlSafe } from '../lib/imageUploadUtils';
+import ImageUploader from '../components/common/ImageUploader';
+
+const ROLE_LABELS = {
+  COMPANY_ADMIN: 'Company Admin',
+  ADMIN: 'Company Admin',
+  MANAGER: 'Manager',
+  WORKER: 'Worker',
+};
+
+const WORK_PERMISSIONS = {
+  COMPANY_ADMIN: [
+    'Company settings, branding, tax & bank settlement configuration',
+    'Team onboarding, role & warehouse permission administration',
+    'Approve transfers, physical stock counts & removals',
+    'View Inventory Valuation, Stock Aging & Immutable Ledger',
+  ],
+  MANAGER: [
+    'View team roster & submit removal requests',
+    'Approve inter-warehouse transfers & stock count variances',
+    'Create & validate purchases, receipts, deliveries & invoices',
+    'View Inventory Valuation, Stock Aging & Ledger (within warehouse scope)',
+  ],
+  WORKER: [
+    'View inventory balances & catalog items in assigned warehouses',
+    'Create & process receipts, deliveries, transfers & returns',
+    'Submit physical stock counts',
+  ],
+};
+
+function computePasswordStrength(pw) {
+  if (!pw) return { label: '', pct: 0, color: 'bg-espresso-200' };
+  let score = 0;
+  if (pw.length >= 6) score += 1;
+  if (pw.length >= 10) score += 1;
+  if (/[A-Z]/.test(pw) && /[a-z]/.test(pw)) score += 1;
+  if (/[0-9]/.test(pw) && /[^A-Za-z0-9]/.test(pw)) score += 1;
+  if (score <= 1) return { label: 'Weak', pct: 25, color: 'bg-red-500' };
+  if (score === 2) return { label: 'Fair', pct: 55, color: 'bg-amber-500' };
+  if (score === 3) return { label: 'Good', pct: 80, color: 'bg-emerald-500' };
+  return { label: 'Strong', pct: 100, color: 'bg-emerald-600' };
+}
 
 const Profile = () => {
-  const { user, company, role, warehouseIds } = useAuth();
+  const { user, company, membership, role, refreshUser } = useAuth();
+  const effectiveRole = role || user?.role || 'WORKER';
+  const roleLabel = ROLE_LABELS[effectiveRole] || effectiveRole;
 
-  // Profile Form state
   const [name, setName] = useState(user?.name || '');
-  const [profileSaving, setProfileSaving] = useState(false);
+  const [displayName, setDisplayName] = useState(user?.displayName || '');
+  const [phone, setPhone] = useState(user?.phone || '');
+  const [dateFormat, setDateFormat] = useState(user?.personalPreferences?.dateFormat || 'DD/MM/YYYY');
+  const [timezone, setTimezone] = useState(user?.personalPreferences?.timezone || 'Asia/Kolkata');
+  const [defaultWarehouseId, setDefaultWarehouseId] = useState(user?.personalPreferences?.defaultWarehouseId || '');
+  const [emailAlerts, setEmailAlerts] = useState(user?.personalPreferences?.emailAlerts !== false);
 
-  // Password Form state
+  const [warehouses, setWarehouses] = useState([]);
+  const [avatarUploading, setAvatarUploading] = useState(false);
+  const [stagedAvatar, setStagedAvatar] = useState({
+    file: null,
+    previewUrl: '',
+    remove: false,
+    progress: 0,
+    error: '',
+  });
+  const stagedAvatarRef = useRef(stagedAvatar);
+  const [profileSaving, setProfileSaving] = useState(false);
+  const [prefsSaving, setPrefsSaving] = useState(false);
+  const [profileErrors, setProfileErrors] = useState({});
+
+  useEffect(() => {
+    stagedAvatarRef.current = stagedAvatar;
+  }, [stagedAvatar]);
+
+  useEffect(() => () => {
+    revokeObjectUrlSafe(stagedAvatarRef.current?.previewUrl);
+  }, []);
+
+  // Password form
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [showCurrentPw, setShowCurrentPw] = useState(false);
+  const [showNewPw, setShowNewPw] = useState(false);
   const [passwordSaving, setPasswordSaving] = useState(false);
+  const [passwordError, setPasswordError] = useState('');
 
-  const isCompanyAdmin = role === 'COMPANY_ADMIN' || role === 'ADMIN' || user?.role === 'COMPANY_ADMIN' || user?.role === 'ADMIN';
-  const isManager = role === 'MANAGER' || user?.role === 'MANAGER' || isCompanyAdmin;
-  const roleDisplay = isCompanyAdmin ? 'Company Admin' : (isManager ? 'Manager' : 'Worker');
+  useEffect(() => {
+    setName(user?.name || '');
+    setDisplayName(user?.displayName || '');
+    setPhone(user?.phone || '');
+    setDateFormat(user?.personalPreferences?.dateFormat || 'DD/MM/YYYY');
+    setTimezone(user?.personalPreferences?.timezone || 'Asia/Kolkata');
+    setDefaultWarehouseId(user?.personalPreferences?.defaultWarehouseId || '');
+    setEmailAlerts(user?.personalPreferences?.emailAlerts !== false);
+  }, [user]);
 
-  const handleUpdateProfile = async (e) => {
-    e.preventDefault();
-    if (!name.trim()) {
-      toast.error('Name cannot be empty');
-      return;
+  useEffect(() => {
+    api
+      .get('/warehouses?activeOnly=true')
+      .then((res) => setWarehouses(Array.isArray(res.data) ? res.data : res.data?.warehouses || []))
+      .catch(() => setWarehouses([]));
+  }, [company?._id]);
+
+  const strength = useMemo(() => computePasswordStrength(newPassword), [newPassword]);
+  const requiresCurrentPassword = user?.hasPassword !== false && !user?.googleLinked
+    ? true
+    : Boolean(user?.hasPassword);
+
+  const hasStagedAvatarChange = Boolean(stagedAvatar.file || stagedAvatar.remove);
+  const isPersonalDirty =
+    hasStagedAvatarChange ||
+    name !== (user?.name || '') ||
+    displayName !== (user?.displayName || '') ||
+    phone !== (user?.phone || '');
+
+  const commitStagedAvatar = async () => {
+    if (!stagedAvatar.file && !stagedAvatar.remove) return false;
+    try {
+      setAvatarUploading(true);
+      setStagedAvatar((prev) => ({ ...prev, error: '', progress: prev.file ? 10 : 0 }));
+
+      if (stagedAvatar.file) {
+        const fd = new FormData();
+        fd.append('avatar', stagedAvatar.file);
+        await api.post('/auth/profile/avatar', fd, {
+          onUploadProgress: (evt) => {
+            if (!evt.total) return;
+            const pct = Math.min(99, Math.round((evt.loaded / evt.total) * 100));
+            setStagedAvatar((prev) => ({ ...prev, progress: pct }));
+          },
+        });
+      } else if (stagedAvatar.remove) {
+        await api.delete('/auth/profile/avatar');
+      }
+
+      revokeObjectUrlSafe(stagedAvatar.previewUrl);
+      setStagedAvatar({ file: null, previewUrl: '', remove: false, progress: 0, error: '' });
+      return true;
+    } catch (err) {
+      const msg = parseApiError(err, { fallback: 'Image upload failed. Please try again.' }).message;
+      setStagedAvatar((prev) => ({ ...prev, error: msg, progress: 0 }));
+      throw new Error(msg);
+    } finally {
+      setAvatarUploading(false);
     }
+  };
+
+  const handleSavePersonal = async (e) => {
+    e.preventDefault();
+    const errs = {};
+    if (!name.trim() || name.trim().length < 2) {
+      errs.name = 'Full name must be at least 2 characters.';
+    }
+    if (phone.trim()) {
+      const check = validateIndianMobile(phone);
+      if (!check.valid) errs.phone = check.error;
+    }
+    setProfileErrors(errs);
+    if (Object.keys(errs).length > 0) return;
 
     try {
       setProfileSaving(true);
-      const res = await api.put('/auth/profile', { name: name.trim() });
-      toast.success('Profile name updated successfully');
-      // Update local storage or session if needed
-      const stored = JSON.parse(localStorage.getItem('user') || '{}');
-      localStorage.setItem('user', JSON.stringify({ ...stored, name: res.data.name }));
+      if (hasStagedAvatarChange) {
+        await commitStagedAvatar();
+      }
+      await api.put('/auth/profile', {
+        name: name.trim(),
+        displayName: displayName.trim(),
+        phone: phone.trim(),
+      });
+      await refreshUser();
+      toast.success('Personal profile saved.');
     } catch (err) {
-      toast.error(err?.response?.data?.message || 'Failed to update profile');
+      const parsed = parseApiError(err, { fallback: 'Could not save personal profile.' });
+      if (parsed.fieldErrors) setProfileErrors(parsed.fieldErrors);
+      toast.error(err.message || parsed.message);
     } finally {
       setProfileSaving(false);
     }
   };
 
-  const handleUpdatePassword = async (e) => {
+  const handleCancelPersonal = () => {
+    revokeObjectUrlSafe(stagedAvatar.previewUrl);
+    setStagedAvatar({ file: null, previewUrl: '', remove: false, progress: 0, error: '' });
+    setName(user?.name || '');
+    setDisplayName(user?.displayName || '');
+    setPhone(user?.phone || '');
+    setProfileErrors({});
+    toast.success('Reverted unsaved profile changes.');
+  };
+
+  const handleSavePreferences = async (e) => {
     e.preventDefault();
+    try {
+      setPrefsSaving(true);
+      await api.put('/auth/profile', {
+        personalPreferences: {
+          dateFormat,
+          timezone,
+          defaultWarehouseId: defaultWarehouseId || null,
+          emailAlerts: Boolean(emailAlerts),
+        },
+      });
+      await refreshUser();
+      toast.success('Personal preferences saved.');
+    } catch (err) {
+      toast.error(parseApiError(err, { fallback: 'Could not save preferences.' }).message);
+    } finally {
+      setPrefsSaving(false);
+    }
+  };
+
+  const handleAvatarSelect = ({ file, previewUrl }) => {
+    revokeObjectUrlSafe(stagedAvatar.previewUrl);
+    setStagedAvatar({ file, previewUrl, remove: false, progress: 0, error: '' });
+  };
+
+  const handleAvatarStageRemove = () => {
+    revokeObjectUrlSafe(stagedAvatar.previewUrl);
+    if (!getUserAvatarUrl(user)) {
+      setStagedAvatar({ file: null, previewUrl: '', remove: false, progress: 0, error: '' });
+      return;
+    }
+    setStagedAvatar({ file: null, previewUrl: '', remove: true, progress: 0, error: '' });
+  };
+
+  const handleAvatarCancel = () => {
+    revokeObjectUrlSafe(stagedAvatar.previewUrl);
+    setStagedAvatar({ file: null, previewUrl: '', remove: false, progress: 0, error: '' });
+  };
+
+  const handleAvatarSaveOnly = async () => {
+    const wasRemoval = Boolean(stagedAvatar.remove);
+    try {
+      const didChange = await commitStagedAvatar();
+      if (didChange) {
+        await refreshUser();
+        toast.success(wasRemoval ? 'Profile picture removed.' : 'Profile picture saved.');
+      }
+    } catch (err) {
+      toast.error(err.message || 'Image upload failed. Please try again.');
+    }
+  };
+
+  const handleSavePassword = async (e) => {
+    e.preventDefault();
+    setPasswordError('');
+    if (requiresCurrentPassword && !currentPassword) {
+      setPasswordError('Current password is required.');
+      return;
+    }
     if (!newPassword || newPassword.length < 6) {
-      toast.error('New password must be at least 6 characters');
+      setPasswordError('New password must be at least 6 characters.');
       return;
     }
     if (newPassword !== confirmPassword) {
-      toast.error('New passwords do not match');
+      setPasswordError('New password and confirmation do not match.');
       return;
     }
 
     try {
       setPasswordSaving(true);
       await api.put('/auth/password', {
-        currentPassword,
-        newPassword
+        currentPassword: requiresCurrentPassword ? currentPassword : '',
+        newPassword,
       });
-      toast.success('Password updated successfully');
       setCurrentPassword('');
       setNewPassword('');
       setConfirmPassword('');
+      await refreshUser();
+      toast.success('Password updated successfully.');
     } catch (err) {
-      toast.error(err?.response?.data?.message || 'Failed to update password');
+      const parsed = parseApiError(err, { fallback: 'Could not update password.' });
+      setPasswordError(parsed.message);
+      toast.error(parsed.message);
     } finally {
       setPasswordSaving(false);
     }
   };
 
-  return (
-    <div className="max-w-5xl mx-auto space-y-8 pb-16">
-      {/* Page Header */}
-      <div className="bg-gradient-to-br from-espresso-950 via-espresso-900 to-[#3D1D14] rounded-3xl p-6 sm:p-8 text-cream shadow-editorial-lg border border-white/10 relative overflow-hidden">
-        <div className="absolute top-0 right-0 -mt-8 -mr-8 w-64 h-64 rounded-full bg-brand-500/15 blur-2xl pointer-events-none" />
+  const savedAvatarUrl = getUserAvatarUrl(user);
+  const avatarSrc = stagedAvatar.remove
+    ? ''
+    : stagedAvatar.previewUrl || savedAvatarUrl;
 
-        <div className="flex flex-col sm:flex-row items-start sm:items-center gap-6 relative z-10">
-          <div className="h-20 w-20 rounded-2xl bg-brand-500/20 backdrop-blur-md border border-brand-400/30 flex items-center justify-center text-3xl font-bold text-cream shadow-inner">
-            {user?.name?.charAt(0)?.toUpperCase() || 'U'}
+  return (
+    <div className="max-w-6xl mx-auto space-y-6 pb-16">
+      {/* Header */}
+      <div className="bg-gradient-to-br from-espresso-950 via-espresso-900 to-[#3D1D14] text-cream rounded-3xl p-6 sm:p-8 shadow-editorial-lg border border-white/10">
+        <div className="flex flex-col sm:flex-row items-start sm:items-center gap-5">
+          <div className="h-20 w-20 rounded-full bg-brand-500/20 border-2 border-brand-300/40 flex items-center justify-center text-2xl font-extrabold text-cream overflow-hidden shrink-0">
+            {avatarSrc ? (
+              <img src={avatarSrc} alt={user?.name} className="h-full w-full object-cover" />
+            ) : (
+              <span>{(user?.displayName || user?.name)?.charAt(0)?.toUpperCase() || 'U'}</span>
+            )}
           </div>
-          <div className="space-y-1 flex-1">
-            <div className="flex flex-wrap items-center gap-3">
-              <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-cream">{user?.name}</h1>
-              <span className={`px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider shadow-sm ${
-                isCompanyAdmin
-                  ? 'bg-brand-500 text-cream ring-2 ring-brand-300/40'
-                  : (isManager ? 'bg-amber-300 text-espresso-950' : 'bg-emerald-300 text-espresso-950')
-              }`}>
-                {roleDisplay}
+          <div className="flex-1 min-w-0 space-y-1">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight truncate">
+                {user?.displayName || user?.name}
+              </h1>
+              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-extrabold uppercase bg-brand-500 text-cream">
+                {roleLabel}
+              </span>
+              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-400/30">
+                {membership?.status || 'ACTIVE'}
               </span>
             </div>
-            <p className="text-cream/75 text-sm flex items-center gap-2">
-              <Mail size={15} /> {user?.email}
+            <p className="text-xs sm:text-sm text-cream/75 flex items-center gap-2">
+              <Mail size={14} /> {user?.email}
             </p>
-            <div className="pt-2 flex flex-wrap gap-4 text-xs text-cream/65">
-              <span className="flex items-center gap-1.5">
-                <Building2 size={14} className="text-brand-300" /> {company?.name || 'Active Organization'}
-              </span>
-              <span className="flex items-center gap-1.5">
-                <Globe size={14} className="text-brand-300" /> India Region (INR ₹)
-              </span>
+            <div className="flex flex-wrap gap-4 text-xs text-cream/65 pt-1">
+              {company && (
+                <span className="inline-flex items-center gap-1.5">
+                  <Building2 size={13} className="text-brand-300" /> {company.name} ({company.code})
+                </span>
+              )}
+              {membership?.designation && <span>Designation: {membership.designation}</span>}
             </div>
           </div>
         </div>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-        {/* Left Column: Account & Security */}
-        <div className="lg:col-span-2 space-y-8">
-          {/* Personal Information */}
-          <div className="bg-[#FFFDF9] rounded-3xl shadow-editorial border border-espresso-200 p-6 sm:p-8">
-            <div className="flex items-center gap-3 mb-6">
-              <div className="p-2.5 rounded-xl bg-brand-50 text-brand-600 border border-brand-200">
-                <UserCircle size={22} />
-              </div>
-              <div>
-                <h2 className="text-lg font-bold text-espresso-900">Personal Profile</h2>
-                <p className="text-xs text-espresso-500">Update your account identity details</p>
-              </div>
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        {/* Left 7 cols: Personal Info, Preferences & Security */}
+        <div className="lg:col-span-7 space-y-6">
+          <div className="bg-[#FFFDF9] border border-espresso-200 rounded-3xl p-6 shadow-editorial space-y-5">
+            <div>
+              <h2 className="text-lg font-extrabold text-espresso-900">Personal Information</h2>
+              <p className="text-xs text-espresso-500">
+                Personal details apply across all workspaces you belong to without modifying company settings.
+              </p>
             </div>
 
-            <form onSubmit={handleUpdateProfile} className="space-y-5">
-              <div>
-                <label className="block text-xs font-bold uppercase tracking-wider text-espresso-700 mb-2">
-                  Full Name
-                </label>
-                <input
-                  type="text"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  className="w-full px-4 py-2.5 bg-espresso-50/70 border border-espresso-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-100 focus:border-brand-600 text-espresso-900 font-medium text-sm transition-all"
-                  required
-                />
+            <ImageUploader
+              variant="avatar"
+              label="Profile Picture"
+              description="Displayed across your top navigation menu, account dropdown, and team directory."
+              helperText="PNG, JPG or WEBP. Maximum 2 MB."
+              imageUrl={savedAvatarUrl}
+              localPreviewUrl={stagedAvatar.previewUrl}
+              pendingRemoval={stagedAvatar.remove}
+              fallbackInitials={(user?.displayName || user?.name || 'U').slice(0, 2).toUpperCase()}
+              uploading={avatarUploading}
+              uploadProgress={stagedAvatar.progress}
+              uploadError={stagedAvatar.error}
+              onSelectFile={handleAvatarSelect}
+              onInvalidFile={handleAvatarCancel}
+              onRemove={handleAvatarStageRemove}
+              onSaveStaged={handleAvatarSaveOnly}
+              onCancelStaged={handleAvatarCancel}
+              saveLabel="Save Picture"
+            />
+
+            <form onSubmit={handleSavePersonal} className="space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-bold uppercase text-espresso-700 mb-1">Full Name *</label>
+                  <input
+                    type="text"
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    className="w-full px-3.5 py-2.5 bg-white border border-espresso-200 rounded-xl text-sm font-semibold"
+                  />
+                  {profileErrors.name && <p className="text-xs text-red-600 mt-1">{profileErrors.name}</p>}
+                </div>
+                <div>
+                  <label className="block text-xs font-bold uppercase text-espresso-700 mb-1">Preferred Display Name</label>
+                  <input
+                    type="text"
+                    value={displayName}
+                    onChange={(e) => setDisplayName(e.target.value)}
+                    placeholder="Optional short name"
+                    className="w-full px-3.5 py-2.5 bg-white border border-espresso-200 rounded-xl text-sm"
+                  />
+                </div>
               </div>
 
-              <div>
-                <label className="block text-xs font-bold uppercase tracking-wider text-espresso-700 mb-2">
-                  Email Address
-                </label>
-                <div className="relative">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-bold uppercase text-espresso-700 mb-1">Personal Mobile Number</label>
+                  <div className="relative">
+                    <Phone size={14} className="absolute left-3 top-3 text-espresso-400" />
+                    <input
+                      type="text"
+                      value={phone}
+                      onChange={(e) => setPhone(e.target.value)}
+                      placeholder="9876543210"
+                      className="w-full pl-9 pr-3.5 py-2.5 bg-white border border-espresso-200 rounded-xl text-sm"
+                    />
+                  </div>
+                  {profileErrors.phone && <p className="text-xs text-red-600 mt-1">{profileErrors.phone}</p>}
+                </div>
+                <div>
+                  <label className="block text-xs font-bold uppercase text-espresso-700 mb-1">Email Address (Verified)</label>
                   <input
                     type="email"
                     value={user?.email || ''}
                     disabled
-                    className="w-full px-4 py-2.5 bg-espresso-100 border border-espresso-200 rounded-xl text-espresso-500 font-medium text-sm cursor-not-allowed"
+                    readOnly
+                    className="w-full px-3.5 py-2.5 bg-espresso-100 border border-espresso-200 rounded-xl text-sm text-espresso-500 cursor-not-allowed"
                   />
-                  <div className="absolute right-3 top-2.5 text-xs text-emerald-600 font-semibold flex items-center gap-1">
-                    <CheckCircle size={14} /> Verified
-                  </div>
+                  <p className="text-[10px] text-espresso-400 mt-1">Sign-in email cannot be replaced without verified re-authentication.</p>
                 </div>
-                <p className="text-[11px] text-gray-400 mt-1.5">
-                  Email address is linked to your workspace security login.
-                </p>
               </div>
 
-              <div className="pt-2 flex justify-end">
+              <div className="flex flex-wrap items-center justify-end gap-2.5">
+                {isPersonalDirty && (
+                  <button
+                    type="button"
+                    disabled={profileSaving || avatarUploading}
+                    onClick={handleCancelPersonal}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-espresso-200 bg-white hover:bg-espresso-50 text-espresso-700 text-xs font-bold disabled:opacity-50"
+                  >
+                    <RotateCcw size={13} /> Cancel Changes
+                  </button>
+                )}
                 <button
                   type="submit"
-                  disabled={profileSaving}
-                  className="flex items-center gap-2 px-6 py-2.5 bg-gradient-to-r from-brand-600 to-brand-700 hover:from-brand-500 hover:to-brand-600 text-cream-50 text-sm font-semibold rounded-xl shadow-terracotta transition-all disabled:opacity-50"
+                  disabled={profileSaving || avatarUploading}
+                  className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-cream text-xs font-bold shadow-terracotta disabled:opacity-50"
                 >
-                  <Save size={16} />
-                  {profileSaving ? 'Saving...' : 'Save Profile Changes'}
+                  <Save size={14} /> {profileSaving ? 'Saving...' : 'Save Changes'}
+                </button>
+              </div>
+            </form>
+          </div>
+
+          {/* Personal Preferences */}
+          <div className="bg-[#FFFDF9] border border-espresso-200 rounded-3xl p-6 shadow-editorial space-y-4">
+            <div className="flex items-center gap-2">
+              <Sliders size={18} className="text-brand-600" />
+              <div>
+                <h2 className="text-base font-extrabold text-espresso-900">Personal Preferences</h2>
+                <p className="text-xs text-espresso-500">Applies only to your view without affecting company accounting or other users.</p>
+              </div>
+            </div>
+
+            <form onSubmit={handleSavePreferences} className="space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                <div>
+                  <label className="block font-bold uppercase text-espresso-700 mb-1">Date Format</label>
+                  <select value={dateFormat} onChange={(e) => setDateFormat(e.target.value)} className="w-full px-3 py-2 bg-white border border-espresso-200 rounded-xl">
+                    <option value="DD/MM/YYYY">DD/MM/YYYY</option>
+                    <option value="MM/DD/YYYY">MM/DD/YYYY</option>
+                    <option value="YYYY-MM-DD">YYYY-MM-DD</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-bold uppercase text-espresso-700 mb-1">Timezone</label>
+                  <select value={timezone} onChange={(e) => setTimezone(e.target.value)} className="w-full px-3 py-2 bg-white border border-espresso-200 rounded-xl">
+                    <option value="Asia/Kolkata">Asia/Kolkata (IST)</option>
+                    <option value="UTC">UTC</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-bold uppercase text-espresso-700 mb-1">Default Warehouse</label>
+                  <select value={defaultWarehouseId || ''} onChange={(e) => setDefaultWarehouseId(e.target.value)} className="w-full px-3 py-2 bg-white border border-espresso-200 rounded-xl">
+                    <option value="">No preference</option>
+                    {warehouses.map((w) => (
+                      <option key={w._id} value={w._id}>{w.name} ({w.code})</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <label className="flex items-center gap-2 text-xs font-semibold text-espresso-800 cursor-pointer">
+                <input type="checkbox" checked={Boolean(emailAlerts)} onChange={(e) => setEmailAlerts(e.target.checked)} className="accent-brand-600" />
+                Receive operational alert notifications for my account
+              </label>
+
+              <div className="flex justify-end">
+                <button
+                  type="submit"
+                  disabled={prefsSaving}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-espresso-200 bg-white hover:bg-espresso-50 text-xs font-bold text-espresso-800"
+                >
+                  <Save size={13} /> {prefsSaving ? 'Saving...' : 'Save Preferences'}
                 </button>
               </div>
             </form>
           </div>
 
           {/* Security & Password */}
-          <div className="bg-[#FFFDF9] rounded-2xl shadow-editorial border border-espresso-200/80 p-6 sm:p-8">
-            <div className="flex items-center gap-3 mb-6">
-              <div className="p-2.5 rounded-xl bg-brand-50 text-brand-600 border border-brand-200/60">
-                <Lock size={22} />
-              </div>
+          <div className="bg-[#FFFDF9] border border-espresso-200 rounded-3xl p-6 shadow-editorial space-y-5">
+            <div className="flex items-center gap-2">
+              <Lock size={18} className="text-brand-600" />
               <div>
-                <h2 className="text-lg font-bold text-espresso-900">Security & Password</h2>
-                <p className="text-xs text-espresso-500">Manage your access authentication credentials</p>
+                <h2 className="text-base font-extrabold text-espresso-900">Security &amp; Password</h2>
+                <p className="text-xs text-espresso-500">Update your password and review genuine account security timestamps</p>
               </div>
             </div>
 
-            {user?.googleId && (
-              <div className="mb-6 p-4 rounded-xl bg-blue-50 border border-blue-100 flex items-start gap-3">
-                <Sparkles className="text-blue-600 shrink-0 mt-0.5" size={18} />
-                <div className="text-xs text-blue-900">
-                  <p className="font-bold">Google Single Sign-On Active</p>
-                  <p className="mt-0.5 text-blue-700">
-                    Your account is securely authenticated using Google OAuth. You can also configure a local password below for alternate email logins.
-                  </p>
-                </div>
+            {user?.googleLinked && !user?.hasPassword && (
+              <div className="p-3.5 rounded-xl bg-blue-50 border border-blue-200 text-xs text-blue-900">
+                Your account signs in with Google Single Sign-On and does not currently have a local password. You may optionally set one below without a current password.
               </div>
             )}
 
-            <form onSubmit={handleUpdatePassword} className="space-y-5">
-              {!user?.googleId && (
+            <form onSubmit={handleSavePassword} className="space-y-4">
+              {requiresCurrentPassword && (
                 <div>
-                  <label className="block text-xs font-bold uppercase tracking-wider text-gray-700 mb-2">
-                    Current Password
-                  </label>
-                  <input
-                    type="password"
-                    value={currentPassword}
-                    onChange={(e) => setCurrentPassword(e.target.value)}
-                    placeholder="••••••••"
-                    className="w-full px-4 py-2.5 bg-[#FAF7F2] border border-espresso-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500 text-espresso-900 text-sm transition-all"
-                    required
-                  />
+                  <label className="block text-xs font-bold uppercase text-espresso-700 mb-1">Current Password</label>
+                  <div className="relative">
+                    <input
+                      type={showCurrentPw ? 'text' : 'password'}
+                      value={currentPassword}
+                      onChange={(e) => setCurrentPassword(e.target.value)}
+                      className="w-full px-3.5 py-2.5 pr-10 bg-white border border-espresso-200 rounded-xl text-sm"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowCurrentPw((s) => !s)}
+                      aria-label="Toggle current password visibility"
+                      className="absolute right-3 top-2.5 text-espresso-400"
+                    >
+                      {showCurrentPw ? <EyeOff size={16} /> : <Eye size={16} />}
+                    </button>
+                  </div>
                 </div>
               )}
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-xs font-bold uppercase tracking-wider text-gray-700 mb-2">
-                    New Password
-                  </label>
-                  <input
-                    type="password"
-                    value={newPassword}
-                    onChange={(e) => setNewPassword(e.target.value)}
-                    placeholder="Min 6 characters"
-                    className="w-full px-4 py-2.5 bg-[#FAF7F2] border border-espresso-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500 text-espresso-900 text-sm transition-all"
-                    required
-                  />
+                  <label className="block text-xs font-bold uppercase text-espresso-700 mb-1">New Password</label>
+                  <div className="relative">
+                    <input
+                      type={showNewPw ? 'text' : 'password'}
+                      value={newPassword}
+                      onChange={(e) => setNewPassword(e.target.value)}
+                      className="w-full px-3.5 py-2.5 pr-10 bg-white border border-espresso-200 rounded-xl text-sm"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowNewPw((s) => !s)}
+                      aria-label="Toggle new password visibility"
+                      className="absolute right-3 top-2.5 text-espresso-400"
+                    >
+                      {showNewPw ? <EyeOff size={16} /> : <Eye size={16} />}
+                    </button>
+                  </div>
+                  {newPassword && (
+                    <div className="mt-1.5 space-y-1">
+                      <div className="h-1.5 bg-espresso-100 rounded-full overflow-hidden">
+                        <div className={`h-full ${strength.color}`} style={{ width: `${strength.pct}%` }} />
+                      </div>
+                      <span className="text-[10px] font-bold text-espresso-600">Strength: {strength.label} (min 6 characters)</span>
+                    </div>
+                  )}
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold uppercase tracking-wider text-gray-700 mb-2">
-                    Confirm Password
-                  </label>
+                  <label className="block text-xs font-bold uppercase text-espresso-700 mb-1">Confirm New Password</label>
                   <input
-                    type="password"
+                    type={showNewPw ? 'text' : 'password'}
                     value={confirmPassword}
                     onChange={(e) => setConfirmPassword(e.target.value)}
-                    placeholder="Repeat new password"
-                    className="w-full px-4 py-2.5 bg-[#FAF7F2] border border-espresso-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500 text-espresso-900 text-sm transition-all"
-                    required
+                    className="w-full px-3.5 py-2.5 bg-white border border-espresso-200 rounded-xl text-sm"
                   />
                 </div>
               </div>
 
-              <div className="pt-2 flex justify-end">
+              {passwordError && <p className="text-xs font-semibold text-red-600">{passwordError}</p>}
+
+              <div className="flex justify-end">
                 <button
                   type="submit"
                   disabled={passwordSaving}
-                  className="flex items-center gap-2 px-6 py-2.5 bg-espresso-900 hover:bg-espresso-800 text-cream-50 text-sm font-semibold rounded-xl shadow-md transition-all disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl bg-espresso-900 hover:bg-espresso-800 text-cream text-xs font-bold disabled:opacity-50"
                 >
-                  <KeyRound size={16} />
-                  {passwordSaving ? 'Updating...' : 'Update Password'}
+                  <Lock size={13} /> {passwordSaving ? 'Updating...' : 'Save Password'}
                 </button>
               </div>
             </form>
+
+            <div className="pt-4 border-t border-espresso-100 grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+              <div>
+                <span className="text-[10px] uppercase font-bold text-espresso-400 block">Auth Method</span>
+                <strong className="text-espresso-800">{user?.authMethod || 'PASSWORD'}</strong>
+              </div>
+              <div>
+                <span className="text-[10px] uppercase font-bold text-espresso-400 block">Account Created</span>
+                <strong className="font-mono text-espresso-800">
+                  {user?.createdAt ? new Date(user.createdAt).toLocaleDateString('en-IN') : '—'}
+                </strong>
+              </div>
+              <div>
+                <span className="text-[10px] uppercase font-bold text-espresso-400 block">Last Password Change</span>
+                <strong className="font-mono text-espresso-800">
+                  {user?.passwordChangedAt ? new Date(user.passwordChangedAt).toLocaleDateString('en-IN') : 'Not changed'}
+                </strong>
+              </div>
+              <div>
+                <span className="text-[10px] uppercase font-bold text-espresso-400 block">Last Successful Login</span>
+                <strong className="font-mono text-espresso-800">
+                  {user?.lastLoginAt ? new Date(user.lastLoginAt).toLocaleDateString('en-IN') : '—'}
+                </strong>
+              </div>
+            </div>
           </div>
         </div>
 
-        {/* Right Column: Organization Scope & RBAC Details */}
-        <div className="space-y-8">
-          {/* Organization & Scope Card */}
-          <div className="bg-[#FFFDF9] rounded-2xl shadow-editorial border border-espresso-200/80 p-6">
-            <div className="flex items-center gap-3 mb-5">
-              <div className="p-2.5 rounded-xl bg-amber-50 text-amber-600">
-                <Building2 size={20} />
+        {/* Right 5 cols: Read-Only Work Information */}
+        <div className="lg:col-span-5 space-y-6">
+          <div className="bg-[#FFFDF9] border border-espresso-200 rounded-3xl p-6 shadow-editorial space-y-4">
+            <div className="flex items-center justify-between">
+              <h2 className="text-base font-extrabold text-espresso-900">Work Information (Read-Only)</h2>
+              <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-espresso-100 text-espresso-600">
+                Managed by Admin
+              </span>
+            </div>
+
+            <div className="space-y-3 text-xs bg-espresso-50/70 border border-espresso-200 rounded-2xl p-4">
+              <div className="flex justify-between">
+                <span className="text-espresso-500">Active Company</span>
+                <strong className="text-espresso-900">{company?.name || '—'}</strong>
               </div>
-              <div>
-                <h3 className="font-bold text-espresso-900 text-sm">Company Workspace</h3>
-                <p className="text-xs text-espresso-500">Tenant organization details</p>
+              <div className="flex justify-between">
+                <span className="text-espresso-500">Company Code</span>
+                <strong className="font-mono text-espresso-900">{company?.code || '—'}</strong>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-espresso-500">Employee ID</span>
+                <strong className="font-mono text-espresso-900">{membership?.employeeId || '—'}</strong>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-espresso-500">Designation</span>
+                <strong className="text-espresso-900">{membership?.designation || '—'}</strong>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-espresso-500">Company Role</span>
+                <strong className="text-brand-700">{roleLabel}</strong>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-espresso-500">Joined Company</span>
+                <strong className="font-mono text-espresso-900">
+                  {membership?.joinedAt ? new Date(membership.joinedAt).toLocaleDateString('en-IN') : '—'}
+                </strong>
               </div>
             </div>
 
-            <div className="space-y-4 text-xs">
-              <div className="p-3.5 rounded-xl bg-espresso-50 border border-espresso-200/70 space-y-2">
-                <div className="flex justify-between items-center">
-                  <span className="text-espresso-500">Legal Name</span>
-                  <span className="font-bold text-espresso-900">{company?.name || 'Not configured'}</span>
+            <div>
+              <span className="text-[10px] font-extrabold uppercase text-espresso-500 block mb-1.5">
+                Assigned Warehouses
+              </span>
+              {(membership?.warehouseAccessMode || ((membership?.warehouseIds || []).length > 0 ? 'SELECTED' : 'ALL')) === 'ALL' ? (
+                <div className="p-3 rounded-xl bg-white border border-espresso-200 text-xs font-semibold text-espresso-800 flex items-center gap-2">
+                  <MapPin size={14} className="text-brand-600" /> All Company Warehouses
                 </div>
-                <div className="flex justify-between items-center">
-                  <span className="text-espresso-500">Company Code</span>
-                  <span className="font-mono font-bold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded">
-                    {company?.code || 'N/A'}
-                  </span>
+              ) : (
+                <div className="flex flex-wrap gap-1.5">
+                  {(membership?.warehouseIds || []).map((w) => (
+                    <span key={w._id || w} className="px-2.5 py-1 rounded-xl bg-brand-50 text-brand-700 border border-brand-200 text-xs font-semibold">
+                      {w.name || w} {w.code ? `(${w.code})` : ''}
+                    </span>
+                  ))}
                 </div>
-                <div className="flex justify-between items-center">
-                  <span className="text-gray-500">GSTIN</span>
-                  <span className="font-mono text-gray-700">{company?.gstin || 'Not provided'}</span>
-                </div>
-                <div className="flex justify-between items-center">
-                  <span className="text-gray-500">Currency</span>
-                  <span className="font-semibold text-gray-800">INR (₹)</span>
-                </div>
-                <div className="flex justify-between items-center">
-                  <span className="text-gray-500">Timezone</span>
-                  <span className="text-gray-700">Asia/Kolkata (IST)</span>
-                </div>
-              </div>
-
-              {/* Warehouse Scope */}
-              <div className="pt-2">
-                <p className="font-bold text-gray-800 mb-2 flex items-center gap-1.5">
-                  <MapPin size={14} className="text-indigo-600" /> Facility Access Scope
-                </p>
-                {(!warehouseIds || warehouseIds.length === 0) ? (
-                  <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-100 text-emerald-800">
-                    <p className="font-bold flex items-center gap-1">
-                      <CheckCircle size={14} /> Full Hub Network Access
-                    </p>
-                    <p className="text-[11px] text-emerald-700 mt-0.5">
-                      You have unrestricted operational visibility across all regional hubs (Mumbai, Delhi-NCR, Bengaluru, Chennai).
-                    </p>
-                  </div>
-                ) : (
-                  <div className="p-3 rounded-xl bg-amber-50 border border-amber-100 text-amber-900">
-                    <p className="font-bold flex items-center gap-1">
-                      <AlertCircle size={14} /> Restricted Facility Access
-                    </p>
-                    <p className="text-[11px] text-amber-700 mt-0.5">
-                      Your permissions are restricted strictly to your assigned warehouse facilities. Contact a Company Admin to modify permissions.
-                    </p>
-                  </div>
-                )}
-              </div>
-            </div>
-          </div>
-
-          {/* RBAC Privilege Summary */}
-          <div className="bg-[#FFFDF9] rounded-2xl shadow-editorial border border-espresso-200/80 p-6">
-            <div className="flex items-center gap-3 mb-4">
-              <div className="p-2.5 rounded-xl bg-indigo-50 text-indigo-600">
-                <Shield size={20} />
-              </div>
-              <div>
-                <h3 className="font-bold text-gray-900 text-sm">Role Privileges</h3>
-                <p className="text-xs text-gray-500">Enforced by KarkhanaFlow RBAC</p>
-              </div>
+              )}
             </div>
 
-            <div className="space-y-2.5 text-xs text-gray-600">
-              <div className="flex items-start gap-2">
-                <CheckCircle size={14} className="text-emerald-500 shrink-0 mt-0.5" />
-                <span>View Products, Inventory positions & stock ledger movements</span>
-              </div>
-              <div className="flex items-start gap-2">
-                <CheckCircle size={14} className="text-emerald-500 shrink-0 mt-0.5" />
-                <span>Record Receipts, Deliveries & Physical Count Submissions</span>
-              </div>
-              <div className="flex items-start gap-2">
-                {isManager ? (
-                  <CheckCircle size={14} className="text-emerald-500 shrink-0 mt-0.5" />
-                ) : (
-                  <AlertCircle size={14} className="text-gray-300 shrink-0 mt-0.5" />
-                )}
-                <span className={isManager ? 'text-gray-800 font-medium' : 'text-gray-400 line-through'}>
-                  Access Stock Planning, Stock Aging &amp; Valuation reports
-                </span>
-              </div>
-              <div className="flex items-start gap-2">
-                {isCompanyAdmin ? (
-                  <CheckCircle size={14} className="text-emerald-500 shrink-0 mt-0.5" />
-                ) : (
-                  <AlertCircle size={14} className="text-gray-300 shrink-0 mt-0.5" />
-                )}
-                <span className={isCompanyAdmin ? 'text-gray-800 font-medium' : 'text-gray-400 line-through'}>
-                  Approve Inter-Hub Transfers, Audits & Team Member Removals
-                </span>
-              </div>
+            <div>
+              <span className="text-[10px] font-extrabold uppercase text-espresso-500 block mb-1.5">
+                Effective Permissions
+              </span>
+              <ul className="space-y-1.5 bg-white border border-espresso-200 rounded-2xl p-3.5 text-xs">
+                {(WORK_PERMISSIONS[effectiveRole] || []).map((perm) => (
+                  <li key={perm} className="flex items-start gap-2 text-espresso-700">
+                    <CheckCircle2 size={13} className="text-emerald-600 shrink-0 mt-0.5" />
+                    <span>{perm}</span>
+                  </li>
+                ))}
+              </ul>
             </div>
           </div>
         </div>

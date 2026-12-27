@@ -12,7 +12,6 @@ const Membership = require('../models/Membership');
 const Warehouse = require('../models/Warehouse');
 const Product = require('../models/Product');
 const Stock = require('../models/Stock');
-const Reservation = require('../models/Reservation');
 const Supplier = require('../models/Supplier');
 
 jest.setTimeout(120000);
@@ -296,16 +295,6 @@ describe('Project-Wide Exception Handling, Redaction & Validation', () => {
       .send({ type: 'RECEIPT', destinationWarehouse: whA._id, items: [{ product: qtyProd._id, quantity: 5, unitCost: 100 }] });
     await request(app).post(`/api/v1/inventory/operations/${qtyRcpt.body._id}/validate`).set('Authorization', `Bearer ${tokenAdmin}`).expect(200);
 
-    await Reservation.create({
-      company: company._id,
-      owner: admin._id,
-      user: admin._id,
-      product: qtyProd._id,
-      warehouse: whA._id,
-      quantity: 3,
-      orderReference: 'ORD-RES-2',
-      status: 'ACTIVE',
-    });
     await Stock.updateOne({ company: company._id, product: qtyProd._id, warehouse: whA._id }, { $set: { reservedQuantity: 3 } });
 
     const overDeliv = await request(app)

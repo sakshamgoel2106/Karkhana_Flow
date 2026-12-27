@@ -6,7 +6,8 @@ import {
   ArrowDownToLine, ArrowUpFromLine, Sliders, ChevronRight,
   Building2, X, MapPin, Truck, Check, RotateCcw, ShieldAlert
 } from 'lucide-react';
-import api from '../lib/api';
+import api, { parseApiError } from '../lib/api';
+import { INDIAN_STATES_AND_UTS, validateCustomerForm } from '../lib/invoiceUtils';
 import { useAuth } from '../context/AuthContext';
 import FeatureGuide from './FeatureGuide';
 import InvoiceDetailModal from './InvoiceDetailModal';
@@ -56,24 +57,32 @@ const OperationList = ({ title, type, newLink }) => {
   });
 
   // Search & Filter
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [search, setSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState(
-    searchParams.get('tab') === 'approvals'
-      ? 'PENDING_APPROVAL'
-      : searchParams.get('tab') === 'returns'
-      ? 'RETURNS'
-      : 'ALL'
-  );
+  const resolveTabFromParam = (tabParam) => {
+    if (tabParam === 'approvals') return 'PENDING_APPROVAL';
+    if (tabParam === 'returns') return 'RETURNS';
+    if (tabParam === 'pending') return 'PENDING';
+    if (tabParam === 'completed') return 'VALIDATED';
+    return 'ALL';
+  };
+  const [statusFilter, setStatusFilter] = useState(resolveTabFromParam(searchParams.get('tab')));
 
   useEffect(() => {
-    const tabParam = searchParams.get('tab');
-    if (tabParam === 'approvals') {
-      setStatusFilter('PENDING_APPROVAL');
-    } else if (tabParam === 'returns') {
-      setStatusFilter('RETURNS');
-    }
+    setStatusFilter(resolveTabFromParam(searchParams.get('tab')));
   }, [searchParams]);
+
+  const handleTabSelect = (nextStatus) => {
+    setStatusFilter(nextStatus);
+    if (type === 'DELIVERY') {
+      const nextParams = new URLSearchParams(searchParams);
+      if (nextStatus === 'PENDING') nextParams.set('tab', 'pending');
+      else if (nextStatus === 'VALIDATED') nextParams.set('tab', 'completed');
+      else if (nextStatus === 'RETURNS') nextParams.set('tab', 'returns');
+      else nextParams.delete('tab');
+      setSearchParams(nextParams, { replace: true });
+    }
+  };
 
   const handleViewInvoice = async (invoiceRef) => {
     try {
@@ -109,8 +118,24 @@ const OperationList = ({ title, type, newLink }) => {
   const submitGenerateBill = async (e) => {
     e.preventDefault();
     if (!billTargetOp) return;
-    if (!billCompanyForm.companyName.trim()) {
-      toast.error('Recipient Company Name is required');
+    const custErrors = validateCustomerForm({
+      companyName: billCompanyForm.companyName,
+      contactName: billCompanyForm.contactName,
+      name: billCompanyForm.companyName,
+      gstin: billCompanyForm.gstin,
+      phone: billCompanyForm.phone,
+      email: billCompanyForm.email,
+      address: {
+        street: billCompanyForm.street,
+        city: billCompanyForm.city,
+        state: billCompanyForm.state,
+        pincode: billCompanyForm.pincode,
+        country: 'India',
+      },
+    });
+    const firstErr = Object.values(custErrors)[0];
+    if (firstErr) {
+      toast.error(firstErr);
       return;
     }
     try {
@@ -138,15 +163,15 @@ const OperationList = ({ title, type, newLink }) => {
       const res = await api.post(`/invoices/from-delivery/${billTargetOp._id}`, payload);
       toast.success(
         billTargetOp.status === 'DRAFT' && dispatchGoodsNow
-          ? `Goods Delivered & Tax Invoice #${res.data?.invoice?.invoiceNumber || ''} Created!`
-          : `Tax Invoice generated for Delivery #${billTargetOp._id.slice(-6).toUpperCase()}!`
+          ? `Goods Delivered & Invoice ${res.data?.invoiceNumber || ''} Created!`
+          : `Invoice ${res.data?.invoiceNumber || ''} generated for Delivery ${billTargetOp.deliveryNumber || `#${billTargetOp._id.slice(-6).toUpperCase()}`}!`
       );
       setBillModalOpen(false);
       setSelectedInvoice(res.data?.invoice || res.data);
       setShowInvoiceModal(true);
       fetchOperations();
     } catch (err) {
-      toast.error(err?.response?.data?.message || 'Failed to generate invoice');
+      toast.error(parseApiError(err, { fallback: 'Failed to generate invoice' }).message);
     } finally {
       setBillingId(null);
     }
@@ -323,7 +348,7 @@ const OperationList = ({ title, type, newLink }) => {
             "Verify requested quantities against Available-To-Promise (ATP) balances.",
             "Validate to deduct stock and generate outbound shipping ledgers."
           ],
-          proTip: "Deliveries automatically respect client reservations, locking reserved units for designated buyers."
+          proTip: "Deliveries check live available warehouse stock before deducting FIFO inventory layers."
         };
       case 'TRANSFER':
         return {
@@ -374,6 +399,9 @@ const OperationList = ({ title, type, newLink }) => {
     const matchesSearch = 
       !search ||
       op._id.toLowerCase().includes(searchLower) ||
+      op.deliveryNumber?.toLowerCase().includes(searchLower) ||
+      op.customer?.companyName?.toLowerCase().includes(searchLower) ||
+      op.customer?.name?.toLowerCase().includes(searchLower) ||
       op.sourceWarehouse?.name?.toLowerCase().includes(searchLower) ||
       op.destinationWarehouse?.name?.toLowerCase().includes(searchLower) ||
       op.items?.some(i => i.product?.name?.toLowerCase().includes(searchLower) || i.product?.sku?.toLowerCase().includes(searchLower));
@@ -553,17 +581,23 @@ const OperationList = ({ title, type, newLink }) => {
               </button>
             </>
           ) : (
-            ['ALL', 'VALIDATED', 'PENDING', ...(type === 'DELIVERY' ? ['RETURNS'] : [])].map(tab => (
+            ['ALL', 'PENDING', 'VALIDATED', ...(type === 'DELIVERY' ? ['RETURNS'] : [])].map(tab => (
               <button
                 key={tab}
-                onClick={() => setStatusFilter(tab)}
+                onClick={() => handleTabSelect(tab)}
                 className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap ${
                   statusFilter === tab
                     ? 'bg-brand-600 text-cream shadow-2xs'
                     : 'bg-espresso-100 hover:bg-espresso-200 text-espresso-700'
                 }`}
               >
-                {tab === 'ALL' ? 'All Operations' : tab === 'VALIDATED' ? 'Validated' : tab === 'RETURNS' ? `Customer Returns (${returnOperations.length})` : 'Draft / Pending'}
+                {tab === 'ALL'
+                  ? (type === 'DELIVERY' ? 'All Deliveries' : 'All Operations')
+                  : tab === 'VALIDATED'
+                  ? (type === 'DELIVERY' ? 'Completed' : 'Validated')
+                  : tab === 'RETURNS'
+                  ? `Customer Returns (${returnOperations.length})`
+                  : 'Draft / Pending'}
               </button>
             ))
           )}
@@ -658,7 +692,7 @@ const OperationList = ({ title, type, newLink }) => {
                   <tr key={op._id} className="hover:bg-slate-50/70 transition-colors">
                     <td className="px-5 py-3.5 whitespace-nowrap">
                       <div className="font-extrabold text-slate-900 font-mono">
-                        #{op._id.slice(-6).toUpperCase()}
+                        {op.deliveryNumber || `#${op._id.slice(-6).toUpperCase()}`}
                       </div>
                       {op.purchaseOrder?.poNumber && (
                         <div className="text-[10px] font-mono font-bold text-indigo-700 mt-0.5">
@@ -960,14 +994,30 @@ const OperationList = ({ title, type, newLink }) => {
                   </div>
 
                   <div>
-                    <label className="block text-[11px] font-bold text-slate-700 mb-1">City & State</label>
+                    <label className="block text-[11px] font-bold text-slate-700 mb-1">City</label>
                     <input
                       type="text"
-                      placeholder="e.g. Pune, Maharashtra"
+                      placeholder="e.g. Pune"
                       value={billCompanyForm.city}
-                      onChange={(e) => setBillCompanyForm({ ...billCompanyForm, city: e.target.value, state: e.target.value })}
+                      onChange={(e) => setBillCompanyForm({ ...billCompanyForm, city: e.target.value })}
                       className="w-full px-3 py-2 border border-slate-300 rounded-xl bg-white text-xs text-slate-800 focus:ring-2 focus:ring-indigo-500"
                     />
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 mb-1">State / UT</label>
+                    <select
+                      value={billCompanyForm.state}
+                      onChange={(e) => setBillCompanyForm({ ...billCompanyForm, state: e.target.value })}
+                      className="w-full px-3 py-2 border border-slate-300 rounded-xl bg-white text-xs text-slate-800 focus:ring-2 focus:ring-indigo-500"
+                    >
+                      <option value="">Select State / UT</option>
+                      {INDIAN_STATES_AND_UTS.map((s) => (
+                        <option key={s.code} value={s.name}>
+                          {s.name} ({s.code})
+                        </option>
+                      ))}
+                    </select>
                   </div>
 
                   <div>
@@ -1284,6 +1334,10 @@ const OperationList = ({ title, type, newLink }) => {
                     </div>
                       );
                     })}
+                </div>
+
+                <div className="p-3 rounded-xl bg-slate-100 border border-slate-200 text-[11px] text-slate-700">
+                  Recording a return updates physical stock (<b>Sellable</b> or <b>Hold for Inspection</b>). Original invoice payments remain preserved separately for accounting review.
                 </div>
 
                 <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">

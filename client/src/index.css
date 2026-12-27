@@ -121,7 +121,7 @@
 @media print {
   body {
     background: white !important;
-    color: #282320 !important;
+    color: #17212B !important;
     font-size: 11px !important;
   }
   .print\:hidden {
@@ -130,9 +130,20 @@
   aside, nav, header {
     display: none !important;
   }
+  thead {
+    display: table-header-group;
+  }
+  tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+  .invoice-keep-together {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
   @page {
     size: A4 portrait;
-    margin: 8mm 10mm 8mm 10mm;
+    margin: 10mm 10mm 12mm 10mm;
   }
   * {
     -webkit-print-color-adjust: exact !important;

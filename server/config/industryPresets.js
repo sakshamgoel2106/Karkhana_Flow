@@ -6,7 +6,7 @@ const TRACKING_MODES = {
     readyForDailyUse: true,
     statusLabel: 'Ready for daily use',
     description:
-      'Tracks warehouse stock counts, FIFO cost layers, receipts, deliveries, transfers, audits, and reservations.',
+      'Tracks warehouse stock counts, FIFO cost layers, receipts, deliveries, transfers, and stock counts.',
   },
   LOT_BATCH: {
     code: 'LOT_BATCH',
@@ -63,7 +63,7 @@ const INDUSTRY_PRESETS = {
     recommendedTrackingModes: ['QUANTITY', 'LOT_BATCH'],
     emphasizeVariants: true,
     variantExamples: ['Pack Size', 'Weight', 'Flavour'],
-    notes: 'Uses higher reorder buffers with FIFO movement and pre-classifies perishable lines for upcoming Lot/Batch workflows.',
+    notes: 'Uses higher low-stock thresholds with FIFO movement and supports Lot/Batch expiry tracking alongside Quantity items.',
   },
   ELECTRONICS: {
     code: 'ELECTRONICS',
@@ -80,7 +80,7 @@ const INDUSTRY_PRESETS = {
     recommendedTrackingModes: ['QUANTITY', 'SERIAL'],
     emphasizeVariants: true,
     variantExamples: ['Storage', 'Colour', 'Spec'],
-    notes: 'Requires hub transfer approvals for higher-value units and lets SKUs prepare for Serial classification alongside Quantity accessories.',
+    notes: 'Requires hub transfer approvals for higher-value units and supports Serial-tracked devices alongside Quantity accessories.',
   },
   WHOLESALE_DISTRIBUTION: {
     code: 'WHOLESALE_DISTRIBUTION',
@@ -97,12 +97,12 @@ const INDUSTRY_PRESETS = {
     recommendedTrackingModes: ['QUANTITY', 'LOT_BATCH'],
     emphasizeVariants: true,
     variantExamples: ['Case Pack', 'Grade'],
-    notes: 'Sets larger stock buffers and governed inter-warehouse transfers for multi-hub distribution.',
+    notes: 'Sets larger stock thresholds and governed inter-warehouse transfers for multi-hub distribution.',
   },
   MANUFACTURING: {
     code: 'MANUFACTURING',
-    label: 'Manufacturing',
-    tagline: 'Workshops, fabrication, raw materials & finished assemblies',
+    label: 'Industrial Supply & Stock',
+    tagline: 'Trade components, industrial stockists & finished goods distribution',
     defaults: {
       currency: 'INR',
       timezone: 'Asia/Kolkata',
@@ -114,12 +114,12 @@ const INDUSTRY_PRESETS = {
     recommendedTrackingModes: ['QUANTITY', 'LOT_BATCH', 'SERIAL'],
     emphasizeVariants: true,
     variantExamples: ['Grade', 'Dimension', 'Finish'],
-    notes: 'Supports mixed catalogs across bulk Quantity consumables and future Lot/Batch or Serial assemblies.',
+    notes: 'Supports mixed catalogs across bulk Quantity supplies, Lot/Batch items, and Serial-tracked units.',
   },
   SERVICE_REPAIR: {
     code: 'SERVICE_REPAIR',
-    label: 'Service/Repair',
-    tagline: 'Service bays, spare parts, field maintenance & diagnostics',
+    label: 'Spares & Parts Trade',
+    tagline: 'Spare parts counters, component distribution & hardware stockists',
     defaults: {
       currency: 'INR',
       timezone: 'Asia/Kolkata',
@@ -131,7 +131,7 @@ const INDUSTRY_PRESETS = {
     recommendedTrackingModes: ['QUANTITY', 'SERIAL'],
     emphasizeVariants: false,
     variantExamples: ['Compatibility', 'Revision'],
-    notes: 'Keeps strict approval checks on spare-part transfers and accommodates Quantity consumables alongside Serial classifications.',
+    notes: 'Keeps strict approval checks on spare-part transfers and accommodates Quantity consumables alongside Serial-tracked parts.',
   },
   CUSTOM: {
     code: 'CUSTOM',

@@ -1,24 +1,23 @@
 # KarkhanaFlow
 
-> **Inventory for shops, warehouses, workshops, and factories.**
+> **Inventory, Purchasing, Sales & GST Billing for shops, warehouses, distributors, and wholesalers.**
 
-KarkhanaFlow is a multi-location inventory and business management platform for shops, warehouses, workshops and manufacturing businesses. It combines a full-stack MERN architecture with deterministic operational and financial workflows including demand forecasting, rule-based replenishment, inter-warehouse transfer optimization, what-if scenario planning, custody-aware stock aging, and FIFO-based valuation.
+KarkhanaFlow is a multi-location inventory, warehouse, purchasing, sales, and billing management platform for shops, distributors, wholesalers, and warehouses. It combines a full-stack MERN architecture with deterministic operational and financial workflows including goods receipts, purchase orders, GST deliveries & tax invoices, customer returns, stock transfers & approvals, stock counting, serial & lot/expiry (FEFO) tracking, custody-aware stock aging, and FIFO-based inventory valuation.
 
-> *Project origin:* KarkhanaFlow began as **StockSense** during a hackathon and is now evolving into a configurable inventory platform across industries while preserving existing data and API compatibility.
+> *Project origin:* KarkhanaFlow began as **StockSense** during a hackathon and has evolved into a focused, multi-tenant inventory and billing platform while preserving existing data and API compatibility.
 
-This project is designed for real-world B2B, retail, workshop, and distribution operations where inventory is not just a count, but a live operational, financial, and decision-making asset.
+This project is designed for real-world retail, wholesale, distribution, and warehouse operations where inventory accuracy and clean billing are the primary workflow.
 
 ## Why KarkhanaFlow exists
 
-Most inventory systems stop at basic stock counts. KarkhanaFlow goes further by giving teams a single operational layer for:
+Most basic stock tools separate billing from real warehouse custody. KarkhanaFlow gives teams a single operational layer for:
 
 - managing warehouses and team access across locations
-- tracking stock movement in real time
-- protecting cash through smarter replenishment decisions
-- reducing inventory risk before it becomes a stockout
-- preserving accurate financial inventory values with FIFO logic
-- enabling inventory audits, approvals, reservations, and transfer governance
-- planning reorders and stock transfers from historical ledger demand metrics
+- tracking stock movement in real time with atomic ledger entries
+- managing suppliers, purchase orders, and partial/complete goods receipts
+- handling deliveries, GST tax invoices, payments, and customer returns
+- preserving accurate financial inventory values with FIFO cost layers
+- enabling physical stock counting, approvals, and inter-warehouse transfer governance
 
 This makes it useful not only for warehouse teams but also for operations managers, finance teams, and leadership who need visibility over both stock health and business risk.
 
@@ -32,45 +31,33 @@ The system is built around a multi-hub network model. Businesses can manage mult
 ### 2. Multi-tenant company architecture
 Each company operates in its own isolated workspace. The backend applies a tenant-aware plugin that scopes data by company and ownership, which helps enforce business separation and privacy for teams managing multiple organizations or entities.
 
-### 3. Intelligent replenishment and shortage prevention
-KarkhanaFlow does not just show current stock; it evaluates risk categories like critical shortage, high risk, reorder soon, and excess inventory using demand trends, lead time, safety stock thresholds, and stock movement history. That turns stock data into operational decisions.
+### 3. Supplier & Purchase Order management
+Manage company-scoped suppliers (`SUP-*` auto-codes, structured addresses, payment terms, GSTIN verification) and purchase orders with lifecycle transitions (`DRAFT` -> `APPROVED` -> `PARTIALLY_RECEIVED` / `COMPLETED` / `CANCELLED`), partial receipts, and automatic stock ledger links.
 
-### 4. Transfer optimization instead of unnecessary buying
-The platform identifies surplus stock in one warehouse and shortage risk in another, then calculates whether an inter-warehouse transfer is faster, safer, and cheaper than reordering from suppliers. It preserves source safety stock and recommends transfer quantities before approvals are processed.
+### 4. Sales, Deliveries, GST Tax Invoices & Payments
+Issue deliveries directly or alongside GST-compliant Tax Invoices (`CGST`, `SGST`/`UTGST`, `IGST`, HSN grouping, offline UPI QR code, printable vector PDFs), track partial/full payments with atomic concurrency guards, and process customer returns into sellable stock or inspection hold.
 
 ### 5. FIFO-based stock aging and valuation
-The system tracks stock layers by receipt and age, allowing it to calculate inventory value using remaining quantity and unit cost. This improves financial reporting and helps managers understand what is aging, what is moving, and what is at risk of obsolescence or write-down.
+The system tracks stock layers by receipt and age, allowing it to calculate inventory value using remaining quantity and unit cost. This improves financial reporting and helps managers understand what is aging, what is moving, and what is at risk of slow turnover.
 
-### 6. Unified stock planning and forecasting
-A dedicated Stock Planning & Forecasting module (`client/src/pages/StockForecasting.jsx`, backed by `/api/v1/planning`) calculates:
+### 6. Stock Counting & Transfer governance
+For inter-warehouse transfers, workflows support pending, approved, and rejected states before stock moves. Physical stock counting separates floor counting from Manager/Admin variance approval and ledger adjustments.
 
-- Average Daily Usage (ADU) across selectable velocity windows (7, 30, 90 days)
-- Moving average, weighted moving average, and exponential smoothing demand forecasts with backtest MAE/WAPE metrics
-- Days of runway, reorder levels, safety stock buffers, and supplier lead-time shortage alerts
-- Read-only what-if simulations comparing no action, supplier purchasing, and inter-warehouse transfers
-
-### 7. Approval-ready transfer governance
-For sensitive warehouse movements, the workflow supports approval states such as pending, approved, and rejected. This lets managers validate transfers before stock changes are finalized, which is critical in regulated or operationally sensitive distribution environments.
-
-### 8. Audit-ready inventory operations
-Every validated stock movement is recorded in a stock ledger, and audits can be performed by product and warehouse. This ensures traceability from warehouse movements to inventory verification and reconciliation.
-
-### 9. Finance and operations alignment
-KarkhanaFlow connects inventory health to business value by combining product cost, warehouse value, and movement history. It supports the practical need to manage both stock level and financial exposure in one place.
+### 7. Traceable inventory ledger
+Every validated movement (receipts, deliveries, transfers, adjustments, stock count variance adjustments, and customer returns) writes an immutable double-entry stock ledger row with historical compatibility preserved for existing records.
 
 ---
 
 ## What this project delivers
 
-KarkhanaFlow is built as a full-stack inventory management and intelligence platform with the following business and technical goals:
+KarkhanaFlow is built as a reliable inventory, purchasing, sales, and billing platform with clear business and operational goals:
 
-- reduce stockouts and emergency purchasing
-- improve warehouse utilization across regions
-- optimize transfer decisions between facilities
+- keep warehouse stock balances accurate in real time
+- prevent unauthorized stock movements with role-based permissions
 - strengthen stock traceability and ledger accountability
-- support inventory audits and cycle counts
-- give leadership a single dashboard for risk and financial visibility
-- keep access secure through multi-role company-based permissions
+- support physical stock counting and variance reconciliation
+- connect purchasing, warehouse custody, and GST billing cleanly
+- keep company and warehouse access strictly isolated
 
 ---
 
@@ -99,12 +86,10 @@ Each product includes:
 - name and SKU
 - category and description
 - cost price and pricing metadata
-- reorder threshold and safety logic
-- unit of measure
-- lead time and reorder strategy
+- reorder level threshold and low-stock alert point
 - active/archive lifecycle status
 
-This provides the master data foundation for purchasing, operations, and forecasting.
+This provides the master data foundation for purchasing, sales, stock counting, and valuation.
 
 ### 4. Warehouse management
 Each warehouse stores:
@@ -112,17 +97,14 @@ Each warehouse stores:
 - warehouse code and name
 - geographic location
 - transfer costs and transit times
-- active/inactive state
-
-This makes it easy to model regional or branch-level network operations and evaluate transfer efficiency across them.
+- active, inactive, and archived lifecycle states
 
 ### 5. Stock overview and real-time balance visibility
 The system tracks stock balances by product and warehouse, showing:
 
-- current quantity
-- reserved quantity
-- availability after reservations
-- product hierarchy and warehouse distribution
+- on-hand quantity
+- available stock (respecting any legacy committed holds until reconciled)
+- inspection hold quantity and warehouse distribution
 
 This gives operations teams a live view of where inventory is sitting and what is actually available for dispatch.
 
@@ -162,19 +144,9 @@ Adjustments allow warehouse teams to fix mismatches or count variances. They may
 - create new layers for gains
 - consume FIFO layers for losses
 
-These are particularly useful during cycle counts and physical verification.
+These are particularly useful during cycle counts and physical stock verification.
 
-### 10. Reservation management
-Reservations ensure inventory is held for future fulfillment without immediately reducing actual available stock. The model supports:
-
-- reservation creation against a warehouse and product
-- availability checks before reserving
-- reservation cancellation
-- fulfillment workflows
-
-This is useful for sales orders, production planning, or high-priority outbound assignments.
-
-### 11. Stock ledger and audit trail
+### 10. Stock ledger and audit trail
 Every movement is written to the stock ledger with:
 
 - operation type
@@ -205,49 +177,13 @@ Using stock layers and unit cost, the system calculates inventory value as the s
 - warehouse-level asset tracking
 - inventory-based financial analysis
 
-### 14. Demand forecasting and replenishment
-KarkhanaFlow tracks demand patterns from delivery history and evaluates replenishment risk. It estimates:
+### 14. Invoices, billing & customer returns
+The app includes GST invoice management for commercial transactions (FY counters, tax slabs, offline UPI QR code, PDF export, idempotent payments), and customer returns into sellable stock or inspection hold.
 
-- lead-time demand
-- stock runway
-- safety thresholds
-- reorder urgency
-- days until stockout
+### 15. Physical Stock Counting & reconciliation
+Stock counting workflows let teams compare expected stock vs counted stock, record variances, and review or re-count when discrepancies emerge.
 
-This gives operations teams a practical early warning system before critical shortfalls occur.
-
-### 15. Transfer opportunity optimization
-The intelligence layer identifies when it is smarter to move surplus stock from a warehouse with excess to a warehouse with shortage. It evaluates:
-
-- source surplus quantity
-- destination risk level
-- transfer cost
-- transit days
-- supplier lead time comparison
-- capital preserved through transfer decisions
-
-This reduces unnecessary procurement costs and protects working capital.
-
-### 16. What-if simulation
-Users can test scenarios such as:
-
-- increased demand over a horizon
-- custom quantity fluctuations
-- reduced stock for a particular product
-- warehouse-specific shortage conditions
-
-This makes it easier to evaluate operational decisions before placing purchase orders or approving moves.
-
-### 17. Manufacturing BOMs, production runs, and service repair jobs
-The platform supports structured Bills of Materials (BOMs) and transactional production runs that consume raw materials, record production wastage, and receive finished goods together, alongside repair jobs for issuing spare parts, tracking consumed spares, and returning unused components.
-
-### 18. Invoices and commercial operations
-The app includes invoice management for commercial transactions, including invoice number generation, payment status handling, and invoice-level linking to stock movements for operational traceability.
-
-### 19. Audits and reconciliation
-Audit workflows let teams compare expected stock vs counted stock, record variances, and review or re-count when discrepancies emerge. This is especially valuable in physical inventory verification projects.
-
-### 20. Team and company management
+### 16. Team and company management
 Admins can manage:
 
 - member roles
@@ -271,7 +207,7 @@ The frontend is built using React and Vite and includes:
 - Axios for API communication
 - role-aware pages for operational and executive workflows
 
-The client is organized by features such as dashboard, products, warehouses, receipts, deliveries, transfers, audits, billing/payments, production/service jobs, stock planning & forecasting, and settings.
+The client is organized by features such as dashboard, inventory (products, stock overview, warehouses, serials, lots), purchases (suppliers, purchase orders, goods receipts), sales & billing (deliveries, invoices & bills), stock operations (transfers & approvals, adjustments, stock counting, stock ledger), reports (stock aging, stock valuation), and administration.
 
 ### Backend
 The backend is built with Node.js and Express. It handles:
@@ -279,9 +215,9 @@ The backend is built with Node.js and Express. It handles:
 - authentication and authorization
 - multi-company workspace logic
 - inventory validation and movement processing
+- purchasing, suppliers, and sales invoicing
 - repository layer and schemas via Mongoose
 - tenant-scoped queries
-- stock planning, forecasting, transfer optimization, and reporting endpoints
 
 ### Database design
 MongoDB is the system’s primary persistence layer. The app models high-level domain entities such as:
@@ -292,13 +228,15 @@ MongoDB is the system’s primary persistence layer. The app models high-level d
 - Invitation
 - Product
 - Warehouse
+- Supplier
+- PurchaseOrder
 - Stock
 - Operation
 - StockLayer
 - StockLedger
-- Reservation
 - Audit
 - Invoice
+- DocumentCounter
 
 The domain model supports operational traceability and financial inventory analysis without creating a brittle spreadsheet workflow.
 
@@ -376,14 +314,6 @@ karkhana-flow/
 - Helmet and CORS
 - Nodemailer for OTP email flow
 
-### Stock Planning & Forecasting layer (`/api/v1/planning`)
-- moving average, weighted moving average, and exponential smoothing demand forecasting (`server/services/forecasting.service.js`)
-- rule-based replenishment recommendation engine (`server/services/replenishment.service.js`)
-- inter-warehouse transfer feasibility optimizer (`server/services/transferOptimizer.service.js`)
-- read-only what-if scenario simulator (`server/services/simulation.service.js`)
-- company- and warehouse-scoped in-memory cache (`server/services/planningCache.service.js`)
-- legacy non-AI `/api/v1/intelligence/*` read/planning endpoints remain aliased for backward compatibility without conversational chat routes
-
 ---
 
 ## Typical user workflows
@@ -392,22 +322,20 @@ karkhana-flow/
 1. Log in to the company workspace.
 2. View assigned warehouses and stock availability.
 3. Create or validate a receipt, delivery, transfer, or adjustment.
-4. Review ledger entries and stock info.
-5. Confirm inventory status during audit or cycle count tasks.
+4. Review ledger entries and serial/lot details.
+5. Submit physical stock counts for review.
 
 ### Manager flow
 1. Review the executive dashboard and KPI cards.
-2. See critical stockout risks and transfer opportunities in Stock Planning & Forecasting.
-3. Approve pending warehouse transfers.
-4. Monitor aging, valuation, and excess inventory.
-5. Run what-if scenarios before issuing supplier purchase orders.
+2. Monitor low-stock thresholds, open purchase orders, and outstanding invoices.
+3. Approve pending warehouse transfers and stock count variances.
+4. Monitor stock aging and FIFO valuation.
 
 ### Admin flow
 1. Create company and workspace structure.
 2. Add team members and assign permissions by warehouse.
 3. Define warehouse network and operational policies.
-4. Review enterprise-level risk and operating performance.
-5. Maintain settings and user access controls.
+4. Maintain company billing settings and user access controls.
 
 ---
 
@@ -447,7 +375,7 @@ VITE_GOOGLE_CLIENT_ID=
 
 ## Database requirements
 
-- **MongoDB Replica Set Required:** Stock-mutating workflows (receipts, deliveries, transfers, reservation fulfillment, audit approvals, invoice dispatches, purchase-order receipts, production runs, and service-job part issues/returns) use multi-document ACID transactions via `runWithTransaction` in `server/services/inventory.service.js`.
+- **MongoDB Replica Set Required:** Stock-mutating workflows (receipts, deliveries, transfers, stock count approvals, invoice dispatches, purchase-order receipts, and customer returns) use multi-document ACID transactions via `runWithTransaction` in `server/services/inventory.service.js`.
 - If connected to a **standalone** MongoDB instance without replica-set transactions, these operations intentionally abort before modifying records and return HTTP `503`. Use MongoDB Atlas or a local single-node replica set (`rs.initiate()`).
 - **Automated Integration Tests:** `npm test` in `server/` provisions an isolated in-memory replica set (`MongoMemoryReplSet` via `mongodb-memory-server` in `server/tests/testDb.js`) and never connects to your production `MONGO_URI`.
 
@@ -515,6 +443,13 @@ npm run dev
      node scripts/migrateCompanyIndexes.js --apply
      ```
 - **Legacy Owner-to-Company Backfill (`server/scripts/migrateCompanyData.js`):** Links pre-tenancy records to a company workspace; inspect and run only after backing up your target database.
+- **Enterprise Settings & Membership Backfill (`server/scripts/migrateEnterpriseSettingsAndMemberships.js`):** Non-destructively backfills `Company.registeredAddress`, `billingSettings` defaults, and `Membership.warehouseAccessMode` (`SELECTED` when explicit warehouses exist, else `ALL`) + `joinedAt` without overwriting existing values or historical invoice snapshots:
+  ```bash
+  cd server
+  node scripts/migrateEnterpriseSettingsAndMemberships.js          # Read-only dry run
+  node scripts/migrateEnterpriseSettingsAndMemberships.js --apply  # Apply idempotently
+  ```
+- **Legacy Reservation & Service Job Reconciliation (`server/scripts/reconcileAndReleaseReservations.js`, `server/scripts/reconcileServiceJobs.js`):** Dry-run/read-only inspection scripts for environments upgrading from earlier versions that created reservations or service jobs.
 
 ---
 
@@ -526,12 +461,12 @@ npm run dev
    npm run seed
    ```
 2. **Walkthrough Flows to Verify:**
-   - **Onboarding & Presets:** Create a new company (`/onboarding`) choosing `Retail`, `Grocery/Food`, `Electronics`, `Wholesale/Distribution`, `Manufacturing`, `Service/Repair`, or `Custom` and preview its defaults.
+   - **Onboarding & Presets:** Create a new company (`/onboarding`) choosing an industry profile (`Retail`, `Grocery/Food`, `Electronics`, `Wholesale/Distribution`, `Industrial Supply & Stock`, `Spares & Parts Trade`, or `Custom`) and preview its defaults.
    - **Variants & Barcodes:** Create product variants (e.g., Blue Shirt Sizes `M` and `L`) with distinct SKUs/barcodes or import via Spreadsheet Import, then scan barcodes on `/receipts/new` and `/deliveries/new`.
    - **Serial & Lot/FEFO Tracking:** Receive serial-tracked items (e.g. two unique serials) or lot-tracked batches (two expiry dates), verify `/serials` and `/lots` history, dispatch via FEFO, and record customer returns (`SELLABLE` vs `INSPECTION`).
    - **Purchase Orders & Suppliers:** Create supplier + draft PO (`/purchase-orders`) -> Approve -> Receive partial (e.g. `60` of `100` -> `40` outstanding) -> Cancel remaining or Receive remainder -> inspect linked `PO-*` refs in `/ledger`.
-   - **Manufacturing & Service Workflows:** Define a BOM and execute a Production Run (`/production`) to consume raw materials + wastage and receive finished goods in one transaction; or open a Repair Job (`/service-jobs`), issue spares to a technician, record parts used, and return unused parts back into warehouse stock.
-   - **Unavailable / Reserved Material Guard:** Reserve units on `/reservations`, then attempt a delivery, production run, or service issue exceeding `On-Hand - Reserved` to confirm atomic rejection (`400`) with zero partial stock changes.
+   - **Deliveries & GST Invoices:** Dispatch goods via `/deliveries/new`, optionally generate a GST Tax Invoice, record full or partial payments on `/invoices`, and download GST Invoice / Payment Receipt PDFs.
+   - **Stock Counting:** Create a blind count session (`/audits`), record physical quantities, review variance and approve to post ledger adjustments atomically.
 
 ---
 
@@ -563,28 +498,26 @@ KarkhanaFlow is valuable because it solves the gap between raw inventory data an
 - move inventory to the right place faster
 - maintain financial accuracy through valuation logic
 - preserve traceability in every commodity movement
+- support multi-warehouse transfers with approval governance
 - operate an inventory network with secure team access
-- make better decisions from deterministic forecasting and clear replenishment math
+- provide clean GST billing, receipts, and FIFO cost valuation
 
 ---
 
 ## Future-ready positioning
 
-This project is not just a CRUD inventory tool. It is structured as an operational platform with the foundations needed for:
+This project is structured as a reliable operational inventory and billing platform focused on:
 
-- ERP-like inventory workflows
-- multi-location control tower views
-- rule-based replenishment and transfer optimization
-- purchase planning integration
-- broader analytics across procurement, distribution, manufacturing, and finance
-
-It is a strong base for a real-world stock and supply chain system that can grow from warehouse operations into a larger inventory management platform.
+- clean multi-warehouse stock operations
+- purchasing, suppliers, and goods receipt tracking
+- GST invoicing, payments, and customer returns
+- serial, lot/expiry (FEFO), and FIFO valuation accuracy
 
 ---
 
 ## Project status
 
-KarkhanaFlow is implemented as a multi-feature inventory and business management application with company onboarding, warehouse management, stock operations, valuation, stock planning and forecasting, transfer optimization, GST invoice and payment support, production/BOM, service jobs, and audit workflows.
+KarkhanaFlow is implemented as a multi-tenant inventory, purchasing, sales, and billing management platform with company onboarding, warehouse management, stock operations, GST invoices and payments, stock aging, FIFO valuation, and physical stock counting workflows.
 
 ---
 

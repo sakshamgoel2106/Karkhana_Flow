@@ -145,7 +145,22 @@ const getWarehouseScope = (req) => {
     return { isRestricted: false, allowedWarehouseIds: null, allowedSet: null };
   }
 
+  const accessMode = req.membership?.warehouseAccessMode;
   const rawIds = req.membership?.warehouseIds || [];
+
+  // Prevent accidental unrestricted access when SELECTED mode has no warehouses assigned
+  if (accessMode === 'SELECTED') {
+    const allowedWarehouseIds = rawIds.map(id =>
+      id instanceof mongoose.Types.ObjectId ? id : new mongoose.Types.ObjectId(id)
+    );
+    const allowedSet = new Set(allowedWarehouseIds.map(id => id.toString()));
+    return {
+      isRestricted: true,
+      allowedWarehouseIds,
+      allowedSet
+    };
+  }
+
   if (rawIds.length === 0) {
     return { isRestricted: false, allowedWarehouseIds: null, allowedSet: null };
   }

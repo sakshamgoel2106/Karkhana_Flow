@@ -1,6 +1,7 @@
 import React from 'react';
 import { Package, Plus, Trash2 } from 'lucide-react';
-import { calculateInvoiceLine } from '../lib/invoiceUtils';
+import { calculateInvoiceLine, formatINR } from '../lib/invoiceUtils';
+import BarcodeScanInput from './sales/BarcodeScanInput';
 
 /**
  * Shared Invoice Line-Item Table used by CreateInvoiceModal and EditInvoiceModal.
@@ -12,33 +13,46 @@ const InvoiceLineItemsTable = ({
   onItemChange,
   onAddRow,
   onRemoveRow,
+  onBarcodeMatch = null,
+  stockMap = null,
   title = 'Billed Products & Catalog Line Items',
   showPriceHint = false,
 }) => {
   return (
     <div className="bg-[#FFFDF9] rounded-3xl border border-espresso-200 shadow-editorial overflow-hidden">
-      <div className="p-4 px-5 bg-espresso-50/80 border-b border-espresso-200/80 flex items-center justify-between">
+      <div className="p-4 px-5 bg-espresso-50/80 border-b border-espresso-200/80 flex flex-wrap items-center justify-between gap-3">
         <h3 className="text-xs font-black uppercase tracking-wider text-espresso-700 flex items-center gap-2">
           <Package size={15} className="text-brand-600" /> {title}
         </h3>
-        <button
-          type="button"
-          onClick={onAddRow}
-          className="px-3 py-1.5 rounded-xl bg-brand-50 hover:bg-brand-100 text-brand-700 text-xs font-bold flex items-center gap-1 transition-colors border border-brand-200/70"
-        >
-          <Plus size={14} /> Add Product Row
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          {onBarcodeMatch && (
+            <BarcodeScanInput
+              products={products}
+              onMatchProduct={onBarcodeMatch}
+              testId="invoice-barcode-input"
+              placeholder="Scan barcode or SKU..."
+            />
+          )}
+          <button
+            type="button"
+            onClick={onAddRow}
+            className="px-3 py-2 rounded-xl bg-brand-50 hover:bg-brand-100 text-brand-700 text-xs font-bold flex items-center gap-1 transition-colors border border-brand-200/70"
+          >
+            <Plus size={14} /> Add Product Row
+          </button>
+        </div>
       </div>
 
       <div className="overflow-x-auto">
         <table className="min-w-full divide-y divide-espresso-100 text-xs">
           <thead className="bg-espresso-50/50 text-espresso-500 font-black uppercase tracking-wider text-[11px]">
             <tr>
-              <th className="py-3 px-4 text-left min-w-[220px]">Product SKU</th>
+              <th className="py-3 px-4 text-left min-w-[220px]">Product / SKU / HSN</th>
+              {stockMap && <th className="py-3 px-2 text-center w-20">Avail.</th>}
               <th className="py-3 px-3 text-center w-24">Qty</th>
-              <th className="py-3 px-3 text-right w-28">Rate (₹)</th>
-              <th className="py-3 px-3 text-center w-24">GST Slab</th>
-              <th className="py-3 px-3 text-right w-24">Disc %</th>
+              <th className="py-3 px-3 text-right w-28">Selling Rate (₹)</th>
+              <th className="py-3 px-3 text-center w-22">GST %</th>
+              <th className="py-3 px-3 text-right w-22">Disc %</th>
               <th className="py-3 px-4 text-right w-28">Line Total</th>
               <th className="py-3 px-3 text-center w-12"></th>
             </tr>
@@ -46,6 +60,8 @@ const InvoiceLineItemsTable = ({
           <tbody className="divide-y divide-espresso-100 bg-[#FFFDF9] font-medium">
             {items.map((item, idx) => {
               const { lineTotal } = calculateInvoiceLine(item);
+              const selectedProd = products.find((p) => p._id === item.product);
+              const avail = stockMap && item.product ? (stockMap[item.product] ?? 0) : null;
               return (
                 <tr key={idx} className="hover:bg-espresso-50/40">
                   <td className="py-2.5 px-4">
@@ -62,11 +78,33 @@ const InvoiceLineItemsTable = ({
                         </option>
                       ))}
                     </select>
+                    {(selectedProd?.hsnCode || item.hsnCode) && (
+                      <div className="mt-1 text-[10px] font-mono text-espresso-500">
+                        HSN/SAC: {item.hsnCode || selectedProd?.hsnCode}
+                      </div>
+                    )}
                   </td>
+                  {stockMap && (
+                    <td className="py-2.5 px-2 text-center font-mono text-[11px]">
+                      {item.product ? (
+                        <span
+                          className={`px-2 py-0.5 rounded font-bold ${
+                            avail >= Number(item.quantity || 0)
+                              ? 'bg-emerald-50 text-emerald-700'
+                              : 'bg-rose-50 text-rose-700'
+                          }`}
+                        >
+                          {avail}
+                        </span>
+                      ) : (
+                        '—'
+                      )}
+                    </td>
+                  )}
                   <td className="py-2.5 px-3 text-center">
                     <input
                       type="number"
-                      min="1"
+                      min="0.001"
                       step="any"
                       required
                       value={item.quantity}
@@ -110,7 +148,7 @@ const InvoiceLineItemsTable = ({
                     />
                   </td>
                   <td className="py-2.5 px-4 text-right font-mono font-black text-espresso-900 tabular-nums">
-                    ₹{lineTotal.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                    {formatINR(lineTotal)}
                   </td>
                   <td className="py-2.5 px-3 text-center">
                     <button

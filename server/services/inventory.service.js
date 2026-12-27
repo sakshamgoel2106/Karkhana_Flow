@@ -9,7 +9,7 @@ const StockLot = require('../models/StockLot');
 const PurchaseOrder = require('../models/PurchaseOrder');
 const { getEffectiveTrackingMode } = require('../config/industryPresets');
 const { AppError } = require('../utils/appError');
-const planningCache = require('./planningCache.service');
+const { assertWarehouseOperational } = require('./warehouseLifecycle.service');
 
 const supportsTransactions = () => {
   const topologyType = mongoose.connection.client?.topology?.description?.type || '';
@@ -38,20 +38,39 @@ const runWithTransaction = async (logic, options = {}) => {
     );
   }
 
-  const session = await mongoose.startSession();
-  session.startTransaction();
+  const isTransientTxError = (err) =>
+    Boolean(
+      err &&
+        (err.hasErrorLabel?.('TransientTransactionError') ||
+          err.errorLabels?.includes?.('TransientTransactionError') ||
+          err.code === 112 ||
+          err.code === 251 ||
+          err.codeName === 'WriteConflict' ||
+          err.codeName === 'NoSuchTransaction' ||
+          err.codeName === 'SnapshotUnavailable')
+    );
 
-  try {
-    const result = await logic(session);
-    await session.commitTransaction();
-    return result;
-  } catch (error) {
-    if (session.inTransaction()) {
-      try { await session.abortTransaction(); } catch (e) {}
+  const maxAttempts = 3;
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    const session = await mongoose.startSession();
+    session.startTransaction();
+
+    try {
+      const result = await logic(session);
+      await session.commitTransaction();
+      return result;
+    } catch (error) {
+      if (session.inTransaction()) {
+        try { await session.abortTransaction(); } catch (e) {}
+      }
+      if (attempt < maxAttempts && isTransientTxError(error)) {
+        await new Promise((r) => setTimeout(r, 40 * attempt));
+        continue;
+      }
+      throw error;
+    } finally {
+      try { await session.endSession(); } catch (e) {}
     }
-    throw error;
-  } finally {
-    try { await session.endSession(); } catch (e) {}
   }
 };
 
@@ -871,7 +890,8 @@ const validateOperation = async (operationId, userId, userRole = null, options =
     const validatedAt = new Date();
     const updateSet = {
       status: 'VALIDATED',
-      validatedAt
+      validatedAt,
+      ...(userId ? { validatedBy: userId } : {}),
     };
 
     // Atomically claim the DRAFT operation so concurrent confirmations cannot double-post
@@ -915,6 +935,19 @@ const validateOperation = async (operationId, userId, userRole = null, options =
     const { type, items, sourceWarehouse, destinationWarehouse } = operation;
     const opCompany = operation.company;
     const opOwner = operation.owner || userId;
+
+    if (sourceWarehouse && opCompany) {
+      await assertWarehouseOperational(sourceWarehouse, opCompany, {
+        session,
+        label: 'Source warehouse',
+      });
+    }
+    if (destinationWarehouse && opCompany) {
+      await assertWarehouseOperational(destinationWarehouse, opCompany, {
+        session,
+        label: 'Destination warehouse',
+      });
+    }
 
     const productIds = [...new Set(items.map((i) => String(i.product)))];
     const products = await Product.find({ _id: { $in: productIds } }).session(session);
@@ -1099,7 +1132,25 @@ const validateOperation = async (operationId, userId, userRole = null, options =
           }
         }
 
-        const effectiveUnitCost = item.unitCost || matchedPoLine?.unitCost || 0;
+        const explicitItemCostProvided =
+          item.unitCost !== undefined && item.unitCost !== null && item.unitCost !== '';
+        const explicitPoCostProvided =
+          matchedPoLine && matchedPoLine.unitCost !== undefined && matchedPoLine.unitCost !== null;
+        const productCostProvided =
+          product?.costPrice !== undefined && product?.costPrice !== null && Number(product.costPrice) > 0;
+
+        let effectiveUnitCost = 0;
+        let costMissing = false;
+        if (explicitItemCostProvided) {
+          effectiveUnitCost = Number(item.unitCost) || 0;
+        } else if (explicitPoCostProvided) {
+          effectiveUnitCost = Number(matchedPoLine.unitCost) || 0;
+        } else if (productCostProvided) {
+          effectiveUnitCost = Number(product.costPrice);
+        } else {
+          effectiveUnitCost = 0;
+          costMissing = true;
+        }
 
         for (const layerSpec of receiptLayersToCreate) {
           const newLayer = new StockLayer({
@@ -1111,6 +1162,7 @@ const validateOperation = async (operationId, userId, userRole = null, options =
             originalQuantity: layerSpec.quantity,
             remainingQuantity: layerSpec.quantity,
             unitCost: effectiveUnitCost,
+            costMissing,
             receivedAt: layerSpec.receivedAt,
           });
           await newLayer.save({ session });
@@ -1686,6 +1738,9 @@ const validateOperation = async (operationId, userId, userRole = null, options =
         );
 
         if (delta > 0) {
+          const hasExplicitCost = item.unitCost !== undefined && item.unitCost !== null && item.unitCost !== '';
+          const adjCost = hasExplicitCost ? (Number(item.unitCost) || 0) : (Number(product?.costPrice) || 0);
+          const adjCostMissing = !hasExplicitCost && !(Number(product?.costPrice) > 0);
           const newLayer = new StockLayer({
             company: opCompany,
             owner: opOwner,
@@ -1694,7 +1749,8 @@ const validateOperation = async (operationId, userId, userRole = null, options =
             operation: operation._id,
             originalQuantity: delta,
             remainingQuantity: delta,
-            unitCost: item.unitCost || 0,
+            unitCost: adjCost,
+            costMissing: adjCostMissing,
             receivedAt: new Date()
           });
           await newLayer.save({ session });
@@ -1741,452 +1797,7 @@ const validateOperation = async (operationId, userId, userRole = null, options =
     return operation;
   }, { session: externalSession });
 
-  // Invalidate cache after commit (or immediately if running in caller's session)
-  try {
-    if (validatedOp?.company) {
-      planningCache.invalidateCompany(validatedOp.company);
-    } else {
-      planningCache.invalidate();
-    }
-  } catch (e) {}
-
   return validatedOp;
-};
-
-/**
- * Reusable transaction-safe stock consumption helper for Production Runs & Service Jobs.
- * Enforces ATP availability (onHand - reserved), SERIAL availability, FEFO/explicit LOT_BATCH rules,
- * FIFO cost layer consumption, and immutable StockLedger writing.
- */
-const consumeTrackedItemInSession = async ({
-  company,
-  owner,
-  userId,
-  warehouseId,
-  productDoc,
-  quantity,
-  serialNumbers = [],
-  lotAllocations = [],
-  operationId = null,
-  operationType,
-  action,
-  nextSerialStatus = 'CONSUMED',
-  consumedByProductionRun = null,
-  issuedToServiceJob = null,
-  ledgerRefs = {},
-  note = '',
-  timestamp = new Date(),
-  seenAcrossOperation = new Set(),
-  session,
-}) => {
-  const qty = Number(quantity);
-  if (!Number.isFinite(qty) || qty <= 0) {
-    const err = new Error(`Quantity must be positive for product "${productDoc?.name || productDoc?._id}"`);
-    err.statusCode = 400;
-    throw err;
-  }
-
-  const itemSpec = {
-    product: productDoc._id,
-    quantity: qty,
-    serialNumbers,
-    lotAllocations,
-  };
-
-  const trackingMode = getEffectiveTrackingMode(productDoc);
-  const cleanSerials = _normalizeSerialList(itemSpec, productDoc, 'DELIVERY', seenAcrossOperation);
-  const isSerial = Boolean(cleanSerials);
-  const cleanLots = _normalizeLotAllocations(itemSpec, productDoc, 'DELIVERY');
-  const isLotBatch = trackingMode === 'LOT_BATCH';
-
-  let stockUpdate;
-  try {
-    stockUpdate = await _updateStock(
-      productDoc._id,
-      warehouseId,
-      -qty,
-      session,
-      company,
-      owner,
-      { checkAvailable: true }
-    );
-  } catch (stockErr) {
-    stockErr.statusCode = stockErr.statusCode || 400;
-    throw stockErr;
-  }
-
-  if (isSerial) {
-    const norms = cleanSerials.map((s) => s.toUpperCase());
-    const units = await SerialUnit.find({
-      company,
-      product: productDoc._id,
-      serialNumberNormalized: { $in: norms },
-      status: 'IN_STOCK',
-      currentWarehouse: warehouseId,
-    }).session(session);
-    const foundSet = new Set(units.map((u) => u.serialNumberNormalized));
-    const missing = cleanSerials.filter((sn) => !foundSet.has(sn.toUpperCase()));
-    if (missing.length > 0) {
-      const err = new Error(
-        `Unavailable serial number(s) at warehouse for "${productDoc.name}": ${missing.join(', ')}`
-      );
-      err.statusCode = 400;
-      throw err;
-    }
-
-    for (const unit of units) {
-      unit.status = nextSerialStatus;
-      unit.currentWarehouse = null;
-      unit.lastOperation = operationId || null;
-      if (consumedByProductionRun) unit.consumedByProductionRun = consumedByProductionRun;
-      if (issuedToServiceJob) unit.issuedToServiceJob = issuedToServiceJob;
-      unit.history.push({
-        operation: operationId || null,
-        operationType,
-        action,
-        fromWarehouse: warehouseId,
-        performedBy: userId,
-        note,
-        timestamp,
-      });
-      await unit.save({ session });
-    }
-  }
-
-  let consumedLots = [];
-  if (isLotBatch) {
-    let resolvedAllocs = cleanLots;
-    if (!resolvedAllocs) {
-      const fefo = await suggestFefoLots({
-        companyId: company,
-        productId: productDoc._id,
-        warehouseId,
-        requestedQuantity: qty,
-        asOf: timestamp,
-        session,
-      });
-      if (fefo.shortfall > 0) {
-        const err = new Error(
-          `Insufficient non-expired lot stock for "${productDoc?.name || productDoc._id}" at warehouse`
-        );
-        err.statusCode = 400;
-        throw err;
-      }
-      resolvedAllocs = fefo.suggestedAllocations.map((a) => ({
-        lotNumber: a.lotNumber,
-        expiryDate: a.expiryDate,
-        quantity: a.quantity,
-      }));
-    }
-
-    const lotNorms = resolvedAllocs.map((a) => a.lotNumber.toUpperCase());
-    const lotDocs = await StockLot.find({
-      company,
-      product: productDoc._id,
-      warehouse: warehouseId,
-      lotNumberNormalized: { $in: lotNorms },
-    }).session(session);
-    const lotMap = new Map(lotDocs.map((l) => [l.lotNumberNormalized, l]));
-
-    consumedLots = [];
-    for (const alloc of resolvedAllocs) {
-      const lotDoc = lotMap.get(alloc.lotNumber.toUpperCase());
-      if (!lotDoc || lotDoc.quantity < alloc.quantity) {
-        const err = new Error(
-          `Insufficient quantity in lot "${alloc.lotNumber}" for "${productDoc.name}" (Available: ${lotDoc?.quantity || 0}, Requested: ${alloc.quantity})`
-        );
-        err.statusCode = 400;
-        throw err;
-      }
-      if (_isLotExpired(lotDoc.expiryDate, timestamp)) {
-        const err = new Error(
-          `Lot "${lotDoc.lotNumber}" expired on ${new Date(lotDoc.expiryDate).toISOString().slice(0, 10)} and cannot be consumed`
-        );
-        err.statusCode = 400;
-        throw err;
-      }
-      lotDoc.quantity -= alloc.quantity;
-      lotDoc.lastOperation = operationId || null;
-      lotDoc.history.push({
-        operation: operationId || null,
-        operationType,
-        action,
-        quantity: alloc.quantity,
-        fromWarehouse: warehouseId,
-        performedBy: userId,
-        note,
-        timestamp,
-      });
-      await lotDoc.save({ session });
-      consumedLots.push({
-        lotNumber: lotDoc.lotNumber,
-        expiryDate: lotDoc.expiryDate,
-        quantity: alloc.quantity,
-      });
-    }
-  }
-
-  const fifoResult = await _consumeFIFO(productDoc._id, warehouseId, qty, session, company);
-
-  await _createLedgerEntry({
-    company,
-    owner: owner || userId,
-    operation: operationId || null,
-    operationType,
-    product: productDoc._id,
-    warehouse: warehouseId,
-    quantityChange: -qty,
-    previousQuantity: stockUpdate.previousQuantity,
-    newQuantity: stockUpdate.newQuantity,
-    serialNumbers: cleanSerials || [],
-    lotAllocations: consumedLots,
-    user: userId,
-    notes: note || '',
-    ...ledgerRefs,
-  }, session);
-
-  return {
-    previousQuantity: stockUpdate.previousQuantity,
-    newQuantity: stockUpdate.newQuantity,
-    totalCost: fifoResult.totalCost,
-    unitCost: fifoResult.unitCost,
-    serialNumbers: cleanSerials || [],
-    lotAllocations: consumedLots,
-  };
-};
-
-/**
- * Reusable transaction-safe stock receipt helper for Production Output & Service Returns.
- */
-const receiveTrackedItemInSession = async ({
-  company,
-  owner,
-  userId,
-  warehouseId,
-  productDoc,
-  quantity,
-  unitCost = 0,
-  serialNumbers = [],
-  lotAllocations = [],
-  lotNumber = null,
-  expiryDate = null,
-  operationId = null,
-  operationType,
-  action,
-  reactivateServiceJobId = null,
-  ledgerRefs = {},
-  note = '',
-  timestamp = new Date(),
-  seenAcrossOperation = new Set(),
-  session,
-}) => {
-  const qty = Number(quantity);
-  if (!Number.isFinite(qty) || qty <= 0) {
-    const err = new Error(`Quantity must be positive for product "${productDoc?.name || productDoc?._id}"`);
-    err.statusCode = 400;
-    throw err;
-  }
-
-  const itemSpec = {
-    product: productDoc._id,
-    quantity: qty,
-    serialNumbers,
-    lotAllocations,
-    lotNumber,
-    expiryDate,
-  };
-
-  const trackingMode = getEffectiveTrackingMode(productDoc);
-  const cleanSerials = _normalizeSerialList(itemSpec, productDoc, 'RECEIPT', seenAcrossOperation);
-  const isSerial = Boolean(cleanSerials);
-  const cleanLots = _normalizeLotAllocations(itemSpec, productDoc, 'RECEIPT');
-  const isLotBatch = trackingMode === 'LOT_BATCH';
-
-  if (isSerial) {
-    const norms = cleanSerials.map((s) => s.toUpperCase());
-    if (reactivateServiceJobId) {
-      const issuedUnits = await SerialUnit.find({
-        company,
-        product: productDoc._id,
-        serialNumberNormalized: { $in: norms },
-        status: 'ISSUED',
-        issuedToServiceJob: reactivateServiceJobId,
-      }).session(session);
-      const foundSet = new Set(issuedUnits.map((u) => u.serialNumberNormalized));
-      const invalid = cleanSerials.filter((sn) => !foundSet.has(sn.toUpperCase()));
-      if (invalid.length > 0) {
-        const err = new Error(
-          `Serial number(s) are not currently issued on this service job: ${invalid.join(', ')}`
-        );
-        err.statusCode = 400;
-        throw err;
-      }
-      for (const unit of issuedUnits) {
-        unit.status = 'IN_STOCK';
-        unit.currentWarehouse = warehouseId;
-        unit.issuedToServiceJob = null;
-        unit.lastOperation = operationId || null;
-        unit.history.push({
-          operation: operationId || null,
-          operationType,
-          action,
-          toWarehouse: warehouseId,
-          performedBy: userId,
-          note,
-          timestamp,
-        });
-        await unit.save({ session });
-      }
-    } else {
-      const duplicates = await SerialUnit.find({
-        company,
-        serialNumberNormalized: { $in: norms },
-      }).select('serialNumber').session(session);
-      if (duplicates.length > 0) {
-        const err = new Error(
-          `Duplicate serial number(s) already exist in company inventory: ${duplicates.map((d) => d.serialNumber).join(', ')}`
-        );
-        err.statusCode = 409;
-        throw err;
-      }
-
-      await SerialUnit.insertMany(
-        cleanSerials.map((sn) => ({
-          company,
-          owner: owner || userId,
-          product: productDoc._id,
-          serialNumber: sn,
-          serialNumberNormalized: sn.toUpperCase(),
-          status: 'IN_STOCK',
-          currentWarehouse: warehouseId,
-          unitCost: Number(unitCost) || 0,
-          receivedAt: timestamp,
-          lastOperation: operationId || null,
-          history: [{
-            operation: operationId || null,
-            operationType,
-            action,
-            toWarehouse: warehouseId,
-            performedBy: userId,
-            note,
-            timestamp,
-          }],
-        })),
-        { session }
-      );
-    }
-  }
-
-  const layersToCreate = [];
-  if (isLotBatch && cleanLots) {
-    let seq = 0;
-    for (const alloc of cleanLots) {
-      const allocTs = new Date(timestamp.getTime() + seq++);
-      const norm = alloc.lotNumber.toUpperCase();
-      const existingOther = await StockLot.findOne({
-        company,
-        product: productDoc._id,
-        lotNumberNormalized: norm,
-      }).select('lotNumber expiryDate').session(session);
-
-      if (existingOther && !_sameCalendarDate(existingOther.expiryDate, alloc.expiryDate)) {
-        const err = new Error(
-          `Lot "${alloc.lotNumber}" already exists with expiry ${existingOther.expiryDate?.toISOString().slice(0, 10) || 'none'}`
-        );
-        err.statusCode = 400;
-        throw err;
-      }
-
-      let lotDoc = await StockLot.findOne({
-        company,
-        product: productDoc._id,
-        warehouse: warehouseId,
-        lotNumberNormalized: norm,
-      }).session(session);
-
-      if (!lotDoc) {
-        lotDoc = new StockLot({
-          company,
-          owner: owner || userId,
-          product: productDoc._id,
-          warehouse: warehouseId,
-          lotNumber: alloc.lotNumber,
-          lotNumberNormalized: norm,
-          expiryDate: alloc.expiryDate,
-          quantity: alloc.quantity,
-          receivedAt: allocTs,
-          lastOperation: operationId || null,
-          history: [],
-        });
-      } else {
-        lotDoc.quantity += alloc.quantity;
-        lotDoc.lastOperation = operationId || null;
-      }
-      lotDoc.history.push({
-        operation: operationId || null,
-        operationType,
-        action,
-        quantity: alloc.quantity,
-        toWarehouse: warehouseId,
-        performedBy: userId,
-        note,
-        timestamp: allocTs,
-      });
-      await lotDoc.save({ session });
-
-      layersToCreate.push({ quantity: alloc.quantity, receivedAt: allocTs });
-    }
-  } else {
-    layersToCreate.push({ quantity: qty, receivedAt: timestamp });
-  }
-
-  const stockUpdate = await _updateStock(
-    productDoc._id,
-    warehouseId,
-    qty,
-    session,
-    company,
-    owner
-  );
-
-  for (const layerSpec of layersToCreate) {
-    const layer = new StockLayer({
-      company,
-      owner: owner || userId,
-      product: productDoc._id,
-      warehouse: warehouseId,
-      operation: operationId || null,
-      originalQuantity: layerSpec.quantity,
-      remainingQuantity: layerSpec.quantity,
-      unitCost: Number(unitCost) || 0,
-      receivedAt: layerSpec.receivedAt,
-    });
-    await layer.save({ session });
-  }
-
-  await _createLedgerEntry({
-    company,
-    owner: owner || userId,
-    operation: operationId || null,
-    operationType,
-    product: productDoc._id,
-    warehouse: warehouseId,
-    quantityChange: qty,
-    previousQuantity: stockUpdate.previousQuantity,
-    newQuantity: stockUpdate.newQuantity,
-    serialNumbers: cleanSerials || [],
-    lotAllocations: isLotBatch && cleanLots ? cleanLots : [],
-    user: userId,
-    notes: note || '',
-    ...ledgerRefs,
-  }, session);
-
-  return {
-    previousQuantity: stockUpdate.previousQuantity,
-    newQuantity: stockUpdate.newQuantity,
-    serialNumbers: cleanSerials || [],
-    lotAllocations: isLotBatch && cleanLots ? cleanLots : [],
-  };
 };
 
 module.exports = {
@@ -2195,8 +1806,6 @@ module.exports = {
   validateOperation,
   validateOperationDraftInput,
   suggestFefoLots,
-  consumeTrackedItemInSession,
-  receiveTrackedItemInSession,
   _updateStock,
   _consumeFIFO
 };

@@ -13,6 +13,7 @@ import Products from './pages/Products';
 import ProductForm from './pages/ProductForm';
 import Warehouses from './pages/Warehouses';
 import WarehouseForm from './pages/WarehouseForm';
+import WarehouseDetails from './pages/WarehouseDetails';
 import StockOverview from './pages/StockOverview';
 import Receipts from './pages/Receipts';
 import ReceiptForm from './pages/ReceiptForm';
@@ -27,12 +28,9 @@ import StockLedger from './pages/StockLedger';
 import SerialLookup from './pages/SerialLookup';
 import LotLookup from './pages/LotLookup';
 import PurchaseOrders from './pages/PurchaseOrders';
-import ProductionRuns from './pages/ProductionRuns';
-import ServiceJobs from './pages/ServiceJobs';
+import Suppliers from './pages/Suppliers';
 import StockAging from './pages/StockAging';
-import StockForecasting from './pages/StockForecasting';
 import InventoryValuation from './pages/InventoryValuation';
-import Reservations from './pages/Reservations';
 import AuditList from './pages/AuditList';
 import AuditForm from './pages/AuditForm';
 import AuditReview from './pages/AuditReview';
@@ -91,8 +89,14 @@ function App() {
               <Route path="profile" element={<Profile />} />
               <Route path="settings" element={<Settings />} />
 
-              {/* Stock Planning & Forecasting (legacy /intelligence redirects cleanly) */}
-              <Route path="intelligence" element={<Navigate to="/forecasting" replace />} />
+              {/* Removed modules redirect safely to retained core pages */}
+              <Route path="intelligence" element={<Navigate to="/stock-overview" replace />} />
+              <Route path="forecasting" element={<Navigate to="/stock-overview" replace />} />
+              <Route path="stock-planning" element={<Navigate to="/stock-overview" replace />} />
+              <Route path="production" element={<Navigate to="/stock-overview" replace />} />
+              <Route path="boms" element={<Navigate to="/products" replace />} />
+              <Route path="service-jobs" element={<Navigate to="/deliveries" replace />} />
+              <Route path="reservations" element={<Navigate to="/stock-overview" replace />} />
 
               {/* Team & Company Management */}
               <Route path="team" element={<TeamManagement />} />
@@ -103,6 +107,7 @@ function App() {
               
               <Route path="warehouses" element={<Warehouses />} />
               <Route path="warehouses/new" element={<WarehouseForm />} />
+              <Route path="warehouses/:id" element={<WarehouseDetails />} />
               <Route path="warehouses/:id/edit" element={<WarehouseForm />} />
               
               <Route path="stock-overview" element={<StockOverview />} />
@@ -112,25 +117,21 @@ function App() {
               
               <Route path="receipts" element={<Receipts />} />
               <Route path="receipts/new" element={<ReceiptForm />} />
+              <Route path="receipts/:id/edit" element={<ReceiptForm />} />
               <Route path="purchase-orders" element={<PurchaseOrders />} />
-              <Route path="suppliers" element={<PurchaseOrders defaultTab="suppliers" />} />
-              <Route path="production" element={<ProductionRuns />} />
-              <Route path="boms" element={<ProductionRuns defaultTab="boms" />} />
-              <Route path="service-jobs" element={<ServiceJobs />} />
+              <Route path="suppliers" element={<Suppliers />} />
               <Route path="deliveries" element={<Deliveries />} />
               <Route path="deliveries/new" element={<DeliveryForm />} />
               <Route path="invoices" element={<Invoices />} />
-              <Route path="payments" element={<Invoices defaultView="payments" />} />
+              <Route path="payments" element={<Navigate to="/invoices?tab=payments" replace />} />
               <Route path="transfers" element={<Transfers />} />
               <Route path="transfers/new" element={<TransferForm />} />
               <Route path="adjustments" element={<Adjustments />} />
               <Route path="adjustments/new" element={<AdjustmentForm />} />
               
-              {/* Advanced Features */}
+              {/* Reports */}
               <Route path="aging" element={<StockAging />} />
-              <Route path="forecasting" element={<StockForecasting />} />
               <Route path="valuation" element={<InventoryValuation />} />
-              <Route path="reservations" element={<Reservations />} />
               <Route path="approvals" element={<Navigate to="/transfers?tab=approvals" replace />} />
               <Route path="audits" element={<AuditList />} />
               <Route path="audits/new" element={<AuditForm />} />

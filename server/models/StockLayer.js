@@ -9,6 +9,7 @@ const stockLayerSchema = new mongoose.Schema({
   originalQuantity: { type: Number, required: true, min: 0 },
   remainingQuantity: { type: Number, required: true, min: 0 },
   unitCost: { type: Number, default: 0 },
+  costMissing: { type: Boolean, default: false },
   receivedAt: { type: Date, default: Date.now }
 }, { timestamps: true });
 

@@ -15,15 +15,13 @@ const inventoryRoutes = require('./routes/inventory.routes');
 const productRoutes = require('./routes/product.routes');
 const warehouseRoutes = require('./routes/warehouse.routes');
 const authRoutes = require('./routes/auth.routes');
-const reservationRoutes = require('./routes/reservation.routes');
 const auditRoutes = require('./routes/audit.routes');
-const stockPlanningRoutes = require('./routes/stockPlanning.routes');
 const companyRoutes = require('./routes/company.routes');
 const invoiceRoutes = require('./routes/invoice.routes');
 const supplierRoutes = require('./routes/supplier.routes');
 const purchaseOrderRoutes = require('./routes/purchaseOrder.routes');
-const productionRoutes = require('./routes/production.routes');
-const serviceJobRoutes = require('./routes/serviceJob.routes');
+const assetRoutes = require('./routes/asset.routes');
+const uploadRoutes = require('./routes/upload.routes');
 const connectDB = require('./config/db');
 
 if (process.env.NODE_ENV !== 'test') {
@@ -48,26 +46,45 @@ app.use(async (req, res, next) => {
   }
 });
 
-app.use(helmet());
+const allowedImgSources = ["'self'", 'data:', 'blob:', 'https://ik.imagekit.io'];
+if (process.env.IMAGEKIT_URL_ENDPOINT) {
+  try {
+    const parsedEndpoint = new URL(process.env.IMAGEKIT_URL_ENDPOINT);
+    if (!allowedImgSources.includes(parsedEndpoint.origin)) {
+      allowedImgSources.push(parsedEndpoint.origin);
+    }
+  } catch {
+    // ignore malformed placeholder endpoint
+  }
+}
+
+app.use(
+  helmet({
+    crossOriginResourcePolicy: { policy: 'cross-origin' },
+    contentSecurityPolicy: {
+      directives: {
+        ...helmet.contentSecurityPolicy.getDefaultDirectives(),
+        'img-src': allowedImgSources,
+      },
+    },
+  })
+);
 app.use(cors());
-app.use(express.json());
+app.use(express.json({ limit: '4mb' }));
 app.use(morgan('dev'));
 
 // Routes
+app.use('/api/v1/assets', assetRoutes);
+app.use('/api/v1/uploads', uploadRoutes);
 app.use('/api/v1/auth', authRoutes);
 app.use('/api/v1/companies', companyRoutes);
 app.use('/api/v1/inventory', inventoryRoutes);
 app.use('/api/v1/products', productRoutes);
 app.use('/api/v1/warehouses', warehouseRoutes);
-app.use('/api/v1/reservations', reservationRoutes);
 app.use('/api/v1/audits', auditRoutes);
-app.use('/api/v1/planning', stockPlanningRoutes);
-app.use('/api/v1/intelligence', stockPlanningRoutes);
 app.use('/api/v1/invoices', invoiceRoutes);
 app.use('/api/v1/suppliers', supplierRoutes);
 app.use('/api/v1/purchase-orders', purchaseOrderRoutes);
-app.use('/api/v1/production', productionRoutes);
-app.use('/api/v1/service-jobs', serviceJobRoutes);
 
 app.get('/', (req, res) => {
   res.send('KarkhanaFlow API is running...');

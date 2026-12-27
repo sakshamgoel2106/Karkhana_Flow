@@ -37,8 +37,33 @@ const membershipSchema = new mongoose.Schema({
       type: Date 
     }
   },
-  // If warehouseIds is empty, user has access to all company warehouses (default for COMPANY_ADMIN).
-  // If populated, access is strictly limited to these warehouses.
+  employeeId: {
+    type: String,
+    trim: true,
+    uppercase: true,
+    default: ''
+  },
+  designation: {
+    type: String,
+    trim: true,
+    default: ''
+  },
+  businessPhone: {
+    type: String,
+    trim: true,
+    default: ''
+  },
+  joinedAt: {
+    type: Date,
+    default: Date.now
+  },
+  warehouseAccessMode: {
+    type: String,
+    enum: ['ALL', 'SELECTED'],
+    default: 'ALL'
+  },
+  // If warehouseAccessMode is ALL (or legacy empty warehouseIds), user has access to all company warehouses.
+  // If warehouseAccessMode is SELECTED, access is strictly restricted to warehouseIds (must have >= 1 warehouse).
   warehouseIds: [{ 
     type: mongoose.Schema.Types.ObjectId, 
     ref: 'Warehouse' 

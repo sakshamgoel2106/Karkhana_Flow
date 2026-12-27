@@ -1,214 +1,344 @@
-import React, { useState, useEffect } from 'react';
-import { Link } from 'react-router-dom';
-import { 
-  Plus, Edit, Trash2, MapPin, FileSpreadsheet, Building2, 
-  ExternalLink, Layers, CheckCircle2, XCircle 
-} from 'lucide-react';
-import api from '../lib/api';
-import { useAuth } from '../context/AuthContext';
-import BulkImportModal from '../components/BulkImportModal';
-import FeatureGuide from '../components/FeatureGuide';
+import React, { useState, useEffect, useCallback } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { Plus, Upload, Download, ChevronLeft, ChevronRight } from 'lucide-react';
+import * as XLSX from 'xlsx';
 import toast from 'react-hot-toast';
+import api, { parseApiError } from '../lib/api';
+import { useAuth } from '../context/AuthContext';
+import LoadErrorState from '../components/LoadErrorState';
+import BulkImportModal from '../components/BulkImportModal';
+import WarehouseSummaryCards from '../components/warehouse/WarehouseSummaryCards';
+import WarehouseFilters from '../components/warehouse/WarehouseFilters';
+import WarehouseTable from '../components/warehouse/WarehouseTable';
+import WarehouseArchiveDialog from '../components/warehouse/WarehouseArchiveDialog';
+import { getWarehouseTypeLabel, formatWarehouseAddress } from '../lib/warehouseUtils';
 
-const Warehouses = () => {
+export default function Warehouses() {
+  const navigate = useNavigate();
   const { user, role } = useAuth();
-  const isCompanyAdmin = role === 'COMPANY_ADMIN' || role === 'ADMIN' || user?.role === 'COMPANY_ADMIN' || user?.role === 'ADMIN';
+  const isCompanyAdmin =
+    role === 'COMPANY_ADMIN' ||
+    role === 'ADMIN' ||
+    user?.role === 'COMPANY_ADMIN' ||
+    user?.role === 'ADMIN';
 
   const [warehouses, setWarehouses] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
-  const [showBulkModal, setShowBulkModal] = useState(false);
+  const [summary, setSummary] = useState({
+    total: 0,
+    nonArchivedTotal: 0,
+    active: 0,
+    inactive: 0,
+    archived: 0,
+  });
+  const [pagination, setPagination] = useState({
+    page: 1,
+    limit: 12,
+    total: 0,
+    totalPages: 1,
+  });
 
-  const fetchWarehouses = async () => {
+  const [filters, setFilters] = useState({
+    search: '',
+    warehouseType: '',
+    status: 'ALL',
+    stateFilter: '',
+    sortBy: 'createdAt',
+    sortOrder: 'desc',
+    page: 1,
+  });
+
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(null);
+  const [isImportOpen, setIsImportOpen] = useState(false);
+
+  const [dialogState, setDialogState] = useState(null);
+  const [dialogSubmitting, setDialogSubmitting] = useState(false);
+  const [dependencyError, setDependencyError] = useState(null);
+
+  const fetchWarehouses = useCallback(async () => {
+    setLoading(true);
+    setLoadError(null);
     try {
-      setLoading(true);
-      const res = await api.get('/warehouses');
-      setWarehouses(res.data || []);
-      setError(null);
+      const params = {
+        paginated: 'true',
+        page: filters.page,
+        limit: 12,
+        sortBy: filters.sortBy,
+        sortOrder: filters.sortOrder,
+      };
+      if (filters.search.trim()) params.search = filters.search.trim();
+      if (filters.warehouseType) params.warehouseType = filters.warehouseType;
+      if (filters.stateFilter) params.state = filters.stateFilter;
+      if (filters.status === 'ACTIVE') params.status = 'ACTIVE';
+      else if (filters.status === 'INACTIVE') params.status = 'INACTIVE';
+      else if (filters.status === 'ARCHIVED') params.archived = 'only';
+
+      const res = await api.get('/warehouses', { params });
+      setWarehouses(res.data?.warehouses || []);
+      if (res.data?.pagination) setPagination(res.data.pagination);
+      if (res.data?.summary) setSummary(res.data.summary);
     } catch (err) {
-      setError(err.response?.data?.message || 'Failed to fetch warehouse hubs');
+      setLoadError(parseApiError(err, { fallback: 'Could not load warehouses.' }));
     } finally {
       setLoading(false);
     }
-  };
+  }, [filters]);
 
   useEffect(() => {
-    fetchWarehouses();
-  }, []);
+    const timer = setTimeout(fetchWarehouses, filters.search ? 220 : 0);
+    return () => clearTimeout(timer);
+  }, [fetchWarehouses, filters.search]);
 
-  const handleDelete = async (id, name) => {
-    if (window.confirm(`Are you sure you want to delete ${name}? This will remove its distribution node records.`)) {
-      try {
-        await api.delete(`/warehouses/${id}`);
-        toast.success('Warehouse hub deleted successfully');
-        fetchWarehouses();
-      } catch (err) {
-        toast.error(err.response?.data?.message || 'Failed to delete warehouse');
+  const handleFilterChange = (key, value) => {
+    setFilters((prev) => {
+      if (key === 'sort') {
+        return { ...prev, sortBy: value.sortBy, sortOrder: value.sortOrder, page: 1 };
       }
+      return { ...prev, [key]: value, page: 1 };
+    });
+  };
+
+  const handleClearFilters = () => {
+    setFilters({
+      search: '',
+      warehouseType: '',
+      status: 'ALL',
+      stateFilter: '',
+      sortBy: 'createdAt',
+      sortOrder: 'desc',
+      page: 1,
+    });
+  };
+
+  const hasActiveFilters = Boolean(
+    filters.search || filters.warehouseType || filters.stateFilter || filters.status !== 'ALL'
+  );
+
+  const handleExportExcel = async () => {
+    try {
+      const res = await api.get('/warehouses', {
+        params: {
+          archived: filters.status === 'ARCHIVED' ? 'only' : 'all',
+          search: filters.search || undefined,
+          warehouseType: filters.warehouseType || undefined,
+          state: filters.stateFilter || undefined,
+        },
+      });
+      const list = Array.isArray(res.data) ? res.data : res.data?.warehouses || [];
+      if (list.length === 0) {
+        toast.error('No warehouses match the current filter to export.');
+        return;
+      }
+      const rows = list.map((w) => ({
+        Code: w.code,
+        Name: w.name,
+        WarehouseType: getWarehouseTypeLabel(w.warehouseType),
+        Status: w.isArchived ? 'Archived' : w.isActive ? 'Active' : 'Inactive',
+        Manager: w.manager?.name || 'Unassigned',
+        ContactNumber: w.contactNumber || '',
+        Country: w.address?.country || 'India',
+        State: w.address?.state || '',
+        City: w.address?.city || '',
+        PostalCode: w.address?.postalCode || '',
+        AddressLine1: w.address?.addressLine1 || '',
+        AddressLine2: w.address?.addressLine2 || '',
+        FormattedLocation: formatWarehouseAddress(w),
+        TransitLeadTimeDays: w.transitLeadTimeDays ?? 1,
+        TransferCostPerUnit: w.transferCostPerUnit ?? 2,
+      }));
+      const ws = XLSX.utils.json_to_sheet(rows);
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, 'Warehouses');
+      XLSX.writeFile(wb, `KarkhanaFlow_Warehouses_${new Date().toISOString().slice(0, 10)}.xlsx`);
+      toast.success(`Exported ${rows.length} warehouse(s).`);
+    } catch (err) {
+      toast.error(parseApiError(err, { fallback: 'Export failed.' }).message);
+    }
+  };
+
+  const handleDialogConfirm = async () => {
+    if (!dialogState || dialogSubmitting) return;
+    const { action, warehouse } = dialogState;
+    setDialogSubmitting(true);
+    setDependencyError(null);
+
+    try {
+      if (action === 'activate' || action === 'deactivate') {
+        await api.patch(`/warehouses/${warehouse._id}/status`, {
+          isActive: action === 'activate',
+        });
+        toast.success(
+          action === 'activate'
+            ? `Warehouse "${warehouse.name}" activated.`
+            : `Warehouse "${warehouse.name}" deactivated.`
+        );
+      } else if (action === 'archive') {
+        const res = await api.patch(`/warehouses/${warehouse._id}/archive`);
+        toast.success(res.data?.message || `Warehouse "${warehouse.name}" archived.`);
+      } else if (action === 'restore') {
+        const res = await api.patch(`/warehouses/${warehouse._id}/restore`);
+        toast.success(res.data?.message || `Warehouse "${warehouse.name}" restored as Inactive.`);
+      }
+      setDialogState(null);
+      fetchWarehouses();
+    } catch (err) {
+      const data = err?.response?.data;
+      if (err?.response?.status === 409 && data?.code === 'WAREHOUSE_HAS_DEPENDENCIES') {
+        setDependencyError({
+          message: data.message,
+          resolutionLinks: data.resolutionLinks || [],
+        });
+      } else {
+        toast.error(parseApiError(err, { fallback: 'Action failed.' }).message);
+        setDialogState(null);
+      }
+    } finally {
+      setDialogSubmitting(false);
     }
   };
 
   return (
-    <div className="space-y-6">
-      {/* Title & Action Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+    <div className="max-w-7xl mx-auto space-y-6 animate-fade-in">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <div className="flex items-center gap-2.5">
-            <div className="p-2.5 bg-brand-50 text-brand-600 border border-brand-200 rounded-2xl">
-              <Building2 size={22} />
-            </div>
-            <h1 className="text-2xl sm:text-3xl font-extrabold text-espresso-900 tracking-tight">
-              Warehouses & Distribution Hubs
-            </h1>
-          </div>
-          <p className="text-xs sm:text-sm text-espresso-500 mt-1">
-            Regional distribution centers, fulfillment facilities, and domestic inventory nodes.
+          <h1 className="text-2xl font-extrabold text-espresso-950 tracking-tight">
+            Warehouses &amp; Storage Hubs
+          </h1>
+          <p className="text-xs text-espresso-500 mt-1">
+            Manage warehouses, stores, manufacturing hubs, and transfer defaults across your company.
           </p>
         </div>
 
-        <div className="flex items-center gap-2.5">
-          <FeatureGuide
-            title="Warehouse Hub Network"
-            subtitle="Multi-facility supply chain nodes & fulfillment routing"
-            category="Infrastructure"
-            whatItIs="Defines the physical distribution facilities where company stock is warehoused and dispatched. Each facility tracks localized FIFO inventory layers and stock ledgers."
-            whyItMatters="Enables multi-hub supply chain optimization. Having facilities close to customer clusters dramatically cuts shipping transit times and logistics freight costs."
-            howToUse={[
-              "Admins can add new regional facilities with code identifier and geographical location.",
-              "Workers are assigned to specific facilities to isolate stock count responsibilities.",
-              "Managers can execute inter-hub transfers between any pair of active facilities."
-            ]}
-            proTip="Restricting staff to their local facility prevents cross-hub count contamination."
-          />
+        <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            onClick={handleExportExcel}
+            className="h-10 px-3.5 rounded-xl bg-white border border-espresso-200 text-xs font-bold text-espresso-700 hover:bg-espresso-50 inline-flex items-center gap-1.5"
+          >
+            <Download className="w-3.5 h-3.5" />
+            Export Excel
+          </button>
 
           {isCompanyAdmin && (
-            <div className="flex items-center gap-2">
+            <>
               <button
-                onClick={() => setShowBulkModal(true)}
-                className="bg-espresso-900 hover:bg-espresso-800 text-cream px-3.5 py-2 rounded-xl font-bold shadow-sm flex items-center gap-1.5 transition-all text-xs sm:text-sm"
+                type="button"
+                onClick={() => setIsImportOpen(true)}
+                className="h-10 px-3.5 rounded-xl bg-white border border-espresso-200 text-xs font-bold text-espresso-700 hover:bg-espresso-50 inline-flex items-center gap-1.5"
               >
-                <FileSpreadsheet size={16} className="text-brand-400" /> Bulk Import
+                <Upload className="w-3.5 h-3.5" />
+                Bulk Import
               </button>
-              <Link
-                to="/warehouses/new"
-                className="bg-brand-600 hover:bg-brand-700 text-cream px-4 py-2 rounded-xl font-bold shadow-terracotta flex items-center gap-1.5 transition-all text-xs sm:text-sm"
+              <button
+                type="button"
+                onClick={() => navigate('/warehouses/new')}
+                className="h-10 px-4 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-bold shadow-terracotta inline-flex items-center gap-1.5 transition-colors"
               >
-                <Plus size={16} /> New Warehouse
-              </Link>
-            </div>
+                <Plus className="w-4 h-4" />
+                Add Warehouse
+              </button>
+            </>
           )}
         </div>
       </div>
 
-      {error && (
-        <div className="bg-red-50 text-red-700 p-4 rounded-2xl border border-red-200 text-xs font-bold">
-          {error}
-        </div>
-      )}
+      {/* KPI Summary Cards */}
+      <WarehouseSummaryCards
+        summary={summary}
+        activeFilter={filters.status}
+        onQuickFilter={(st) => handleFilterChange('status', st)}
+      />
 
-      {/* Warehouse Cards Grid */}
-      {loading ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 animate-pulse">
-          {[...Array(3)].map((_, i) => (
-            <div key={i} className="h-48 bg-espresso-200/60 rounded-3xl"></div>
-          ))}
-        </div>
-      ) : warehouses.length === 0 ? (
-        <div className="bg-[#FFFDF9] rounded-3xl border border-espresso-200 shadow-editorial p-12 flex flex-col items-center justify-center text-center">
-          <div className="h-12 w-12 rounded-2xl bg-espresso-100 flex items-center justify-center text-espresso-400 mb-3">
-            <MapPin size={24} />
-          </div>
-          <p className="text-sm font-bold text-espresso-900">No warehouses configured</p>
-          <p className="text-xs text-espresso-500 mt-1 max-w-sm">
-            Create your primary warehouse hub to begin managing regional inventory.
-          </p>
-        </div>
+      {/* Search & Filters */}
+      <WarehouseFilters
+        search={filters.search}
+        warehouseType={filters.warehouseType}
+        status={filters.status}
+        stateFilter={filters.stateFilter}
+        sortBy={filters.sortBy}
+        sortOrder={filters.sortOrder}
+        onChangeFilter={handleFilterChange}
+        onClearFilters={handleClearFilters}
+        hasActiveFilters={hasActiveFilters}
+      />
+
+      {/* Main Listing */}
+      {loadError ? (
+        <LoadErrorState
+          title="Could Not Load Warehouses"
+          message={loadError.message}
+          requestId={loadError.requestId}
+          onRetry={fetchWarehouses}
+        />
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {warehouses.map((warehouse) => (
-            <div
-              key={warehouse._id}
-              className="bg-[#FFFDF9] rounded-3xl shadow-editorial border border-espresso-200 p-6 flex flex-col justify-between hover:shadow-editorial-lg hover:-translate-y-1 transition-all duration-200 group"
+        <WarehouseTable
+          warehouses={warehouses}
+          loading={loading}
+          isCompanyAdmin={isCompanyAdmin}
+          hasActiveFilters={hasActiveFilters}
+          onClearFilters={handleClearFilters}
+          onCreateNew={() => navigate('/warehouses/new')}
+          onActionRequest={(action, warehouse) => {
+            setDependencyError(null);
+            setDialogState({ action, warehouse });
+          }}
+        />
+      )}
+
+      {/* Server-side Pagination */}
+      {!loading && !loadError && pagination.totalPages > 1 && (
+        <div className="flex items-center justify-between bg-white rounded-2xl border border-espresso-200/80 px-4 py-3 text-xs text-espresso-600">
+          <span>
+            Showing page <strong className="text-espresso-900">{pagination.page}</strong> of{' '}
+            <strong className="text-espresso-900">{pagination.totalPages}</strong> ({pagination.total}{' '}
+            warehouses)
+          </span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={pagination.page <= 1}
+              onClick={() => setFilters((prev) => ({ ...prev, page: Math.max(1, prev.page - 1) }))}
+              className="h-8 px-3 rounded-lg border border-espresso-200 font-bold hover:bg-espresso-50 disabled:opacity-40 inline-flex items-center gap-1"
             >
-              <div>
-                <div className="flex justify-between items-start mb-3">
-                  <div className="flex items-center gap-2.5">
-                    <div className="h-10 w-10 rounded-2xl bg-gradient-to-tr from-brand-50 to-brand-100 border border-brand-200 flex items-center justify-center text-brand-700 font-extrabold">
-                      <Building2 size={20} />
-                    </div>
-                    <div>
-                      <h3 className="text-base font-extrabold text-espresso-900 group-hover:text-brand-600 transition-colors">
-                        {warehouse.name}
-                      </h3>
-                      <span className="text-[10px] font-mono font-bold text-brand-700 bg-brand-50 border border-brand-200 px-2 py-0.5 rounded-md inline-block mt-0.5">
-                        Code: {warehouse.code}
-                      </span>
-                    </div>
-                  </div>
-
-                  <span className={`px-2.5 py-1 text-[11px] font-extrabold rounded-full flex items-center gap-1 ${
-                    warehouse.isActive !== false
-                      ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                      : 'bg-espresso-100 text-espresso-700 border border-espresso-200'
-                  }`}>
-                    <span className={`w-1.5 h-1.5 rounded-full ${warehouse.isActive !== false ? 'bg-emerald-500' : 'bg-espresso-400'}`}></span>
-                    {warehouse.isActive !== false ? 'Active' : 'Inactive'}
-                  </span>
-                </div>
-
-                <div className="mt-4 p-3 bg-espresso-50/75 rounded-2xl border border-espresso-200/70 text-espresso-600 text-xs">
-                  <p className="flex items-start gap-2">
-                    <MapPin size={16} className="mt-0.5 shrink-0 text-espresso-400" />
-                    <span className="font-medium text-espresso-700">{warehouse.location || 'Location not specified'}</span>
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex items-center justify-between pt-5 mt-4 border-t border-espresso-100">
-                <Link
-                  to={`/stock-overview?warehouse=${warehouse._id}`}
-                  className="text-xs font-bold text-espresso-600 hover:text-brand-600 flex items-center gap-1 transition-colors"
-                >
-                  <Layers size={14} /> Stock Matrix
-                </Link>
-
-                <div className="flex items-center gap-2">
-                  {isCompanyAdmin ? (
-                    <>
-                      <Link
-                        to={`/warehouses/${warehouse._id}/edit`}
-                        className="p-1.5 hover:bg-brand-50 text-brand-600 rounded-lg inline-flex items-center transition-colors"
-                        title="Edit Hub"
-                      >
-                        <Edit size={16} />
-                      </Link>
-                      <button
-                        onClick={() => handleDelete(warehouse._id, warehouse.name)}
-                        className="p-1.5 hover:bg-red-50 text-red-600 rounded-lg inline-flex items-center transition-colors"
-                        title="Delete Hub"
-                      >
-                        <Trash2 size={16} />
-                      </button>
-                    </>
-                  ) : (
-                    <span className="text-espresso-400 text-[11px] font-semibold italic">Assigned Facility</span>
-                  )}
-                </div>
-              </div>
-            </div>
-          ))}
+              <ChevronLeft className="w-3.5 h-3.5" />
+              Prev
+            </button>
+            <button
+              type="button"
+              disabled={pagination.page >= pagination.totalPages}
+              onClick={() =>
+                setFilters((prev) => ({
+                  ...prev,
+                  page: Math.min(pagination.totalPages, prev.page + 1),
+                }))
+              }
+              className="h-8 px-3 rounded-lg border border-espresso-200 font-bold hover:bg-espresso-50 disabled:opacity-40 inline-flex items-center gap-1"
+            >
+              Next
+              <ChevronRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
         </div>
       )}
 
-      {/* Bulk Import Modal */}
+      <WarehouseArchiveDialog
+        dialogState={dialogState}
+        submitting={dialogSubmitting}
+        dependencyError={dependencyError}
+        onConfirm={handleDialogConfirm}
+        onClose={() => {
+          setDialogState(null);
+          setDependencyError(null);
+        }}
+      />
+
       <BulkImportModal
-        isOpen={showBulkModal}
-        onClose={() => setShowBulkModal(false)}
+        isOpen={isImportOpen}
+        onClose={() => setIsImportOpen(false)}
         entityType="warehouses"
         onSuccess={fetchWarehouses}
       />
     </div>
   );
-};
-
-export default Warehouses;
+}
