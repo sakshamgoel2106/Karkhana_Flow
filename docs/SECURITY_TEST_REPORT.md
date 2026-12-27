@@ -8,10 +8,10 @@
 
 | Suite / Check | Scope Covered | Executed Result | Status |
 | :--- | :--- | :--- | :--- |
-| **Backend Jest Integration (`npm test`)** | All 21 suites (110 tests total) including `securityArchitecture.test.js`, `rbacSystem.test.js`, `tenantIsolation.test.js`, `companyAuth.test.js`, `enterpriseModulesUpgrade.test.js`, `salesAndBilling.test.js`, `stockCorrectness.test.js`, `audit.test.js`, `warehouseManagement.test.js`, `supplierManagement.test.js`, `errorHandlingAndValidation.test.js` | **21/21 suites passed, 110/110 tests passed, 0 failed, 0 skipped** (237.22 s) | PASS |
-| **Frontend Utility Tests (`node --test "tests/*.mjs"`)** | `companyWorkspace.test.mjs` (per-tab `sessionStorage` isolation, legacy key cleanup, verified switch/rollback), `imageUploadUtils.test.mjs`, `invoiceAndBillingUtils.test.mjs`, `supplierUtils.test.mjs`, `warehouseUtils.test.mjs` | **20/20 tests passed, 0 failed** | PASS |
-| **Frontend Static Linting (`npm run lint`)** | `oxlint` across 105 frontend source files | **0 errors** (106 pre-existing hook/import warnings) | PASS |
-| **Frontend Production Build (`npm run build`)** | Vite v8.3.1 production bundle (`vite build`) | **Built cleanly** (2,617 modules transformed in 4.57 s) | PASS |
+| **Backend Jest Integration (`npm test`)** | All 22 suites (113 tests total) including `financialAndLifecycleRegression.test.js`, `securityArchitecture.test.js`, `rbacSystem.test.js`, `tenantIsolation.test.js`, `companyAuth.test.js`, `enterpriseModulesUpgrade.test.js`, `salesAndBilling.test.js`, `stockCorrectness.test.js`, `audit.test.js`, `warehouseManagement.test.js`, `supplierManagement.test.js`, `errorHandlingAndValidation.test.js`, and all remaining inventory/lot/serial/variant/purchase suites | **22/22 suites passed, 113/113 tests passed, 0 failed, 0 skipped** (181.79 s) | PASS |
+| **Frontend Utility Tests (`node --test "tests/*.mjs"`)** | `financialAndWorkspace.test.mjs`, `companyWorkspace.test.mjs` (per-tab `sessionStorage` isolation, legacy key cleanup, verified switch/rollback), `imageUploadUtils.test.mjs`, `invoiceAndBillingUtils.test.mjs`, `supplierUtils.test.mjs`, `warehouseUtils.test.mjs` | **21/21 tests passed, 0 failed** | PASS |
+| **Frontend Static Linting (`npm run lint`)** | `oxlint` across 106 frontend source files | **0 errors** (109 warnings) | PASS |
+| **Frontend Production Build (`npm run build`)** | Vite v8.3.1 production bundle (`vite build`) | **Built cleanly** (2,617 modules transformed in 4.49 s) | PASS |
 | **Live Browser Multi-Tab Manual Checklist** | `docs/MANUAL_TESTING_CHECKLIST.md` end-to-end interactive UI scenarios | Pending manual browser verification | NOT TESTED |
 
 ---
