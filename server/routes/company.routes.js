@@ -24,6 +24,7 @@ const {
   removeCompanyAsset,
   getTeamActivity,
   getPermissionsCatalog,
+  getSystemCacheHealth,
 } = require('../controllers/company.controller');
 
 const { protect, requireCompany } = require('../middleware/auth.middleware');
@@ -48,6 +49,7 @@ router.post('/invitations/accept', acceptInvitation);
 router.use(requireCompany);
 
 router.get('/permissions-catalog', getPermissionsCatalog);
+router.get('/system-health', requirePermission('company.viewSettings'), getSystemCacheHealth);
 
 router.route('/current')
   .get(requirePermission('company.viewSettings'), getCurrentCompany)

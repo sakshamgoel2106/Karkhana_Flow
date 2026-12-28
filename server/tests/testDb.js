@@ -1,5 +1,6 @@
 const mongoose = require('mongoose');
 const { MongoMemoryReplSet } = require('mongodb-memory-server');
+const { disconnectRedis } = require('../services/redis.service');
 
 let replSet = null;
 
@@ -20,6 +21,7 @@ const clearTestDB = async () => {
 };
 
 const disconnectTestDB = async () => {
+  await disconnectRedis().catch(() => {});
   await mongoose.disconnect();
   if (replSet) {
     await replSet.stop();

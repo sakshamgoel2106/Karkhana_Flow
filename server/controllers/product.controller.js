@@ -6,6 +6,8 @@ const StockLayer = require('../models/StockLayer');
 const StockLedger = require('../models/StockLedger');
 const Operation = require('../models/Operation');
 const { AppError } = require('../utils/appError');
+const { respondWithCache } = require('../middleware/cache.middleware');
+const { CACHE_GROUPS, invalidateByMutation } = require('../services/cache/cache.service');
 const {
   isValidTrackingMode,
   getEffectiveTrackingMode,
@@ -155,10 +157,21 @@ const getProducts = asyncHandler(async (req, res) => {
     filter.parentProduct = parentProduct;
   }
 
-  const products = await Product.find(filter)
-    .populate('parentProduct', 'name sku trackingMode')
-    .sort({ createdAt: -1 });
-  res.json(products);
+  const hasHighCardinalitySearch = Boolean(search && String(search).trim());
+  return respondWithCache({
+    req,
+    res,
+    module: 'products',
+    resource: 'list',
+    group: CACHE_GROUPS.PRODUCTS,
+    ttlSeconds: 180,
+    isCacheable: !hasHighCardinalitySearch,
+    query: { category, status, trackingMode, parentProduct },
+    loader: async () =>
+      Product.find(filter)
+        .populate('parentProduct', 'name sku trackingMode')
+        .sort({ createdAt: -1 }),
+  });
 });
 
 // @desc    Lookup product(s) by exact barcode/SKU or search term
@@ -203,12 +216,22 @@ const lookupProductByCode = asyncHandler(async (req, res) => {
 // @access  Private
 const getProductCategories = asyncHandler(async (req, res) => {
   const filter = { company: req.company._id };
-  const rawCategories = await Product.distinct('category', filter);
-  const categories = rawCategories
-    .map(c => (typeof c === 'string' ? c.trim() : ''))
-    .filter(Boolean)
-    .sort((a, b) => a.localeCompare(b));
-  res.json(categories);
+  return respondWithCache({
+    req,
+    res,
+    module: 'products',
+    resource: 'categories',
+    group: CACHE_GROUPS.PRODUCT_CATEGORIES,
+    ttlSeconds: 900,
+    query: {},
+    loader: async () => {
+      const rawCategories = await Product.distinct('category', filter);
+      return rawCategories
+        .map(c => (typeof c === 'string' ? c.trim() : ''))
+        .filter(Boolean)
+        .sort((a, b) => a.localeCompare(b));
+    },
+  });
 });
 
 // @desc    Create a product
@@ -271,6 +294,7 @@ const createProduct = asyncHandler(async (req, res) => {
   });
 
   const populated = await Product.findById(product._id).populate('parentProduct', 'name sku trackingMode');
+  await invalidateByMutation(req, 'PRODUCT_CHANGED');
   res.status(201).json(populated || product);
 });
 
@@ -281,13 +305,23 @@ const getProductById = asyncHandler(async (req, res) => {
   const query = { _id: req.params.id };
   if (req.company) query.company = req.company._id;
 
-  const product = await Product.findOne(query).populate('parentProduct', 'name sku trackingMode');
-  if (product) {
-    res.json(product);
-  } else {
-    res.status(404);
-    throw new Error('Product not found');
-  }
+  return respondWithCache({
+    req,
+    res,
+    module: 'products',
+    resource: `detail_${req.params.id}`,
+    group: CACHE_GROUPS.PRODUCTS,
+    ttlSeconds: 300,
+    query: {},
+    loader: async () => {
+      const product = await Product.findOne(query).populate('parentProduct', 'name sku trackingMode');
+      if (!product) {
+        res.status(404);
+        throw new Error('Product not found');
+      }
+      return product;
+    },
+  });
 });
 
 // @desc    Check whether a product can safely transition its tracking mode
@@ -413,6 +447,7 @@ const updateProduct = asyncHandler(async (req, res) => {
 
     const updatedProduct = await product.save();
     const populated = await Product.findById(updatedProduct._id).populate('parentProduct', 'name sku trackingMode');
+    await invalidateByMutation(req, 'PRODUCT_CHANGED');
     res.json(populated || updatedProduct);
   } else {
     res.status(404);
@@ -448,6 +483,7 @@ const deleteProduct = asyncHandler(async (req, res) => {
   }
 
   await product.deleteOne();
+  await invalidateByMutation(req, 'PRODUCT_CHANGED');
   res.json({ message: 'Product removed' });
 });
 
@@ -720,6 +756,10 @@ const createProductsBulk = asyncHandler(async (req, res) => {
       error: `Referenced parentSku "${unresolved.parentSku}" was not found in existing catalog or import batch`,
       correction: `Include a row for "${unresolved.parentSku}" or correct the spelling in "parentSku".`,
     });
+  }
+
+  if (created.length > 0) {
+    await invalidateByMutation(req, 'PRODUCT_CHANGED');
   }
 
   res.status(201).json({

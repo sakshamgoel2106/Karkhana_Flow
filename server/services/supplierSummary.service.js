@@ -39,7 +39,7 @@ const getSupplierStatistics = async (supplierId, companyId, allowedWarehouseIds 
     supplier: new mongoose.Types.ObjectId(supplierId),
   };
 
-  if (Array.isArray(allowedWarehouseIds) && allowedWarehouseIds.length > 0) {
+  if (Array.isArray(allowedWarehouseIds)) {
     match.destinationWarehouse = {
       $in: allowedWarehouseIds.map((id) => new mongoose.Types.ObjectId(id)),
     };

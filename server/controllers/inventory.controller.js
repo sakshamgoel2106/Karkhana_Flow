@@ -18,6 +18,8 @@ const { generateNextDocumentNumber } = require('../services/documentNumber.servi
 const { normalizeCustomerPayload } = require('../utils/indianTaxAndValidation');
 const { AppError } = require('../utils/appError');
 const { buildValuationPdfBuffer } = require('../utils/pdfDocumentGenerator');
+const { respondWithCache } = require('../middleware/cache.middleware');
+const { CACHE_GROUPS, invalidateByMutation } = require('../services/cache/cache.service');
 
 const generateReceiptNumber = async (companyId) => {
   const year = new Date().getFullYear();
@@ -263,6 +265,7 @@ const createOperation = asyncHandler(async (req, res) => {
   });
 
   const createdOperation = await operation.save();
+  await invalidateByMutation(req, 'OPERATION_CREATED_OR_EDITED');
   res.status(201).json(createdOperation);
 });
 
@@ -325,22 +328,34 @@ const getOperations = asyncHandler(async (req, res) => {
     query.$and = andClauses;
   }
 
-  const operations = await Operation.find(query)
-    .populate('sourceWarehouse', 'name code')
-    .populate('destinationWarehouse', 'name code')
-    .populate('items.product', 'name sku barcode hsnCode unitOfMeasure prices trackingMode variantAttributes')
-    .populate('originalOperation', 'type deliveryNumber sourceWarehouse createdAt')
-    .populate({
-      path: 'purchaseOrder',
-      select: 'poNumber status supplier destinationWarehouse',
-      populate: { path: 'supplier', select: 'name code status' },
-    })
-    .populate('supplier', 'name code status')
-    .populate('createdBy', 'name email')
-    .populate('validatedBy', 'name email')
-    .populate('invoice', 'invoiceNumber status totalAmount')
-    .sort({ createdAt: -1 });
-  res.json(operations);
+  const hasHighCardinalitySearch = Boolean(search && String(search).trim());
+  return respondWithCache({
+    req,
+    res,
+    module: 'inventory',
+    resource: 'operations',
+    group: CACHE_GROUPS.STOCK_OPERATIONS,
+    ttlSeconds: 30,
+    isCacheable: !hasHighCardinalitySearch,
+    relevantPermissions: ['receipts.view', 'deliveries.view', 'transfers.view', 'adjustments.view', 'returns.view'],
+    query: { type, status, receiptType, supplier, warehouse, startDate, endDate },
+    loader: async () =>
+      Operation.find(query)
+        .populate('sourceWarehouse', 'name code')
+        .populate('destinationWarehouse', 'name code')
+        .populate('items.product', 'name sku barcode hsnCode unitOfMeasure prices trackingMode variantAttributes')
+        .populate('originalOperation', 'type deliveryNumber sourceWarehouse createdAt')
+        .populate({
+          path: 'purchaseOrder',
+          select: 'poNumber status supplier destinationWarehouse',
+          populate: { path: 'supplier', select: 'name code status' },
+        })
+        .populate('supplier', 'name code status')
+        .populate('createdBy', 'name email')
+        .populate('validatedBy', 'name email')
+        .populate('invoice', 'invoiceNumber status totalAmount')
+        .sort({ createdAt: -1 }),
+  });
 });
 
 // @desc    Get operation by ID
@@ -441,6 +456,7 @@ const updateOperation = asyncHandler(async (req, res) => {
   }
 
   await operation.save();
+  await invalidateByMutation(req, 'OPERATION_CREATED_OR_EDITED');
   res.json(operation);
 });
 
@@ -480,6 +496,10 @@ const validateOperationController = asyncHandler(async (req, res) => {
         details: { itemCount: operation.items?.length || 0 },
       });
     }
+    await invalidateByMutation(req, 'STOCK_CHANGED');
+    if (operation?.purchaseOrder) {
+      await invalidateByMutation(req, 'PO_CHANGED');
+    }
     res.json({ message: 'Operation validated successfully', operation });
   } catch (error) {
     if (!error.statusCode && error.name !== 'AppError') {
@@ -516,10 +536,21 @@ const getStock = asyncHandler(async (req, res) => {
     filter.product = { $in: productIds };
   }
 
-  const stock = await Stock.find(filter)
-    .populate('product', 'name sku barcode prices unitOfMeasure reorderLevel status trackingMode variantAttributes parentProduct')
-    .populate('warehouse', 'name location code');
-  res.json(stock);
+  const hasHighCardinalitySearch = Boolean(search && String(search).trim());
+  return respondWithCache({
+    req,
+    res,
+    module: 'inventory',
+    resource: 'stock',
+    group: CACHE_GROUPS.INVENTORY,
+    ttlSeconds: 15,
+    isCacheable: !hasHighCardinalitySearch,
+    query: { warehouse, product },
+    loader: async () =>
+      Stock.find(filter)
+        .populate('product', 'name sku barcode prices unitOfMeasure reorderLevel status trackingMode variantAttributes parentProduct')
+        .populate('warehouse', 'name location code'),
+  });
 });
 
 // @desc    Get stock ledger
@@ -564,66 +595,82 @@ const getStockAging = asyncHandler(async (req, res) => {
     match.warehouse = warehouseFilter;
   }
 
-  const now = new Date();
-  
-  const agingReport = await StockLayer.aggregate([
-    { $match: match },
-    {
-      $project: {
-        product: 1,
-        warehouse: 1,
-        remainingQuantity: 1,
-        ageInDays: {
-          $divide: [
-            { $subtract: [now, "$receivedAt"] },
-            1000 * 60 * 60 * 24
-          ]
-        }
-      }
-    },
-    {
-      $project: {
-        product: 1,
-        warehouse: 1,
-        remainingQuantity: 1,
-        ageInDays: 1,
-        category: {
-          $switch: {
-            branches: [
-              { case: { $lte: ["$ageInDays", 30] }, then: "0-30 days" },
-              { case: { $lte: ["$ageInDays", 60] }, then: "31-60 days" },
-              { case: { $lte: ["$ageInDays", 90] }, then: "61-90 days" }
-            ],
-            default: "90+ days"
-          }
-        }
-      }
-    },
-    {
-      $group: {
-        _id: {
-          product: "$product",
-          warehouse: "$warehouse",
-          category: "$category"
+  return respondWithCache({
+    req,
+    res,
+    module: 'inventory',
+    resource: 'aging',
+    group: CACHE_GROUPS.STOCK_AGING,
+    ttlSeconds: 120,
+    query: { warehouse, product },
+    loader: async () => {
+      const now = new Date();
+
+      const agingReport = await StockLayer.aggregate([
+        { $match: match },
+        {
+          $project: {
+            product: 1,
+            warehouse: 1,
+            remainingQuantity: 1,
+            ageInDays: {
+              $divide: [
+                { $subtract: [now, '$receivedAt'] },
+                1000 * 60 * 60 * 24,
+              ],
+            },
+          },
         },
-        totalQuantity: { $sum: "$remainingQuantity" }
-      }
-    }
-  ]);
-  
-  const populated = await StockLayer.populate(agingReport, [
-    { path: '_id.product', select: 'name sku', model: 'Product' },
-    { path: '_id.warehouse', select: 'name', model: 'Warehouse' }
-  ]);
+        {
+          $project: {
+            product: 1,
+            warehouse: 1,
+            remainingQuantity: 1,
+            ageInDays: 1,
+            category: {
+              $switch: {
+                branches: [
+                  { case: { $lte: ['$ageInDays', 30] }, then: '0-30 days' },
+                  { case: { $lte: ['$ageInDays', 60] }, then: '31-60 days' },
+                  { case: { $lte: ['$ageInDays', 90] }, then: '61-90 days' },
+                ],
+                default: '90+ days',
+              },
+            },
+          },
+        },
+        {
+          $group: {
+            _id: {
+              product: '$product',
+              warehouse: '$warehouse',
+              category: '$category',
+            },
+            totalQuantity: { $sum: '$remainingQuantity' },
+          },
+        },
+        {
+          $sort: {
+            '_id.product': 1,
+            '_id.warehouse': 1,
+            '_id.category': 1,
+          },
+        },
+      ]);
 
-  const result = populated.map(item => ({
-    product: item._id.product,
-    warehouse: item._id.warehouse,
-    category: item._id.category,
-    quantity: item.totalQuantity
-  }));
+      const populated = await StockLayer.populate(agingReport, [
+        { path: '_id.product', select: 'name sku', model: 'Product' },
+        { path: '_id.warehouse', select: 'name', model: 'Warehouse' },
+      ]);
 
-  res.json(result);
+      return populated.map((item) => ({
+        product: item._id.product,
+        warehouse: item._id.warehouse,
+        category: item._id.category,
+        quantity: item.totalQuantity,
+      }));
+    },
+  });
 });
 
 const normalizeUnitLabel = (rawUnit) => {
@@ -951,22 +998,38 @@ async function computeValuationReport(req) {
 // @route   GET /api/v1/inventory/valuation
 // @access  Private
 const getValuation = asyncHandler(async (req, res) => {
-  const report = await computeValuationReport(req);
-  if (req.query.detailed === 'true') {
-    return res.json(report);
-  }
-  // Preserve legacy array contract cleanly while enriching product unit & warehouse metadata
-  return res.json(
-    report.rows.map((r) => ({
-      product: r.product,
-      warehouse: r.warehouse,
-      unitOfMeasure: r.unitOfMeasure,
-      totalQuantity: r.totalQuantity,
-      totalValue: r.totalValue,
-      avgUnitCost: r.avgUnitCost,
-      hasMissingCost: r.hasMissingCost,
-    }))
-  );
+  const hasHighCardinalitySearch = Boolean(req.query.search && String(req.query.search).trim());
+  return respondWithCache({
+    req,
+    res,
+    module: 'inventory',
+    resource: 'valuation',
+    group: CACHE_GROUPS.STOCK_VALUATION,
+    ttlSeconds: 60,
+    isCacheable: !hasHighCardinalitySearch,
+    query: {
+      warehouse: req.query.warehouse,
+      product: req.query.product,
+      category: req.query.category,
+      detailed: req.query.detailed,
+    },
+    loader: async () => {
+      const report = await computeValuationReport(req);
+      if (req.query.detailed === 'true') {
+        return report;
+      }
+      // Preserve legacy array contract cleanly while enriching product unit & warehouse metadata
+      return report.rows.map((r) => ({
+        product: r.product,
+        warehouse: r.warehouse,
+        unitOfMeasure: r.unitOfMeasure,
+        totalQuantity: r.totalQuantity,
+        totalValue: r.totalValue,
+        avgUnitCost: r.avgUnitCost,
+        hasMissingCost: r.hasMissingCost,
+      }));
+    },
+  });
 });
 
 // @desc    Export inventory valuation report as PDF
@@ -1020,6 +1083,8 @@ const approveOperation = asyncHandler(async (req, res) => {
     details: { operationType: operation.type },
   });
 
+  await invalidateByMutation(req, 'OPERATION_CREATED_OR_EDITED');
+
   res.json({ message: 'Operation approved', operation });
 });
 
@@ -1057,6 +1122,8 @@ const rejectOperation = asyncHandler(async (req, res) => {
     reason: reason || '',
     details: { operationType: operation.type },
   });
+
+  await invalidateByMutation(req, 'OPERATION_CREATED_OR_EDITED');
 
   res.json({ message: 'Operation rejected', operation });
 });
@@ -1102,15 +1169,25 @@ const getSerials = asyncHandler(async (req, res) => {
     filter.serialNumber = { $regex: search.trim(), $options: 'i' };
   }
 
-  const serials = await SerialUnit.find(filter)
-    .populate('product', 'name sku trackingMode unitOfMeasure category')
-    .populate('currentWarehouse', 'name code location')
-    .populate('history.fromWarehouse', 'name code')
-    .populate('history.toWarehouse', 'name code')
-    .populate('history.performedBy', 'name email')
-    .sort({ updatedAt: -1 });
-
-  res.json(serials);
+  const hasHighCardinalitySearch = Boolean(search && search.trim());
+  return respondWithCache({
+    req,
+    res,
+    module: 'inventory',
+    resource: 'serials',
+    group: CACHE_GROUPS.SERIALS,
+    ttlSeconds: 30,
+    isCacheable: !hasHighCardinalitySearch,
+    query: { warehouse, product, status, availableOnly },
+    loader: async () =>
+      SerialUnit.find(filter)
+        .populate('product', 'name sku trackingMode unitOfMeasure category')
+        .populate('currentWarehouse', 'name code location')
+        .populate('history.fromWarehouse', 'name code')
+        .populate('history.toWarehouse', 'name code')
+        .populate('history.performedBy', 'name email')
+        .sort({ updatedAt: -1 }),
+  });
 });
 
 // @desc    Get single serial unit & full movement history
@@ -1302,6 +1379,11 @@ const createAndValidateReturn = asyncHandler(async (req, res) => {
       return await validateOperation(returnOp._id, userId, userRole, { session });
     });
 
+    await Promise.all([
+      invalidateByMutation(req, 'STOCK_CHANGED'),
+      invalidateByMutation(req, 'INVOICE_CHANGED'),
+    ]);
+
     res.status(201).json({
       message: returnDisposition === 'INSPECTION'
         ? 'Customer return recorded and held for inspection'
@@ -1344,15 +1426,25 @@ const getLots = asyncHandler(async (req, res) => {
     filter.lotNumber = { $regex: search.trim(), $options: 'i' };
   }
 
-  const lots = await StockLot.find(filter)
-    .populate('product', 'name sku trackingMode unitOfMeasure category')
-    .populate('warehouse', 'name code location')
-    .populate('history.fromWarehouse', 'name code')
-    .populate('history.toWarehouse', 'name code')
-    .populate('history.performedBy', 'name email')
-    .sort({ expiryDate: 1, receivedAt: 1 });
-
-  res.json(lots);
+  const hasHighCardinalitySearch = Boolean(search && search.trim());
+  return respondWithCache({
+    req,
+    res,
+    module: 'inventory',
+    resource: 'lots',
+    group: CACHE_GROUPS.LOTS,
+    ttlSeconds: 30,
+    isCacheable: !hasHighCardinalitySearch,
+    query: { warehouse, product, includeZero, eligibleOnly },
+    loader: async () =>
+      StockLot.find(filter)
+        .populate('product', 'name sku trackingMode unitOfMeasure category')
+        .populate('warehouse', 'name code location')
+        .populate('history.fromWarehouse', 'name code')
+        .populate('history.toWarehouse', 'name code')
+        .populate('history.performedBy', 'name email')
+        .sort({ expiryDate: 1, receivedAt: 1 }),
+  });
 });
 
 // @desc    Suggest FEFO lot allocations (earliest eligible expiry first) separate from FIFO accounting

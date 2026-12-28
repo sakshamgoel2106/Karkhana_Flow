@@ -1,4 +1,5 @@
 const { AppError } = require('../utils/appError');
+const { getRedisConfig } = require('./redis.config');
 
 const PLACEHOLDER_SECRETS = new Set([
   'secret',
@@ -51,6 +52,14 @@ const validateConfig = () => {
       expose: false,
     });
     throw err;
+  }
+
+  // Optional Redis configuration check: invalid/missing Redis config never aborts MongoDB startup
+  const redisCfg = getRedisConfig();
+  if (redisCfg.enabled && !redisCfg.isConfigValid && env !== 'test') {
+    console.warn(
+      `[REDIS_CONFIG_WARNING] Optional Redis caching disabled due to invalid configuration: ${redisCfg.issues.join(' ')}`
+    );
   }
 
   return true;

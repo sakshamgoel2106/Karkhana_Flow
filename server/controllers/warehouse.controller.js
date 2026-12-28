@@ -3,6 +3,8 @@ const Warehouse = require('../models/Warehouse');
 const { getWarehouseScope, assertWarehouseAccess } = require('../middleware/auth.middleware');
 const { hasPermission } = require('../utils/permissionService');
 const { AppError } = require('../utils/appError');
+const { respondWithCache } = require('../middleware/cache.middleware');
+const { CACHE_GROUPS, invalidateByMutation } = require('../services/cache/cache.service');
 const {
   WAREHOUSE_TYPE_CODES,
   formatWarehouseLocation,
@@ -55,36 +57,77 @@ const getWarehouses = asyncHandler(async (req, res) => {
     String(req.query.paginated || '').toLowerCase() === 'true' ||
     req.query.page !== undefined ||
     req.query.limit !== undefined;
+  const hasHighCardinalitySearch = Boolean(req.query.search && String(req.query.search).trim());
 
   if (!isPaginated) {
-    const warehouses = await populateWarehouseQuery(
-      Warehouse.find(filter).sort(sort)
-    ).lean();
-    return res.json(warehouses);
+    return respondWithCache({
+      req,
+      res,
+      module: 'warehouses',
+      resource: 'list',
+      group: CACHE_GROUPS.WAREHOUSES,
+      ttlSeconds: 180,
+      isCacheable: !hasHighCardinalitySearch,
+      query: {
+        isActive: req.query.isActive,
+        isArchived: req.query.isArchived,
+        warehouseType: req.query.warehouseType,
+        manager: req.query.manager,
+        sortBy: req.query.sortBy,
+        sortOrder: req.query.sortOrder,
+        paginated: false,
+      },
+      loader: async () =>
+        populateWarehouseQuery(
+          Warehouse.find(filter).sort(sort)
+        ).lean(),
+    });
   }
 
   const page = Math.max(1, parseInt(req.query.page, 10) || 1);
   const limit = Math.min(100, Math.max(1, parseInt(req.query.limit, 10) || 12));
   const skip = (page - 1) * limit;
 
-  const [warehouses, total, summary] = await Promise.all([
-    populateWarehouseQuery(
-      Warehouse.find(filter).sort(sort).skip(skip).limit(limit)
-    ).lean(),
-    Warehouse.countDocuments(filter),
-    getWarehouseFleetSummary(companyId, allowedWarehouseIds),
-  ]);
-
-  res.json({
-    warehouses,
-    items: warehouses,
-    pagination: {
+  return respondWithCache({
+    req,
+    res,
+    module: 'warehouses',
+    resource: 'list_paginated',
+    group: CACHE_GROUPS.WAREHOUSES,
+    ttlSeconds: 180,
+    isCacheable: !hasHighCardinalitySearch,
+    query: {
+      isActive: req.query.isActive,
+      isArchived: req.query.isArchived,
+      warehouseType: req.query.warehouseType,
+      manager: req.query.manager,
+      sortBy: req.query.sortBy,
+      sortOrder: req.query.sortOrder,
+      paginated: true,
       page,
       limit,
-      total,
-      totalPages: Math.max(1, Math.ceil(total / limit)),
     },
-    summary,
+    loader: async () => {
+      const [warehouses, total, summary] = await Promise.all([
+        populateWarehouseQuery(
+          Warehouse.find(filter).sort(sort).skip(skip).limit(limit)
+        ).lean(),
+        Warehouse.countDocuments(filter),
+        getWarehouseFleetSummary(companyId, allowedWarehouseIds),
+      ]);
+
+      return {
+        warehouses,
+        items: warehouses,
+        pagination: {
+          page,
+          limit,
+          total,
+          totalPages: Math.max(1, Math.ceil(total / limit)),
+        },
+        summary,
+      };
+    },
   });
 });
 
@@ -111,26 +154,37 @@ const getWarehouseById = asyncHandler(async (req, res) => {
     company: req.company._id,
   };
 
-  const warehouse = await populateWarehouseQuery(Warehouse.findOne(query)).lean();
-  if (!warehouse) {
-    throw new AppError('Warehouse not found.', {
-      statusCode: 404,
-      code: 'WAREHOUSE_NOT_FOUND',
-    });
-  }
+  return respondWithCache({
+    req,
+    res,
+    module: 'warehouses',
+    resource: `detail_${req.params.id}`,
+    group: CACHE_GROUPS.WAREHOUSES,
+    ttlSeconds: 300,
+    query: {},
+    loader: async () => {
+      const warehouse = await populateWarehouseQuery(Warehouse.findOne(query)).lean();
+      if (!warehouse) {
+        throw new AppError('Warehouse not found.', {
+          statusCode: 404,
+          code: 'WAREHOUSE_NOT_FOUND',
+        });
+      }
 
-  assertWarehouseAccess(req, warehouse._id, 'warehouse');
+      assertWarehouseAccess(req, warehouse._id, 'warehouse');
 
-  const dependencies = await checkWarehouseDependencies(warehouse._id, req.company._id);
+      const dependencies = await checkWarehouseDependencies(warehouse._id, req.company._id);
 
-  res.json({
-    ...warehouse,
-    formattedLocation: formatWarehouseLocation(warehouse.address, warehouse.location),
-    dependencies: {
-      blocked: dependencies.blocked,
-      counts: dependencies.counts,
-      reasons: dependencies.reasons,
-      resolutionLinks: dependencies.resolutionLinks,
+      return {
+        ...warehouse,
+        formattedLocation: formatWarehouseLocation(warehouse.address, warehouse.location),
+        dependencies: {
+          blocked: dependencies.blocked,
+          counts: dependencies.counts,
+          reasons: dependencies.reasons,
+          resolutionLinks: dependencies.resolutionLinks,
+        },
+      };
     },
   });
 });
@@ -139,29 +193,39 @@ const getWarehouseById = asyncHandler(async (req, res) => {
 // @route   GET /api/v1/warehouses/:id/summary
 // @access  Private
 const getWarehouseDetailsSummary = asyncHandler(async (req, res) => {
-  const warehouse = await Warehouse.findOne({
-    _id: req.params.id,
-    company: req.company._id,
-  })
-    .select('_id name code isActive isArchived')
-    .lean();
+  return respondWithCache({
+    req,
+    res,
+    module: 'warehouses',
+    resource: `summary_${req.params.id}`,
+    group: CACHE_GROUPS.WAREHOUSE_SUMMARIES,
+    ttlSeconds: 30,
+    relevantPermissions: ['valuation.view'],
+    query: {},
+    loader: async () => {
+      const warehouse = await Warehouse.findOne({
+        _id: req.params.id,
+        company: req.company._id,
+      })
+        .select('_id name code isActive isArchived')
+        .lean();
 
-  if (!warehouse) {
-    throw new AppError('Warehouse not found.', {
-      statusCode: 404,
-      code: 'WAREHOUSE_NOT_FOUND',
-    });
-  }
+      if (!warehouse) {
+        throw new AppError('Warehouse not found.', {
+          statusCode: 404,
+          code: 'WAREHOUSE_NOT_FOUND',
+        });
+      }
 
-  assertWarehouseAccess(req, warehouse._id, 'warehouse');
+      assertWarehouseAccess(req, warehouse._id, 'warehouse');
 
-  const includeValuation = hasPermission(req, 'valuation.view');
+      const includeValuation = hasPermission(req, 'valuation.view');
 
-  const summary = await getWarehouseSummary(warehouse._id, req.company._id, {
-    includeValuation,
+      return getWarehouseSummary(warehouse._id, req.company._id, {
+        includeValuation,
+      });
+    },
   });
-
-  res.json(summary);
 });
 
 // @desc    Create new warehouse
@@ -253,6 +317,7 @@ const createWarehouse = asyncHandler(async (req, res) => {
   }
 
   const populated = await populateWarehouseQuery(Warehouse.findById(created._id)).lean();
+  await invalidateByMutation(req, 'WAREHOUSE_CHANGED');
   res.status(201).json({
     ...populated,
     warnings:
@@ -375,6 +440,7 @@ const updateWarehouse = asyncHandler(async (req, res) => {
   }
 
   const populated = await populateWarehouseQuery(Warehouse.findById(warehouse._id)).lean();
+  await invalidateByMutation(req, 'WAREHOUSE_CHANGED');
   res.json({
     ...populated,
     warnings:
@@ -429,6 +495,7 @@ const updateWarehouseStatus = asyncHandler(async (req, res) => {
   await warehouse.save();
 
   const populated = await populateWarehouseQuery(Warehouse.findById(warehouse._id)).lean();
+  await invalidateByMutation(req, 'WAREHOUSE_CHANGED');
   res.json(populated);
 });
 
@@ -470,6 +537,7 @@ const performArchive = async (req, res) => {
   await warehouse.save();
 
   const populated = await populateWarehouseQuery(Warehouse.findById(warehouse._id)).lean();
+  await invalidateByMutation(req, 'WAREHOUSE_CHANGED');
   return res.json({
     message: `Warehouse "${warehouse.name}" archived safely. Historical records remain intact.`,
     warehouse: populated,
@@ -514,6 +582,7 @@ const restoreWarehouse = asyncHandler(async (req, res) => {
   await warehouse.save();
 
   const populated = await populateWarehouseQuery(Warehouse.findById(warehouse._id)).lean();
+  await invalidateByMutation(req, 'WAREHOUSE_CHANGED');
   res.json({
     message: `Warehouse "${warehouse.name}" restored in Inactive state. Activate it when ready for operations.`,
     warehouse: populated,
@@ -677,6 +746,10 @@ const createWarehousesBulk = asyncHandler(async (req, res) => {
         failed.push({ row: rowNum, code: resolvedCode, error: err.message });
       }
     }
+  }
+
+  if (created.length > 0) {
+    await invalidateByMutation(req, 'WAREHOUSE_CHANGED');
   }
 
   res.status(created.length > 0 ? 201 : 200).json({

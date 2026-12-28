@@ -1,4 +1,4 @@
-const SENSITIVE_KEY_PATTERN = /(password|pass|pwd|otp|token|secret|authorization|cookie|apikey|api_key|credential|mongo_uri|connectionstring|jwt)/i;
+const SENSITIVE_KEY_PATTERN = /(password|pass|pwd|otp|token|secret|authorization|cookie|apikey|api_key|credential|mongo_uri|redis_url|redis_password|redis_host|connectionstring|jwt)/i;
 
 const FRACTIONAL_UOMS = new Set([
   'kg',
@@ -60,6 +60,7 @@ const redactText = (input) => {
   if (typeof input !== 'string') return input;
   return input
     .replace(/(mongodb(?:\+srv)?:\/\/)([^\s/@]+@)?([^\s"']+)/gi, '$1[REDACTED]')
+    .replace(/(rediss?:\/\/)([^\s/@]+@)?([^\s"']+)/gi, '$1[REDACTED]')
     .replace(/(Bearer\s+)[A-Za-z0-9\-._~+/]+=*/gi, '$1[REDACTED]')
     .replace(/\beyJ[A-Za-z0-9\-_]+\.[A-Za-z0-9\-_]+\.[A-Za-z0-9\-_]+\b/g, '[REDACTED_JWT]');
 };

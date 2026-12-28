@@ -28,6 +28,8 @@ const {
   validateIndianPincode,
 } = require('../utils/indianTaxAndValidation');
 const { sanitizePrefix } = require('../services/documentNumber.service');
+const { respondWithCache, getSanitizedCacheDiagnostics } = require('../middleware/cache.middleware');
+const { CACHE_GROUPS, invalidateByMutation } = require('../services/cache/cache.service');
 const {
   TRACKING_MODES,
   INDUSTRY_PRESETS,
@@ -41,9 +43,20 @@ const {
 // @route   GET /api/v1/companies/presets
 // @access  Private
 const getIndustryPresets = asyncHandler(async (req, res) => {
-  res.json({
-    presets: Object.values(INDUSTRY_PRESETS),
-    trackingModes: Object.values(TRACKING_MODES),
+  return respondWithCache({
+    req,
+    res,
+    companyId: 'global',
+    scope: { scopeType: 'global' },
+    module: 'company',
+    resource: 'presets',
+    group: CACHE_GROUPS.COMPANY_METADATA,
+    ttlSeconds: 1800,
+    query: {},
+    loader: async () => ({
+      presets: Object.values(INDUSTRY_PRESETS),
+      trackingModes: Object.values(TRACKING_MODES),
+    }),
   });
 });
 
@@ -530,6 +543,8 @@ const updateCompanySettings = asyncHandler(async (req, res) => {
     requestId: req.requestId || '',
   });
 
+  await invalidateByMutation(req, 'COMPANY_CHANGED');
+
   res.json({
     message: 'Company settings updated successfully',
     company: sanitizeCompanyForViewer(company, 'COMPANY_ADMIN'),
@@ -576,6 +591,7 @@ const uploadCompanyAsset = asyncHandler(async (req, res) => {
   }
 
   await company.save();
+  await invalidateByMutation(req, 'COMPANY_CHANGED');
   res.status(201).json({
     message: 'Company asset uploaded successfully.',
     kind,
@@ -610,6 +626,7 @@ const removeCompanyAsset = asyncHandler(async (req, res) => {
       company.billingSettings.branding.stampAssetId = null;
     }
     await company.save();
+    await invalidateByMutation(req, 'COMPANY_CHANGED');
   }
 
   res.json({
@@ -782,6 +799,8 @@ const updateMember = asyncHandler(async (req, res) => {
     });
   }
 
+  await invalidateByMutation(req, 'MEMBERSHIP_CHANGED');
+
   res.json({ message: 'Member updated successfully.', membership: populated });
 });
 
@@ -821,6 +840,8 @@ const updateMemberRole = asyncHandler(async (req, res) => {
       details: { fromRole: prevRole, toRole: normalizedNextRole },
     });
   }
+
+  await invalidateByMutation(req, 'MEMBERSHIP_CHANGED');
 
   res.json({ message: 'Member role updated', membership });
 });
@@ -865,6 +886,8 @@ const updateMemberWarehouses = asyncHandler(async (req, res) => {
     details: { warehouseAccessMode: membership.warehouseAccessMode, warehouseCount: resolved.warehouseIds.length },
   });
 
+  await invalidateByMutation(req, 'MEMBERSHIP_CHANGED');
+
   res.json({ message: 'Warehouse permissions updated', membership });
 });
 
@@ -904,6 +927,8 @@ const updateMemberStatus = asyncHandler(async (req, res) => {
     action: status === 'SUSPENDED' ? 'MEMBER_SUSPENDED' : 'MEMBER_REACTIVATED',
   });
 
+  await invalidateByMutation(req, 'MEMBERSHIP_CHANGED');
+
   res.json({ message: `Member status updated to ${status}`, membership });
 });
 
@@ -934,6 +959,7 @@ const removeMember = asyncHandler(async (req, res) => {
   });
 
   await membership.deleteOne();
+  await invalidateByMutation(req, 'MEMBERSHIP_CHANGED');
   res.json({ message: 'Member removed from company' });
 });
 
@@ -1277,6 +1303,8 @@ const acceptInvitation = asyncHandler(async (req, res) => {
     details: { role: membership.role, warehouseAccessMode: membership.warehouseAccessMode },
   });
 
+  await invalidateByMutation(String(claimedInvitation.companyId), 'MEMBERSHIP_CHANGED');
+
   res.json({
     message: `Successfully joined ${company.name}`,
     company: sanitizeCompanyForViewer(company, membership.role),
@@ -1414,6 +1442,8 @@ const addMemberDirect = asyncHandler(async (req, res) => {
     details: { role, warehouseAccessMode: resolvedWh.warehouseAccessMode, employeeId: cleanEmpId },
   });
 
+  await invalidateByMutation(req, 'MEMBERSHIP_CHANGED');
+
   res.status(201).json({
     message: 'Team member added directly to company',
     membership: populated
@@ -1533,6 +1563,8 @@ const approveMemberRemoval = asyncHandler(async (req, res) => {
 
   await membership.deleteOne();
 
+  await invalidateByMutation(req, 'MEMBERSHIP_CHANGED');
+
   res.json({ message: 'Team member removal approved and removed from active company workspace.' });
 });
 
@@ -1598,7 +1630,25 @@ const rejectMemberRemoval = asyncHandler(async (req, res) => {
 // @route   GET /api/v1/companies/permissions-catalog
 // @access  Private (any active company member)
 const getPermissionsCatalog = asyncHandler(async (req, res) => {
-  res.json(getPermissionCatalogForClient());
+  return respondWithCache({
+    req,
+    res,
+    companyId: 'global',
+    scope: { scopeType: 'global' },
+    module: 'company',
+    resource: 'permissions_catalog',
+    group: CACHE_GROUPS.COMPANY_METADATA,
+    ttlSeconds: 1800,
+    query: {},
+    loader: async () => getPermissionCatalogForClient(),
+  });
+});
+
+// @desc    Return sanitized Redis health & cache telemetry (COMPANY_ADMIN only)
+// @route   GET /api/v1/companies/system-health
+// @access  Private (company.viewSettings)
+const getSystemCacheHealth = asyncHandler(async (req, res) => {
+  res.json(getSanitizedCacheDiagnostics());
 });
 
 // @desc    Get company-scoped Team Activity history
@@ -1652,4 +1702,5 @@ module.exports = {
   acceptInvitation,
   getTeamActivity,
   getPermissionsCatalog,
+  getSystemCacheHealth,
 };

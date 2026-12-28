@@ -57,6 +57,8 @@ const { buildInvoicePdfBuffer, buildReceiptPdfBuffer } = require('../utils/pdfDo
 const { buildSellerSnapshot } = require('../utils/companySanitizer');
 const { hasPermission } = require('../utils/permissionService');
 const { recordCompanyActivity } = require('../utils/activityLogger');
+const { respondWithCache } = require('../middleware/cache.middleware');
+const { CACHE_GROUPS, invalidateByMutation } = require('../services/cache/cache.service');
 
 function sanitizeInvoiceForViewer(invoiceDoc, canViewPayments) {
   if (!invoiceDoc) return invoiceDoc;
@@ -180,9 +182,23 @@ const getInvoices = asyncHandler(async (req, res) => {
     ];
   }
 
-  const invoices = await populateInvoiceQuery(Invoice.find(query)).sort({ invoiceDate: -1, createdAt: -1 });
   const canViewPayments = hasPermission(req, 'payments.view');
-  res.json(invoices.map((inv) => sanitizeInvoiceForViewer(inv, canViewPayments)));
+  const hasHighCardinalitySearch = Boolean(search && String(search).trim());
+  return respondWithCache({
+    req,
+    res,
+    module: 'invoices',
+    resource: 'list',
+    group: CACHE_GROUPS.INVOICES,
+    ttlSeconds: 30,
+    isCacheable: !hasHighCardinalitySearch,
+    relevantPermissions: ['payments.view'],
+    query: { status, warehouse, startDate, endDate },
+    loader: async () => {
+      const invoices = await populateInvoiceQuery(Invoice.find(query)).sort({ invoiceDate: -1, createdAt: -1 });
+      return invoices.map((inv) => sanitizeInvoiceForViewer(inv, canViewPayments));
+    },
+  });
 });
 
 // @desc    Get all payment records across all invoices
@@ -199,76 +215,89 @@ const getAllPayments = asyncHandler(async (req, res) => {
     query.sourceWarehouse = warehouseFilter;
   }
 
-  const invoices = await Invoice.find(query)
-    .populate('sourceWarehouse', 'name code')
-    .populate('payments.recordedBy', 'name email')
-    .select('invoiceNumber invoiceDate customer totalAmount paidAmount creditAdjustments status payments sourceWarehouse sellerSnapshot');
+  const hasHighCardinalitySearch = Boolean(search && String(search).trim());
+  return respondWithCache({
+    req,
+    res,
+    module: 'invoices',
+    resource: 'payments_all',
+    group: CACHE_GROUPS.PAYMENT_SUMMARIES,
+    ttlSeconds: 30,
+    isCacheable: !hasHighCardinalitySearch,
+    query: { paymentMethod, startDate, endDate },
+    loader: async () => {
+      const invoices = await Invoice.find(query)
+        .populate('sourceWarehouse', 'name code')
+        .populate('payments.recordedBy', 'name email')
+        .select('invoiceNumber invoiceDate customer totalAmount paidAmount creditAdjustments status payments sourceWarehouse sellerSnapshot');
 
-  const allPayments = [];
+      const allPayments = [];
 
-  for (const inv of invoices) {
-    const balanceState = calculatePaymentBalanceState(inv);
-    for (const p of inv.payments || []) {
-      let matches = true;
+      for (const inv of invoices) {
+        const balanceState = calculatePaymentBalanceState(inv);
+        for (const p of inv.payments || []) {
+          let matches = true;
 
-      if (paymentMethod && paymentMethod !== 'ALL' && p.paymentMethod !== paymentMethod) {
-        matches = false;
-      }
+          if (paymentMethod && paymentMethod !== 'ALL' && p.paymentMethod !== paymentMethod) {
+            matches = false;
+          }
 
-      if (startDate && new Date(p.paymentDate) < new Date(startDate)) {
-        matches = false;
-      }
+          if (startDate && new Date(p.paymentDate) < new Date(startDate)) {
+            matches = false;
+          }
 
-      if (endDate) {
-        const end = new Date(endDate);
-        end.setHours(23, 59, 59, 999);
-        if (new Date(p.paymentDate) > end) matches = false;
-      }
+          if (endDate) {
+            const end = new Date(endDate);
+            end.setHours(23, 59, 59, 999);
+            if (new Date(p.paymentDate) > end) matches = false;
+          }
 
-      if (search && String(search).trim()) {
-        const s = search.trim().toLowerCase();
-        const inReceipt = p.receiptNumber?.toLowerCase().includes(s);
-        const inRef = p.transactionReference?.toLowerCase().includes(s) || p.chequeNumber?.toLowerCase().includes(s);
-        const inBank = p.bankName?.toLowerCase().includes(s);
-        const inCust = (inv.customer?.companyName || inv.customer?.name || '').toLowerCase().includes(s);
-        const inInv = inv.invoiceNumber?.toLowerCase().includes(s);
-        if (!inReceipt && !inRef && !inBank && !inCust && !inInv) {
-          matches = false;
+          if (search && String(search).trim()) {
+            const s = search.trim().toLowerCase();
+            const inReceipt = p.receiptNumber?.toLowerCase().includes(s);
+            const inRef = p.transactionReference?.toLowerCase().includes(s) || p.chequeNumber?.toLowerCase().includes(s);
+            const inBank = p.bankName?.toLowerCase().includes(s);
+            const inCust = (inv.customer?.companyName || inv.customer?.name || '').toLowerCase().includes(s);
+            const inInv = inv.invoiceNumber?.toLowerCase().includes(s);
+            if (!inReceipt && !inRef && !inBank && !inCust && !inInv) {
+              matches = false;
+            }
+          }
+
+          if (matches) {
+            allPayments.push({
+              _id: p._id,
+              receiptNumber: p.receiptNumber,
+              invoiceId: inv._id,
+              invoiceNumber: inv.invoiceNumber,
+              customerName: inv.customer?.companyName || inv.customer?.name || 'Customer',
+              customerGstin: inv.customer?.gstin || '',
+              warehouseName: inv.sourceWarehouse?.name || '',
+              amount: p.amount,
+              paymentDate: p.paymentDate,
+              paymentMethod: p.paymentMethod,
+              transactionReference: p.transactionReference || p.chequeNumber || '',
+              chequeNumber: p.chequeNumber || '',
+              chequeDate: p.chequeDate || null,
+              bankName: p.bankName || '',
+              payerDetails: p.payerDetails || '',
+              notes: p.notes || '',
+              status: p.status || 'SUCCESS',
+              recordedBy: p.recordedBy ? { name: p.recordedBy.name, email: p.recordedBy.email } : null,
+              invoiceTotalAmount: balanceState.effectiveTotal,
+              invoicePaidAmount: balanceState.paidAmount,
+              invoiceOutstandingBalance: balanceState.outstandingBalance,
+              invoiceStatus: inv.status,
+              sellerSnapshot: inv.sellerSnapshot || null,
+            });
+          }
         }
       }
 
-      if (matches) {
-        allPayments.push({
-          _id: p._id,
-          receiptNumber: p.receiptNumber,
-          invoiceId: inv._id,
-          invoiceNumber: inv.invoiceNumber,
-          customerName: inv.customer?.companyName || inv.customer?.name || 'Customer',
-          customerGstin: inv.customer?.gstin || '',
-          warehouseName: inv.sourceWarehouse?.name || '',
-          amount: p.amount,
-          paymentDate: p.paymentDate,
-          paymentMethod: p.paymentMethod,
-          transactionReference: p.transactionReference || p.chequeNumber || '',
-          chequeNumber: p.chequeNumber || '',
-          chequeDate: p.chequeDate || null,
-          bankName: p.bankName || '',
-          payerDetails: p.payerDetails || '',
-          notes: p.notes || '',
-          status: p.status || 'SUCCESS',
-          recordedBy: p.recordedBy ? { name: p.recordedBy.name, email: p.recordedBy.email } : null,
-          invoiceTotalAmount: balanceState.effectiveTotal,
-          invoicePaidAmount: balanceState.paidAmount,
-          invoiceOutstandingBalance: balanceState.outstandingBalance,
-          invoiceStatus: inv.status,
-          sellerSnapshot: inv.sellerSnapshot || null,
-        });
-      }
-    }
-  }
-
-  allPayments.sort((a, b) => new Date(b.paymentDate) - new Date(a.paymentDate));
-  res.json(allPayments);
+      allPayments.sort((a, b) => new Date(b.paymentDate) - new Date(a.paymentDate));
+      return allPayments;
+    },
+  });
 });
 
 // @desc    Get invoice summary metrics & KPI stats (paise-safe)
@@ -282,55 +311,68 @@ const getInvoiceStats = asyncHandler(async (req, res) => {
     query.sourceWarehouse = warehouseFilter;
   }
 
-  const invoices = await Invoice.find(query)
-    .select('status totalAmount paidAmount creditAdjustments dueDate payments')
-    .lean();
+  const canViewPayments = hasPermission(req, 'payments.view');
+  return respondWithCache({
+    req,
+    res,
+    module: 'invoices',
+    resource: 'stats',
+    group: CACHE_GROUPS.INVOICE_STATS,
+    ttlSeconds: 30,
+    relevantPermissions: ['payments.view'],
+    query: {},
+    loader: async () => {
+      const invoices = await Invoice.find(query)
+        .select('status totalAmount paidAmount creditAdjustments dueDate payments')
+        .lean();
 
-  let totalBilledPaise = 0;
-  let totalPaidPaise = 0;
-  let totalOutstandingPaise = 0;
-  let paidCount = 0;
-  let pendingCount = 0;
-  let overdueCount = 0;
-  let draftCount = 0;
-  let issuedCount = 0;
-  let totalPaymentTransactions = 0;
+      let totalBilledPaise = 0;
+      let totalPaidPaise = 0;
+      let totalOutstandingPaise = 0;
+      let paidCount = 0;
+      let pendingCount = 0;
+      let overdueCount = 0;
+      let draftCount = 0;
+      let issuedCount = 0;
+      let totalPaymentTransactions = 0;
 
-  for (const inv of invoices) {
-    totalPaymentTransactions += (inv.payments?.length || 0);
-    if (inv.status === 'CANCELLED') continue;
-    if (inv.status === 'DRAFT') {
-      draftCount += 1;
-      continue;
-    }
+      for (const inv of invoices) {
+        totalPaymentTransactions += (inv.payments?.length || 0);
+        if (inv.status === 'CANCELLED') continue;
+        if (inv.status === 'DRAFT') {
+          draftCount += 1;
+          continue;
+        }
 
-    issuedCount += 1;
-    const balance = calculatePaymentBalanceState(inv);
-    totalBilledPaise += balance.effectivePaise;
-    totalPaidPaise += toPaise(balance.paidAmount || 0);
-    totalOutstandingPaise += balance.outstandingPaise;
+        issuedCount += 1;
+        const balance = calculatePaymentBalanceState(inv);
+        totalBilledPaise += balance.effectivePaise;
+        totalPaidPaise += toPaise(balance.paidAmount || 0);
+        totalOutstandingPaise += balance.outstandingPaise;
 
-    if (balance.isFullyPaid) {
-      paidCount += 1;
-    } else {
-      pendingCount += 1;
-      if (balance.isOverdue) {
-        overdueCount += 1;
+        if (balance.isFullyPaid) {
+          paidCount += 1;
+        } else {
+          pendingCount += 1;
+          if (balance.isOverdue) {
+            overdueCount += 1;
+          }
+        }
       }
-    }
-  }
 
-  res.json({
-    totalBilled: fromPaise(totalBilledPaise),
-    totalPaid: fromPaise(totalPaidPaise),
-    totalOutstanding: fromPaise(totalOutstandingPaise),
-    totalInvoices: issuedCount,
-    totalAllInvoices: invoices.length,
-    draftCount,
-    ...(hasPermission(req, 'payments.view') ? { totalPaymentTransactions } : {}),
-    paidCount,
-    pendingCount,
-    overdueCount,
+      return {
+        totalBilled: fromPaise(totalBilledPaise),
+        totalPaid: fromPaise(totalPaidPaise),
+        totalOutstanding: fromPaise(totalOutstandingPaise),
+        totalInvoices: issuedCount,
+        totalAllInvoices: invoices.length,
+        draftCount,
+        ...(canViewPayments ? { totalPaymentTransactions } : {}),
+        paidCount,
+        pendingCount,
+        overdueCount,
+      };
+    },
   });
 });
 
@@ -654,6 +696,11 @@ const createInvoice = asyncHandler(async (req, res) => {
   }
 
   const populatedInvoice = await populateInvoiceQuery(Invoice.findById(savedInvoice._id));
+  await Promise.all([
+    invalidateByMutation(req, 'INVOICE_CHANGED'),
+    deductStock && sourceWarehouse ? invalidateByMutation(req, 'STOCK_CHANGED') : Promise.resolve(),
+    requestedStatus === 'PAID' ? invalidateByMutation(req, 'PAYMENT_CHANGED') : Promise.resolve(),
+  ]);
   res.status(201).json(sanitizeInvoiceForViewer(populatedInvoice, hasPermission(req, 'payments.view')));
 });
 
@@ -845,6 +892,10 @@ const createInvoiceFromDelivery = asyncHandler(async (req, res) => {
   }
 
   const populatedInvoice = await populateInvoiceQuery(Invoice.findById(txOutcome.savedInvoice._id));
+  await Promise.all([
+    invalidateByMutation(req, 'INVOICE_CHANGED'),
+    shouldDispatch ? invalidateByMutation(req, 'STOCK_CHANGED') : Promise.resolve(),
+  ]);
   res.status(201).json(sanitizeInvoiceForViewer(populatedInvoice, hasPermission(req, 'payments.view')));
 });
 
@@ -1030,6 +1081,7 @@ const recordPayment = asyncHandler(async (req, res) => {
       requestId: req.requestId || '',
       details: { receiptNumber: txResult.receiptNumber, amount: paymentVal },
     });
+    await invalidateByMutation(req, 'PAYMENT_CHANGED');
   }
   res.json({
     message: txResult.idempotentReplay
@@ -1089,6 +1141,7 @@ const updatePaymentClearance = asyncHandler(async (req, res) => {
     requestId: req.requestId || '',
     details: { clearanceStatus: nextClearanceStatus },
   });
+  await invalidateByMutation(req, 'PAYMENT_CHANGED');
   res.json({
     message: 'Payment clearance updated',
     invoice: sanitizeInvoiceForViewer(populatedInvoice, hasPermission(req, 'payments.view')),
@@ -1150,6 +1203,7 @@ const updateInvoiceStatus = asyncHandler(async (req, res) => {
       details: { invoiceNumber: updated.invoiceNumber },
     });
   }
+  await invalidateByMutation(req, 'INVOICE_CHANGED');
   res.json(sanitizeInvoiceForViewer(updated, hasPermission(req, 'payments.view')));
 });
 
@@ -1306,6 +1360,7 @@ const updateInvoice = asyncHandler(async (req, res) => {
   await invoice.save();
 
   const populatedInvoice = await populateInvoiceQuery(Invoice.findById(invoice._id));
+  await invalidateByMutation(req, 'INVOICE_CHANGED');
   res.json(sanitizeInvoiceForViewer(populatedInvoice, hasPermission(req, 'payments.view')));
 });
 

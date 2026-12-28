@@ -18,6 +18,8 @@ const {
   assertWarehouseAccess,
   applyWarehouseFilter,
 } = require('../middleware/auth.middleware');
+const { respondWithCache } = require('../middleware/cache.middleware');
+const { CACHE_GROUPS, invalidateByMutation } = require('../services/cache/cache.service');
 
 const generatePoNumber = async (companyId, configuredPrefix = 'PO') => {
   const year = new Date().getFullYear();
@@ -108,43 +110,69 @@ const getPurchaseOrders = asyncHandler(async (req, res) => {
     filter.poNumber = { $regex: search.trim(), $options: 'i' };
   }
 
-  const orders = await PurchaseOrder.find(filter)
-    .populate('supplier', 'name code contactPerson phone email gstin address addressDetails paymentTermsType paymentTermsDays preferredPaymentMethod leadTimeDays status')
-    .populate('destinationWarehouse', 'name code location')
-    .populate('items.product', 'name sku barcode trackingMode unitOfMeasure variantAttributes')
-    .populate('linkedOperations', 'type status validatedAt createdAt items')
-    .sort({ createdAt: -1 });
+  const hasHighCardinalitySearch = Boolean(search && String(search).trim());
+  return respondWithCache({
+    req,
+    res,
+    module: 'purchaseOrders',
+    resource: 'list',
+    group: CACHE_GROUPS.PURCHASE_ORDERS,
+    ttlSeconds: 60,
+    isCacheable: !hasHighCardinalitySearch && eligibleForReceipt !== 'true',
+    query: { status, supplier, warehouse },
+    loader: async () => {
+      const orders = await PurchaseOrder.find(filter)
+        .populate('supplier', 'name code contactPerson phone email gstin address addressDetails paymentTermsType paymentTermsDays preferredPaymentMethod leadTimeDays status')
+        .populate('destinationWarehouse', 'name code location')
+        .populate('items.product', 'name sku barcode trackingMode unitOfMeasure variantAttributes')
+        .populate('linkedOperations', 'type status validatedAt createdAt items')
+        .sort({ createdAt: -1 });
 
-  res.json(orders.map(serializePo));
+      return orders.map(serializePo);
+    },
+  });
 });
 
 // @desc    Get single purchase order + linked StockLedger entries
 // @route   GET /api/v1/purchase-orders/:id
 // @access  Private
 const getPurchaseOrderById = asyncHandler(async (req, res) => {
-  const po = await PurchaseOrder.findOne({ _id: req.params.id, company: req.company._id })
-    .populate('supplier', 'name code contactPerson phone email gstin address addressDetails paymentTermsType paymentTermsDays preferredPaymentMethod leadTimeDays status')
-    .populate('destinationWarehouse', 'name code location')
-    .populate('items.product', 'name sku barcode trackingMode unitOfMeasure variantAttributes')
-    .populate('linkedOperations', 'type status validatedAt createdAt items');
+  return respondWithCache({
+    req,
+    res,
+    module: 'purchaseOrders',
+    resource: `detail_${req.params.id}`,
+    group: CACHE_GROUPS.PURCHASE_ORDERS,
+    ttlSeconds: 120,
+    query: {},
+    // Avoid caching active editable purchase orders when live freshness is required
+    shouldCacheResult: (po) => Boolean(po && ['COMPLETED', 'CANCELLED'].includes(po.status)),
+    loader: async () => {
+      const po = await PurchaseOrder.findOne({ _id: req.params.id, company: req.company._id })
+        .populate('supplier', 'name code contactPerson phone email gstin address addressDetails paymentTermsType paymentTermsDays preferredPaymentMethod leadTimeDays status')
+        .populate('destinationWarehouse', 'name code location')
+        .populate('items.product', 'name sku barcode trackingMode unitOfMeasure variantAttributes')
+        .populate('linkedOperations', 'type status validatedAt createdAt items');
 
-  if (!po) {
-    res.status(404);
-    throw new Error('Purchase order not found');
-  }
-  assertWarehouseAccess(req, po.destinationWarehouse?._id || po.destinationWarehouse, 'destination warehouse');
+      if (!po) {
+        res.status(404);
+        throw new Error('Purchase order not found');
+      }
+      assertWarehouseAccess(req, po.destinationWarehouse?._id || po.destinationWarehouse, 'destination warehouse');
 
-  const ledgerEntries = await StockLedger.find({
-    company: req.company._id,
-    purchaseOrder: po._id,
-  })
-    .populate('product', 'name sku barcode')
-    .populate('warehouse', 'name code')
-    .sort({ createdAt: -1 });
+      const ledgerEntries = await StockLedger.find({
+        company: req.company._id,
+        purchaseOrder: po._id,
+      })
+        .populate('product', 'name sku barcode')
+        .populate('warehouse', 'name code')
+        .sort({ createdAt: -1 });
 
-  res.json({
-    ...serializePo(po),
-    ledgerEntries,
+      return {
+        ...serializePo(po),
+        ledgerEntries,
+      };
+    },
   });
 });
 
@@ -236,6 +264,7 @@ const createPurchaseOrder = asyncHandler(async (req, res) => {
     .populate('destinationWarehouse', 'name code location')
     .populate('items.product', 'name sku barcode trackingMode unitOfMeasure variantAttributes');
 
+  await invalidateByMutation(req, 'PO_CHANGED');
   res.status(201).json(serializePo(populated));
 });
 
@@ -296,6 +325,7 @@ const updatePurchaseOrder = asyncHandler(async (req, res) => {
     .populate('supplier', 'name code contactPerson')
     .populate('destinationWarehouse', 'name code location')
     .populate('items.product', 'name sku barcode trackingMode unitOfMeasure variantAttributes');
+  await invalidateByMutation(req, 'PO_CHANGED');
   res.json(serializePo(populated));
 });
 
@@ -325,6 +355,7 @@ const approvePurchaseOrder = asyncHandler(async (req, res) => {
     .populate('supplier', 'name code contactPerson')
     .populate('destinationWarehouse', 'name code location')
     .populate('items.product', 'name sku barcode trackingMode unitOfMeasure variantAttributes');
+  await invalidateByMutation(req, 'PO_CHANGED');
   res.json(serializePo(populated));
 });
 
@@ -360,6 +391,7 @@ const cancelPurchaseOrder = asyncHandler(async (req, res) => {
     .populate('supplier', 'name code contactPerson')
     .populate('destinationWarehouse', 'name code location')
     .populate('items.product', 'name sku barcode trackingMode unitOfMeasure variantAttributes');
+  await invalidateByMutation(req, 'PO_CHANGED');
   res.json(serializePo(populated));
 });
 
@@ -455,6 +487,11 @@ const receivePurchaseOrder = asyncHandler(async (req, res) => {
     .populate('destinationWarehouse', 'name code location')
     .populate('items.product', 'name sku barcode trackingMode unitOfMeasure variantAttributes')
     .populate('linkedOperations', 'type status validatedAt createdAt items');
+
+  await Promise.all([
+    invalidateByMutation(req, 'PO_CHANGED'),
+    invalidateByMutation(req, 'STOCK_CHANGED'),
+  ]);
 
   res.status(201).json({
     message: `Receipt posted against PO ${updatedPo.poNumber} (${updatedPo.status})`,

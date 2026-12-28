@@ -29,6 +29,7 @@ if (process.env.NODE_ENV !== 'test') {
   require('dotenv').config({ path: path.resolve(__dirname, '.env') });
 }
 const { validateConfig } = require('./config/env');
+const { connectRedis } = require('./services/redis.service');
 
 if (process.env.NODE_ENV === 'production') {
   validateConfig();
@@ -41,6 +42,10 @@ app.use(requestIdMiddleware);
 app.use(async (req, res, next) => {
   try {
     await connectDB();
+    // Trigger lazy non-blocking Redis Cloud warm connection on first serverless request
+    if (process.env.NODE_ENV !== 'test') {
+      connectRedis().catch(() => {});
+    }
     next();
   } catch (err) {
     next(err);

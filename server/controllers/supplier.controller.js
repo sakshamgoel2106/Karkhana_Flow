@@ -3,6 +3,8 @@ const Supplier = require('../models/Supplier');
 const PurchaseOrder = require('../models/PurchaseOrder');
 const { getWarehouseScope, applyWarehouseFilter } = require('../middleware/auth.middleware');
 const { AppError } = require('../utils/appError');
+const { respondWithCache } = require('../middleware/cache.middleware');
+const { CACHE_GROUPS, invalidateByMutation } = require('../services/cache/cache.service');
 const { formatSupplierLocation } = require('../utils/supplierAddress');
 const {
   previewNextSupplierCode,
@@ -36,32 +38,68 @@ const getSuppliers = asyncHandler(async (req, res) => {
     String(req.query.paginated || '').toLowerCase() === 'true' ||
     req.query.page !== undefined ||
     req.query.limit !== undefined;
+  const hasHighCardinalitySearch = Boolean(req.query.search && String(req.query.search).trim());
 
   if (!isPaginated) {
-    const suppliers = await populateSupplierQuery(Supplier.find(filter).sort(sort)).lean();
-    return res.json(suppliers);
+    return respondWithCache({
+      req,
+      res,
+      module: 'suppliers',
+      resource: 'list',
+      group: CACHE_GROUPS.SUPPLIERS,
+      ttlSeconds: 180,
+      isCacheable: !hasHighCardinalitySearch,
+      query: {
+        status: req.query.status,
+        paymentTermsType: req.query.paymentTermsType,
+        sortBy: req.query.sortBy,
+        sortOrder: req.query.sortOrder,
+        paginated: false,
+      },
+      loader: async () => populateSupplierQuery(Supplier.find(filter).sort(sort)).lean(),
+    });
   }
 
   const page = Math.max(1, parseInt(req.query.page, 10) || 1);
   const limit = Math.min(100, Math.max(1, parseInt(req.query.limit, 10) || 12));
   const skip = (page - 1) * limit;
 
-  const [suppliers, total, summary] = await Promise.all([
-    populateSupplierQuery(Supplier.find(filter).sort(sort).skip(skip).limit(limit)).lean(),
-    Supplier.countDocuments(filter),
-    getSupplierFleetSummary(companyId),
-  ]);
-
-  res.json({
-    suppliers,
-    items: suppliers,
-    pagination: {
+  return respondWithCache({
+    req,
+    res,
+    module: 'suppliers',
+    resource: 'list_paginated',
+    group: CACHE_GROUPS.SUPPLIERS,
+    ttlSeconds: 180,
+    isCacheable: !hasHighCardinalitySearch,
+    query: {
+      status: req.query.status,
+      paymentTermsType: req.query.paymentTermsType,
+      sortBy: req.query.sortBy,
+      sortOrder: req.query.sortOrder,
+      paginated: true,
       page,
       limit,
-      total,
-      totalPages: Math.max(1, Math.ceil(total / limit)),
     },
-    summary,
+    loader: async () => {
+      const [suppliers, total, summary] = await Promise.all([
+        populateSupplierQuery(Supplier.find(filter).sort(sort).skip(skip).limit(limit)).lean(),
+        Supplier.countDocuments(filter),
+        getSupplierFleetSummary(companyId),
+      ]);
+
+      return {
+        suppliers,
+        items: suppliers,
+        pagination: {
+          page,
+          limit,
+          total,
+          totalPages: Math.max(1, Math.ceil(total / limit)),
+        },
+        summary,
+      };
+    },
   });
 });
 
@@ -165,6 +203,7 @@ const createSupplier = asyncHandler(async (req, res) => {
   }
 
   const populated = await populateSupplierQuery(Supplier.findById(supplier._id)).lean();
+  await invalidateByMutation(req, 'SUPPLIER_CHANGED');
   res.status(201).json(populated);
 });
 
@@ -172,23 +211,34 @@ const createSupplier = asyncHandler(async (req, res) => {
 // @route   GET /api/v1/suppliers/:id
 // @access  Private
 const getSupplierById = asyncHandler(async (req, res) => {
-  const supplier = await populateSupplierQuery(
-    Supplier.findOne({ _id: req.params.id, company: req.company._id })
-  ).lean();
+  return respondWithCache({
+    req,
+    res,
+    module: 'suppliers',
+    resource: `detail_${req.params.id}`,
+    group: CACHE_GROUPS.SUPPLIERS,
+    ttlSeconds: 300,
+    query: {},
+    loader: async () => {
+      const supplier = await populateSupplierQuery(
+        Supplier.findOne({ _id: req.params.id, company: req.company._id })
+      ).lean();
 
-  if (!supplier) {
-    throw new AppError('Supplier not found', {
-      statusCode: 404,
-      code: 'SUPPLIER_NOT_FOUND',
-    });
-  }
+      if (!supplier) {
+        throw new AppError('Supplier not found', {
+          statusCode: 404,
+          code: 'SUPPLIER_NOT_FOUND',
+        });
+      }
 
-  const dependencies = await checkSupplierDependencies(supplier._id, req.company._id);
+      const dependencies = await checkSupplierDependencies(supplier._id, req.company._id);
 
-  res.json({
-    ...supplier,
-    formattedAddress: formatSupplierLocation(supplier.addressDetails, supplier.address),
-    dependencies,
+      return {
+        ...supplier,
+        formattedAddress: formatSupplierLocation(supplier.addressDetails, supplier.address),
+        dependencies,
+      };
+    },
   });
 });
 
@@ -196,83 +246,101 @@ const getSupplierById = asyncHandler(async (req, res) => {
 // @route   GET /api/v1/suppliers/:id/summary
 // @access  Private
 const getSupplierSummary = asyncHandler(async (req, res) => {
-  const supplier = await Supplier.findOne({ _id: req.params.id, company: req.company._id })
-    .select('_id name code status')
-    .lean();
+  return respondWithCache({
+    req,
+    res,
+    module: 'suppliers',
+    resource: `summary_${req.params.id}`,
+    group: CACHE_GROUPS.SUPPLIER_SUMMARIES,
+    ttlSeconds: 60,
+    query: {},
+    loader: async () => {
+      const supplier = await Supplier.findOne({ _id: req.params.id, company: req.company._id })
+        .select('_id name code status')
+        .lean();
 
-  if (!supplier) {
-    throw new AppError('Supplier not found', {
-      statusCode: 404,
-      code: 'SUPPLIER_NOT_FOUND',
-    });
-  }
+      if (!supplier) {
+        throw new AppError('Supplier not found', {
+          statusCode: 404,
+          code: 'SUPPLIER_NOT_FOUND',
+        });
+      }
 
-  const scope = getWarehouseScope(req);
-  const allowedWarehouseIds = scope.isRestricted ? scope.allowedWarehouseIds : null;
+      const scope = getWarehouseScope(req);
+      const allowedWarehouseIds = scope.isRestricted ? scope.allowedWarehouseIds : null;
 
-  const stats = await getSupplierStatistics(
-    supplier._id,
-    req.company._id,
-    allowedWarehouseIds
-  );
-
-  res.json(stats);
+      return getSupplierStatistics(
+        supplier._id,
+        req.company._id,
+        allowedWarehouseIds
+      );
+    },
+  });
 });
 
 // @desc    Get supplier-specific purchase orders scoped to permitted warehouses
 // @route   GET /api/v1/suppliers/:id/purchase-orders
 // @access  Private
 const getSupplierPurchaseOrders = asyncHandler(async (req, res) => {
-  const supplier = await Supplier.findOne({ _id: req.params.id, company: req.company._id })
-    .select('_id')
-    .lean();
+  return respondWithCache({
+    req,
+    res,
+    module: 'suppliers',
+    resource: `pos_${req.params.id}`,
+    group: CACHE_GROUPS.SUPPLIER_SUMMARIES,
+    ttlSeconds: 60,
+    query: {},
+    loader: async () => {
+      const supplier = await Supplier.findOne({ _id: req.params.id, company: req.company._id })
+        .select('_id')
+        .lean();
 
-  if (!supplier) {
-    throw new AppError('Supplier not found', {
-      statusCode: 404,
-      code: 'SUPPLIER_NOT_FOUND',
-    });
-  }
+      if (!supplier) {
+        throw new AppError('Supplier not found', {
+          statusCode: 404,
+          code: 'SUPPLIER_NOT_FOUND',
+        });
+      }
 
-  const filter = {
-    company: req.company._id,
-    supplier: supplier._id,
-  };
-  const warehouseFilter = applyWarehouseFilter(req, null, false);
-  if (warehouseFilter !== undefined) {
-    filter.destinationWarehouse = warehouseFilter;
-  }
+      const filter = {
+        company: req.company._id,
+        supplier: supplier._id,
+      };
+      const warehouseFilter = applyWarehouseFilter(req, null, false);
+      if (warehouseFilter !== undefined) {
+        filter.destinationWarehouse = warehouseFilter;
+      }
 
-  const orders = await PurchaseOrder.find(filter)
-    .populate('destinationWarehouse', 'name code location')
-    .populate('items.product', 'name sku unitOfMeasure')
-    .sort({ createdAt: -1 })
-    .lean();
+      const orders = await PurchaseOrder.find(filter)
+        .populate('destinationWarehouse', 'name code location')
+        .populate('items.product', 'name sku unitOfMeasure')
+        .sort({ createdAt: -1 })
+        .lean();
 
-  const serialized = orders.map((po) => {
-    let orderedValue = 0;
-    let receivedValue = 0;
-    let totalOrdered = 0;
-    let totalReceived = 0;
-    for (const line of po.items || []) {
-      const ord = Number(line.orderedQuantity || 0);
-      const rec = Number(line.receivedQuantity || 0);
-      const cost = Number(line.unitCost || 0);
-      totalOrdered += ord;
-      totalReceived += rec;
-      orderedValue += ord * cost;
-      receivedValue += rec * cost;
-    }
-    return {
-      ...po,
-      orderedValue: Number(orderedValue.toFixed(2)),
-      receivedValue: Number(receivedValue.toFixed(2)),
-      totalOrdered,
-      totalReceived,
-    };
+      return orders.map((po) => {
+        let orderedValue = 0;
+        let receivedValue = 0;
+        let totalOrdered = 0;
+        let totalReceived = 0;
+        for (const line of po.items || []) {
+          const ord = Number(line.orderedQuantity || 0);
+          const rec = Number(line.receivedQuantity || 0);
+          const cost = Number(line.unitCost || 0);
+          totalOrdered += ord;
+          totalReceived += rec;
+          orderedValue += ord * cost;
+          receivedValue += rec * cost;
+        }
+        return {
+          ...po,
+          orderedValue: Number(orderedValue.toFixed(2)),
+          receivedValue: Number(receivedValue.toFixed(2)),
+          totalOrdered,
+          totalReceived,
+        };
+      });
+    },
   });
-
-  res.json(serialized);
 });
 
 // @desc    Update supplier details
@@ -375,6 +443,7 @@ const updateSupplier = asyncHandler(async (req, res) => {
 
   await supplier.save();
   const populated = await populateSupplierQuery(Supplier.findById(supplier._id)).lean();
+  await invalidateByMutation(req, 'SUPPLIER_CHANGED');
   res.json(populated);
 });
 
@@ -404,6 +473,7 @@ const updateSupplierStatus = asyncHandler(async (req, res) => {
   await supplier.save();
 
   const populated = await populateSupplierQuery(Supplier.findById(supplier._id)).lean();
+  await invalidateByMutation(req, 'SUPPLIER_CHANGED');
   res.json(populated);
 });
 
@@ -446,6 +516,7 @@ const archiveSupplier = asyncHandler(async (req, res) => {
   await supplier.save();
 
   const populated = await populateSupplierQuery(Supplier.findById(supplier._id)).lean();
+  await invalidateByMutation(req, 'SUPPLIER_CHANGED');
   res.json({
     message: `Supplier "${supplier.name}" archived safely. Historical purchase orders remain intact.`,
     supplier: populated,
@@ -479,6 +550,7 @@ const restoreSupplier = asyncHandler(async (req, res) => {
   await supplier.save();
 
   const populated = await populateSupplierQuery(Supplier.findById(supplier._id)).lean();
+  await invalidateByMutation(req, 'SUPPLIER_CHANGED');
   res.json({
     message: `Supplier "${supplier.name}" restored as Inactive. Activate it when ready for new purchase orders.`,
     supplier: populated,
@@ -504,6 +576,7 @@ const deleteSupplier = asyncHandler(async (req, res) => {
   }
 
   await supplier.deleteOne();
+  await invalidateByMutation(req, 'SUPPLIER_CHANGED');
   res.json({ message: 'Supplier removed' });
 });
 

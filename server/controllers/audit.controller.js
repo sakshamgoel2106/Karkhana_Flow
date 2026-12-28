@@ -8,6 +8,8 @@ const Operation = require('../models/Operation');
 const { validateOperation, runWithTransaction } = require('../services/inventory.service');
 const { assertWarehouseOperational } = require('../services/warehouseLifecycle.service');
 const { assertWarehouseAccess, applyWarehouseFilter } = require('../middleware/auth.middleware');
+const { respondWithCache } = require('../middleware/cache.middleware');
+const { CACHE_GROUPS, invalidateByMutation } = require('../services/cache/cache.service');
 
 // @desc    Create a new audit session
 // @route   POST /api/v1/audits
@@ -54,6 +56,7 @@ const createAudit = asyncHandler(async (req, res) => {
     .populate('countedBy', 'name email')
     .populate('items.product', 'name sku unitOfMeasure category');
 
+  await invalidateByMutation(req, 'AUDIT_CHANGED');
   res.status(201).json(populated);
 });
 
@@ -82,6 +85,7 @@ const updateAuditCounts = asyncHandler(async (req, res) => {
   });
 
   await audit.save();
+  await invalidateByMutation(req, 'AUDIT_CHANGED');
   res.json(audit);
 });
 
@@ -117,6 +121,7 @@ const submitAudit = asyncHandler(async (req, res) => {
   audit.status = 'PENDING_REVIEW';
   audit.submittedAt = new Date();
   await audit.save();
+  await invalidateByMutation(req, 'AUDIT_CHANGED');
 
   const responseData = audit.toObject();
   const currentRole = req.membership ? req.membership.role : req.user.role;
@@ -143,31 +148,52 @@ const getAudits = asyncHandler(async (req, res) => {
     query.warehouse = warehouseFilter;
   }
 
-  const audits = await Audit.find(query)
-    .populate('warehouse', 'name code location')
-    .populate('countedBy', 'name email')
-    .populate('reviewedBy', 'name email')
-    .populate('items.product', 'name sku unitOfMeasure category')
-    .sort({ createdAt: -1 });
-
-  const currentRole = req.membership ? req.membership.role : req.user.role;
-  const isManagerOrAdmin = currentRole === 'COMPANY_ADMIN' || currentRole === 'ADMIN' || currentRole === 'MANAGER';
-
-  if (!isManagerOrAdmin) {
-    const maskedAudits = audits.map(audit => {
-      const a = audit.toObject();
-      if (a.status !== 'APPROVED' && a.status !== 'REJECTED') {
-        a.items.forEach(item => {
-          delete item.systemQuantitySnapshot;
-          delete item.variance;
-        });
-      }
-      return a;
-    });
-    return res.json(maskedAudits);
+  const statusFilter = req.query.status ? String(req.query.status).toUpperCase() : null;
+  if (statusFilter && statusFilter !== 'ALL') {
+    query.status = statusFilter;
   }
 
-  res.json(audits);
+  // Only allow caching for completed historical audit reports (never active counts or recounts)
+  const isCompletedHistoricalList = Boolean(
+    statusFilter && ['APPROVED', 'REJECTED'].includes(statusFilter)
+  );
+
+  return respondWithCache({
+    req,
+    res,
+    module: 'audits',
+    resource: 'list',
+    group: CACHE_GROUPS.AUDITS,
+    ttlSeconds: 60,
+    isCacheable: isCompletedHistoricalList,
+    query: { warehouse: req.query.warehouse, status: statusFilter },
+    loader: async () => {
+      const audits = await Audit.find(query)
+        .populate('warehouse', 'name code location')
+        .populate('countedBy', 'name email')
+        .populate('reviewedBy', 'name email')
+        .populate('items.product', 'name sku unitOfMeasure category')
+        .sort({ createdAt: -1 });
+
+      const currentRole = req.membership ? req.membership.role : req.user.role;
+      const isManagerOrAdmin = currentRole === 'COMPANY_ADMIN' || currentRole === 'ADMIN' || currentRole === 'MANAGER';
+
+      if (!isManagerOrAdmin) {
+        return audits.map((audit) => {
+          const a = audit.toObject();
+          if (a.status !== 'APPROVED' && a.status !== 'REJECTED') {
+            a.items.forEach((item) => {
+              delete item.systemQuantitySnapshot;
+              delete item.variance;
+            });
+          }
+          return a;
+        });
+      }
+
+      return audits;
+    },
+  });
 });
 
 // @desc    Get single audit
@@ -319,6 +345,8 @@ const approveAudit = asyncHandler(async (req, res) => {
     throw err;
   }
 
+  await invalidateByMutation(req, 'AUDIT_CHANGED');
+
   if (txResult.recountRequired) {
     return res.status(409).json({
       message: 'Stock changed — recount required.',
@@ -356,6 +384,7 @@ const rejectAudit = asyncHandler(async (req, res) => {
   audit.approvedAt = new Date(); 
 
   await audit.save();
+  await invalidateByMutation(req, 'AUDIT_CHANGED');
   res.json(audit);
 });
 
@@ -395,6 +424,7 @@ const recountAudit = asyncHandler(async (req, res) => {
     .populate('countedBy', 'name email')
     .populate('items.product', 'name sku unitOfMeasure category');
 
+  await invalidateByMutation(req, 'AUDIT_CHANGED');
   res.status(201).json(populated);
 });
 

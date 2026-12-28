@@ -11,6 +11,7 @@ const {
 } = require('../services/imagekit.service');
 const { sanitizeCompanyForViewer } = require('../utils/companySanitizer');
 const { recordCompanyActivity } = require('../utils/activityLogger');
+const { invalidateByMutation } = require('../services/cache/cache.service');
 
 /**
  * Extracts raw binary image buffer either from Multer req.file or fallback base64 body.
@@ -133,6 +134,8 @@ const uploadCompanyLogoHandler = asyncHandler(async (req, res) => {
     details: { fileName: uploaded.fileName },
   });
 
+  await invalidateByMutation(req, 'COMPANY_CHANGED');
+
   res.status(200).json({
     success: true,
     message: 'Company logo uploaded successfully',
@@ -188,6 +191,8 @@ const deleteCompanyLogoHandler = asyncHandler(async (req, res) => {
     resourceId: company._id,
     requestId: req.requestId || '',
   });
+
+  await invalidateByMutation(req, 'COMPANY_CHANGED');
 
   res.status(200).json({
     success: true,
