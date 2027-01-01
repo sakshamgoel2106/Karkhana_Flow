@@ -16,11 +16,14 @@ import {
 import toast from 'react-hot-toast';
 import api, { parseApiError } from '../lib/api';
 import { usePermissions } from '../hooks/usePermissions';
+import { useRevision } from '../hooks/useRevision';
 import LoadErrorState from '../components/LoadErrorState';
 
 export default function Receipts() {
   const navigate = useNavigate();
   const { company, can } = usePermissions();
+  const revision = useRevision('operations');
+  const prevCompanyRef = React.useRef(company?._id || '');
   const canCreateReceipt = can('receipts.create');
   const canEditDraft = can('receipts.update');
   const canViewLedger = can('ledger.view');
@@ -42,9 +45,9 @@ export default function Receipts() {
     endDate: '',
   });
 
-  const loadReceiptsData = useCallback(async (signal) => {
+  const loadReceiptsData = useCallback(async (signal, background = false) => {
     try {
-      setLoading(true);
+      if (!background) setLoading(true);
       setLoadError(null);
       const [opRes, supRes, whRes] = await Promise.all([
         api.get('/inventory/operations?type=RECEIPT', { signal }),
@@ -68,10 +71,12 @@ export default function Receipts() {
   }, []);
 
   useEffect(() => {
+    const companyChanged = prevCompanyRef.current !== (company?._id || '');
+    prevCompanyRef.current = company?._id || '';
     const controller = new AbortController();
-    loadReceiptsData(controller.signal);
+    loadReceiptsData(controller.signal, !companyChanged && revision > 0);
     return () => controller.abort();
-  }, [loadReceiptsData, company?._id]);
+  }, [loadReceiptsData, company?._id, revision]);
 
   const handleValidateDraft = async (op) => {
     if (validatingId) return;
@@ -176,7 +181,7 @@ export default function Receipts() {
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={loadReceiptsData}
+            onClick={() => loadReceiptsData()}
             className="h-10 px-3.5 bg-[#FFFDF9] hover:bg-espresso-100 border border-espresso-200 text-espresso-700 rounded-xl text-xs font-bold inline-flex items-center gap-1.5"
           >
             <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
@@ -337,7 +342,7 @@ export default function Receipts() {
           title="Could Not Load Goods Receipts"
           message={loadError.message}
           requestId={loadError.requestId}
-          onRetry={loadReceiptsData}
+          onRetry={() => loadReceiptsData()}
         />
       ) : loading ? (
         <div className="bg-white rounded-2xl border border-espresso-200 p-8 text-center text-xs text-espresso-400">

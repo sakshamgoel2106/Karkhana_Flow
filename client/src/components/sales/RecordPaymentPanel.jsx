@@ -2,6 +2,8 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { CreditCard, CheckCircle2, RefreshCw } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api, { parseApiError } from '../../lib/api';
+import { formatRateLimitMessage } from '../../lib/rateLimitHelper';
+import useRateLimitCooldown from '../../hooks/useRateLimitCooldown';
 import { formatINR, toPaise, fromPaise, getInvoiceFinancialSummary } from '../../lib/invoiceUtils';
 
 const PAYMENT_CHANNELS = [
@@ -37,6 +39,7 @@ const RecordPaymentPanel = ({ invoice, onCancel, onSuccess }) => {
   const [timedOut, setTimedOut] = useState(false);
   const [checkingStatus, setCheckingStatus] = useState(false);
   const [idempotencyKey, setIdempotencyKey] = useState('');
+  const { remainingSeconds: cooldownSeconds, isCoolingDown, startCooldown } = useRateLimitCooldown();
 
   useEffect(() => {
     setAmount(outstandingRupees.toFixed(2));
@@ -112,6 +115,8 @@ const RecordPaymentPanel = ({ invoice, onCancel, onSuccess }) => {
         paymentDate,
         notes: notes.trim(),
         idempotencyKey,
+      }, {
+        suppressRateLimitToast: true,
       });
 
       toast.success(`Payment receipt ${res.data?.receiptNumber || ''} recorded!`);
@@ -119,6 +124,9 @@ const RecordPaymentPanel = ({ invoice, onCancel, onSuccess }) => {
       onCancel?.();
     } catch (err) {
       const parsed = parseApiError(err, { fallback: 'Failed to record payment.' });
+      if (parsed.isRateLimited && parsed.retryAfter) {
+        startCooldown(parsed.retryAfter);
+      }
       setErrorMsg(parsed.message);
       if (parsed.isTimeout) setTimedOut(true);
     } finally {
@@ -128,9 +136,9 @@ const RecordPaymentPanel = ({ invoice, onCancel, onSuccess }) => {
 
   return (
     <div className="bg-emerald-50/90 border-b border-emerald-200 p-4 sm:p-6 print:hidden space-y-4">
-      {errorMsg && (
-        <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-semibold flex flex-wrap items-center justify-between gap-2">
-          <span>{errorMsg}</span>
+      {(errorMsg || isCoolingDown) && (
+        <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-semibold flex flex-wrap items-center justify-between gap-2" role="alert">
+          <span>{isCoolingDown ? formatRateLimitMessage(cooldownSeconds, errorMsg) : errorMsg}</span>
           {timedOut && (
             <button
               type="button"
@@ -346,11 +354,11 @@ const RecordPaymentPanel = ({ invoice, onCancel, onSuccess }) => {
           </button>
           <button
             type="submit"
-            disabled={submitting || outstandingPaise <= 0}
+            disabled={submitting || isCoolingDown || outstandingPaise <= 0}
             className="bg-emerald-700 hover:bg-emerald-800 text-white px-5 py-2 text-xs font-bold rounded-xl shadow-sm disabled:opacity-50 inline-flex items-center gap-1.5"
           >
             <CheckCircle2 size={14} />
-            {submitting ? 'Recording Payment...' : 'Confirm & Issue Receipt'}
+            {submitting ? 'Recording Payment...' : isCoolingDown ? `Wait ${cooldownSeconds}s` : 'Confirm & Issue Receipt'}
           </button>
         </div>
       </form>

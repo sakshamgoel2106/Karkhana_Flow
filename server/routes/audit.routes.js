@@ -13,33 +13,39 @@ const {
 
 const { protect, requireCompany } = require('../middleware/auth.middleware');
 const { requirePermission } = require('../middleware/permission.middleware');
+const { createRateLimiter } = require('../middleware/rateLimit.middleware');
 const { validate, validateObjectIds } = require('../middleware/validate.middleware');
 const { auditSchemas } = require('../validations/schemas');
 
+const readLimiter = createRateLimiter('INVENTORY_READ');
+const writeLimiter = createRateLimiter('INVENTORY_WRITE');
+const decisionLimiter = createRateLimiter('INVENTORY_DECISION');
+
 router.use(protect);
 router.use(requireCompany);
+router.use(createRateLimiter('GENERAL_API'));
 router.param('id', validateObjectIds('id'));
 
 router.route('/')
-  .post(requirePermission('audits.create'), validate(auditSchemas.create), createAudit)
-  .get(requirePermission('audits.view'), getAudits);
+  .post(writeLimiter, requirePermission('audits.create'), validate(auditSchemas.create), createAudit)
+  .get(readLimiter, requirePermission('audits.view'), getAudits);
 
 router.route('/:id')
-  .get(requirePermission('audits.view'), getAuditById);
+  .get(readLimiter, requirePermission('audits.view'), getAuditById);
 
 router.route('/:id/count')
-  .put(requirePermission('audits.count'), validate(auditSchemas.updateCounts), updateAuditCounts);
+  .put(writeLimiter, requirePermission('audits.count'), validate(auditSchemas.updateCounts), updateAuditCounts);
 
 router.route('/:id/submit')
-  .post(requirePermission('audits.submit'), submitAudit);
+  .post(decisionLimiter, requirePermission('audits.submit'), submitAudit);
 
 router.route('/:id/recount')
-  .post(requirePermission('audits.recount'), recountAudit);
+  .post(writeLimiter, requirePermission('audits.recount'), recountAudit);
 
 router.route('/:id/approve')
-  .post(requirePermission('audits.approve'), approveAudit);
+  .post(decisionLimiter, requirePermission('audits.approve'), approveAudit);
 
 router.route('/:id/reject')
-  .post(requirePermission('audits.reject'), rejectAudit);
+  .post(decisionLimiter, requirePermission('audits.reject'), rejectAudit);
 
 module.exports = router;

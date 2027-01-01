@@ -1,3 +1,4 @@
+const { operationChanged } = require('../sockets/events');
 const asyncHandler = require('express-async-handler');
 const PurchaseOrder = require('../models/PurchaseOrder');
 const Supplier = require('../models/Supplier');
@@ -492,6 +493,7 @@ const receivePurchaseOrder = asyncHandler(async (req, res) => {
     invalidateByMutation(req, 'PO_CHANGED'),
     invalidateByMutation(req, 'STOCK_CHANGED'),
   ]);
+  await operationChanged(req, validatedOp, true);
 
   res.status(201).json({
     message: `Receipt posted against PO ${updatedPo.poNumber} (${updatedPo.status})`,

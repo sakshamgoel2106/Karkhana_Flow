@@ -1,3 +1,5 @@
+import { parseRetryAfterSeconds, formatRateLimitMessage } from './rateLimitHelper.js';
+
 const FRACTIONAL_UOMS = new Set([
   'kg', 'kgs', 'kilogram', 'kilograms',
   'g', 'gm', 'gms', 'gram', 'grams', 'mg',
@@ -14,7 +16,7 @@ export const isFractionalUnit = (unitOfMeasure) => {
 /**
  * Normalizes Axios / network / non-JSON HTML / timeout / server errors into a
  * predictable user-safe shape:
- * { status, code, message, fieldErrors, requestId, isOutage, isTimeout, isOffline, isNonJson, isAuthInvalid }
+ * { status, code, message, fieldErrors, requestId, retryAfter, isRateLimited, isOutage, isTimeout, isOffline, isNonJson, isAuthInvalid }
  */
 export function parseApiError(err, options = {}) {
   const { context = 'general', fallback = 'Something went wrong. Please try again.' } = options;
@@ -42,6 +44,8 @@ export function parseApiError(err, options = {}) {
         : 'You appear to be offline. Check your internet connection and try again.',
       fieldErrors: {},
       requestId: null,
+      retryAfter: null,
+      isRateLimited: false,
       isOutage: true,
       isTimeout: false,
       isOffline: true,
@@ -59,6 +63,8 @@ export function parseApiError(err, options = {}) {
         : 'The request timed out. Please check its status before submitting again.',
       fieldErrors: {},
       requestId: null,
+      retryAfter: null,
+      isRateLimited: false,
       isOutage: true,
       isTimeout: true,
       isOffline: false,
@@ -77,6 +83,8 @@ export function parseApiError(err, options = {}) {
         : 'Unable to reach the server right now. Please try again shortly.',
       fieldErrors: {},
       requestId: null,
+      retryAfter: null,
+      isRateLimited: false,
       isOutage: true,
       isTimeout: false,
       isOffline: false,
@@ -93,18 +101,25 @@ export function parseApiError(err, options = {}) {
     typeof data === 'string' ||
     typeof data !== 'object';
 
+  const isRateLimited = status === 429;
+  const parsedRetryAfter = isRateLimited ? (parseRetryAfterSeconds(response) || 1) : null;
+
   if (isHtmlOrEmpty) {
     const isAuthOutage = isAuth && status >= 500;
     return {
       status,
-      code: status === 404 ? 'NOT_FOUND' : 'SERVICE_UNAVAILABLE',
-      message: isAuthOutage || (isAuth && status !== 401)
+      code: isRateLimited ? 'RATE_LIMIT_EXCEEDED' : (status === 404 ? 'NOT_FOUND' : 'SERVICE_UNAVAILABLE'),
+      message: isRateLimited
+        ? formatRateLimitMessage(parsedRetryAfter)
+        : isAuthOutage || (isAuth && status !== 401 && !isRateLimited)
         ? 'Sign-in is temporarily unavailable. Please try again later.'
         : status >= 500
         ? 'The server returned an unexpected response and may be restarting. Please try again shortly.'
         : fallback,
       fieldErrors: {},
       requestId: response.headers?.['x-request-id'] || null,
+      retryAfter: parsedRetryAfter,
+      isRateLimited,
       isOutage: status >= 500,
       isTimeout: false,
       isOffline: false,
@@ -113,13 +128,15 @@ export function parseApiError(err, options = {}) {
     };
   }
 
-  const code = data.code || (status >= 500 ? 'INTERNAL_ERROR' : 'API_ERROR');
+  const code = data.code || (isRateLimited ? 'RATE_LIMIT_EXCEEDED' : (status >= 500 ? 'INTERNAL_ERROR' : 'API_ERROR'));
   const requestId = data.requestId || response.headers?.['x-request-id'] || null;
   const fieldErrors = data.fieldErrors && typeof data.fieldErrors === 'object' ? data.fieldErrors : {};
   const isServerOutage = status >= 500 || code === 'DB_UNAVAILABLE' || code === 'SERVER_CONFIG_ERROR';
 
   let message = typeof data.message === 'string' && data.message.trim() ? data.message.trim() : fallback;
-  if (isAuth && isServerOutage) {
+  if (isRateLimited) {
+    message = formatRateLimitMessage(parsedRetryAfter, data.message);
+  } else if (isAuth && isServerOutage) {
     message = 'Sign-in is temporarily unavailable. Please try again later.';
   } else if (status === 401 && code === 'SESSION_EXPIRED') {
     message = 'Your session has expired. Please sign in again.';
@@ -131,6 +148,8 @@ export function parseApiError(err, options = {}) {
     message,
     fieldErrors,
     requestId,
+    retryAfter: parsedRetryAfter,
+    isRateLimited,
     isOutage: isServerOutage,
     isTimeout: false,
     isOffline: false,

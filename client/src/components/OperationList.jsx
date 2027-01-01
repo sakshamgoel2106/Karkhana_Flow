@@ -9,6 +9,7 @@ import {
 import api, { parseApiError } from '../lib/api';
 import { INDIAN_STATES_AND_UTS, validateCustomerForm } from '../lib/invoiceUtils';
 import { usePermissions } from '../hooks/usePermissions';
+import { useRevision } from '../hooks/useRevision';
 import FeatureGuide from './FeatureGuide';
 import InvoiceDetailModal from './InvoiceDetailModal';
 import LotReturnEditor from './LotReturnEditor';
@@ -22,6 +23,9 @@ const OperationList = ({ title, type, newLink }) => {
   const canBillDelivery = can('invoices.createFromDelivery') || can('invoices.create');
   const isManager = canApproveTransfers || canApproveAdjustments;
 
+  const revision = useRevision('operations');
+  const requestSeqRef = React.useRef(0);
+  const prevTypeRef = React.useRef(type);
   const [operations, setOperations] = useState([]);
   const [returnOperations, setReturnOperations] = useState([]);
   const [warehouses, setWarehouses] = useState([]);
@@ -180,10 +184,12 @@ const OperationList = ({ title, type, newLink }) => {
     }
   };
 
-  const fetchOperations = async () => {
+  const fetchOperations = async (signal, background = false) => {
+    const seq = ++requestSeqRef.current;
     try {
-      setLoading(true);
-      const res = await api.get('/inventory/operations');
+      if (!background) setLoading(true);
+      const res = await api.get('/inventory/operations', { signal });
+      if (signal?.aborted || seq !== requestSeqRef.current) return;
       const allOps = res.data || [];
       setOperations(allOps.filter(op => op.type === type));
       if (type === 'DELIVERY') {
@@ -191,14 +197,24 @@ const OperationList = ({ title, type, newLink }) => {
       }
       setError(null);
     } catch (err) {
+      if (err?.code === 'ERR_CANCELED' || err?.name === 'CanceledError' || err?.name === 'AbortError' || signal?.aborted || seq !== requestSeqRef.current) return;
       setError(err?.response?.data?.message || 'Failed to fetch operations');
     } finally {
-      setLoading(false);
+      if (!signal?.aborted && seq === requestSeqRef.current) {
+        setLoading(false);
+      }
     }
   };
 
   useEffect(() => {
-    fetchOperations();
+    const typeChanged = prevTypeRef.current !== type;
+    prevTypeRef.current = type;
+    const controller = new AbortController();
+    fetchOperations(controller.signal, !typeChanged && revision > 0);
+    return () => controller.abort();
+  }, [type, revision]);
+
+  useEffect(() => {
     if (type === 'DELIVERY') {
       api.get('/warehouses').then(res => setWarehouses(res.data || [])).catch(() => {});
     }
@@ -1115,7 +1131,7 @@ const OperationList = ({ title, type, newLink }) => {
         isOpen={showInvoiceModal}
         onClose={() => setShowInvoiceModal(false)}
         invoice={selectedInvoice}
-        onPaymentSuccess={fetchOperations}
+        onPaymentSuccess={() => fetchOperations()}
       />
 
       {/* Customer Return Modal (Linked to Original Delivery) */}

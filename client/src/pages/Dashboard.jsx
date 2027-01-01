@@ -11,10 +11,13 @@ import {
 import api, { parseApiError } from '../lib/api';
 import { getInvoiceFinancialSummary, formatINR } from '../lib/invoiceUtils';
 import { usePermissions } from '../hooks/usePermissions';
+import { useRevision } from '../hooks/useRevision';
 import FeatureGuide from '../components/FeatureGuide';
 
 const Dashboard = () => {
   const { company, membership, role, permissions, can } = usePermissions();
+  const revision = useRevision('any');
+  const prevScopeRef = useRef('');
   const [stats, setStats] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -26,10 +29,10 @@ const Dashboard = () => {
   const canViewValuation = can('valuation.view');
   const isManager = canViewLedger || canViewValuation;
 
-  const fetchDashboardData = async (signal) => {
+  const fetchDashboardData = async (signal, background = false) => {
     const seq = ++requestSeqRef.current;
     try {
-      setLoading(true);
+      if (!background) setLoading(true);
 
       const coreRequests = [
         can('products.view') ? api.get('/products', { signal }) : Promise.resolve({ data: [] }),
@@ -200,11 +203,17 @@ const Dashboard = () => {
   };
 
   useEffect(() => {
+    const scopeSig = `${company?._id || ''}:${membership?._id || ''}:${membership?.warehouseIds?.length || 0}:${role}:${permissions.length}`;
+    const scopeChanged = prevScopeRef.current !== scopeSig;
+    prevScopeRef.current = scopeSig;
+
     const controller = new AbortController();
-    setStats(null);
-    fetchDashboardData(controller.signal);
+    if (scopeChanged) {
+      setStats(null);
+    }
+    fetchDashboardData(controller.signal, !scopeChanged && revision > 0);
     return () => controller.abort();
-  }, [company?._id, membership?._id, membership?.warehouseIds?.length, role, permissions.length]);
+  }, [company?._id, membership?._id, membership?.warehouseIds?.length, role, permissions.length, revision]);
 
   if (loading) {
     return (

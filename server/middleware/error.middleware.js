@@ -179,8 +179,12 @@ const errorHandler = (err, req, res, _next) => {
   }
 
   res.status(statusCode).json({
+    ...(statusCode === 429 ? { success: false } : {}),
     code: normalized.code,
     message: clientMessage,
+    ...(normalized.retryAfter !== null && normalized.retryAfter !== undefined
+      ? { retryAfter: normalized.retryAfter }
+      : {}),
     ...(normalized.fieldErrors && Object.keys(normalized.fieldErrors).length > 0
       ? { fieldErrors: normalized.fieldErrors }
       : {}),

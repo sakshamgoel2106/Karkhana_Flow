@@ -22,7 +22,7 @@ Configure only in backend runtime environment (`server/.env` locally or Vercel B
 | `REDIS_ENABLED` | `false` | Master switch enabling Redis Cloud caching when set to `true` |
 | `REDIS_URL` | `""` | Native `ioredis` connection URL (`redis://...` or `rediss://...` for TLS) |
 
-All internal connection timeouts, retries, namespace prefixes (`karkhana`), cache schema version (`v1`), TTL caps, jitter percentage, max payload byte limits, and initial distributed rate-limit flag (`disabled`) are maintained centrally in backend configuration ([redis.config.js](file:///e:/BIG%20PROJECTS/stock_sense/server/config/redis.config.js) and [cache.ttl.js](file:///e:/BIG%20PROJECTS/stock_sense/server/services/cache/cache.ttl.js)).
+All internal connection timeouts, retries, namespace prefixes (`karkhana`), cache schema version (`v1`), TTL caps, jitter percentage, max payload byte limits, and automatic distributed rate-limit enablement (`distributedRateLimitEnabled: true`) are maintained centrally in backend configuration ([redis.config.js](file:///e:/BIG%20PROJECTS/stock_sense/server/config/redis.config.js), [rateLimit.config.js](file:///e:/BIG%20PROJECTS/stock_sense/server/config/rateLimit.config.js), and [cache.ttl.js](file:///e:/BIG%20PROJECTS/stock_sense/server/services/cache/cache.ttl.js)).
 
 ---
 
@@ -57,7 +57,7 @@ All internal connection timeouts, retries, namespace prefixes (`karkhana`), cach
 - `server/app.js` triggers non-blocking warm initialization (`connectRedis().catch(() => {})`) after `dotenv` loading and configuration checks, reusing the singleton `ioredis` connection on warm serverless instances.
 - Offline command queuing is disabled (`enableOfflineQueue: false`) so requests never hang during transient disconnects.
 - Cache invalidations (`invalidateByMutation`) are awaited after MongoDB commits within the request lifecycle, avoiding background worker dependencies.
-- Distributed Redis rate limiting remains disabled initially (`distributedRateLimitEnabled: false` in `redis.config.js`) until backed by dedicated non-evicting Redis capacity.
+- Distributed Redis rate limiting (`distributedRateLimitEnabled: true` in `redis.config.js`) activates automatically whenever `REDIS_ENABLED=true` and `REDIS_URL` is configured, falling back to a bounded in-memory sliding-window store on transient Redis unavailability.
 
 ---
 

@@ -1,3 +1,4 @@
+const { operationChanged } = require('../sockets/events');
 const asyncHandler = require('express-async-handler');
 const mongoose = require('mongoose');
 const Audit = require('../models/Audit');
@@ -354,6 +355,9 @@ const approveAudit = asyncHandler(async (req, res) => {
     });
   }
 
+  if (txResult.audit.operationRef) {
+    await operationChanged(req, { type: 'ADJUSTMENT', destinationWarehouse: txResult.audit.warehouse }, true);
+  }
   res.json(txResult.audit);
 });
 

@@ -12,6 +12,7 @@ mongoose.plugin(tenantPlugin);
 
 const { notFound, errorHandler } = require('./middleware/error.middleware');
 const { AppError } = require('./utils/appError');
+const { createRateLimiter } = require('./middleware/rateLimit.middleware');
 const inventoryRoutes = require('./routes/inventory.routes');
 const productRoutes = require('./routes/product.routes');
 const warehouseRoutes = require('./routes/warehouse.routes');
@@ -36,6 +37,12 @@ if (process.env.NODE_ENV === 'production') {
 }
 
 const app = express();
+
+// Trust exactly 1 proxy hop when behind Vercel/reverse proxy without blindly accepting spoofed client headers
+if (process.env.VERCEL || process.env.TRUST_PROXY === '1' || process.env.NODE_ENV === 'production') {
+  app.set('trust proxy', 1);
+}
+
 app.use(requestIdMiddleware);
 
 // Connect to MongoDB middleware for serverless & ensure DB failures reach errorHandler
@@ -120,9 +127,12 @@ app.use(
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Content-Type', 'Authorization', 'x-company-id', 'x-idempotency-key'],
+    exposedHeaders: ['Retry-After', 'RateLimit-Limit', 'RateLimit-Remaining', 'RateLimit-Reset', 'x-request-id'],
     optionsSuccessStatus: 204,
   })
 );
+// Coarse volumetric IP guard before expensive body parsing (skips CORS preflight OPTIONS automatically)
+app.use('/api/v1', createRateLimiter('COARSE_IP'));
 app.use(express.json({ limit: '4mb' }));
 app.use(morgan('dev'));
 
@@ -147,4 +157,5 @@ app.get('/', (req, res) => {
 app.use(notFound);
 app.use(errorHandler);
 
+app.locals.allowedOrigins = buildAllowedOrigins;
 module.exports = app;

@@ -5,6 +5,8 @@ import { Eye, EyeOff, BarChart3, Boxes, Warehouse, Key, Lock, ArrowRight } from 
 import { GoogleLogin } from '@react-oauth/google';
 import toast from 'react-hot-toast';
 import { parseApiError, focusFirstError } from '../../lib/api';
+import { formatRateLimitMessage } from '../../lib/rateLimitHelper';
+import useRateLimitCooldown from '../../hooks/useRateLimitCooldown';
 
 const FEATURES = [
   { icon: Boxes, title: "Real-time Stock Tracking", desc: "Monitor inventory levels across every warehouse location instantly." },
@@ -20,6 +22,7 @@ export default function Login() {
   const [error, setError] = useState(null);
   const [fieldErrors, setFieldErrors] = useState({});
   const [loading, setLoading] = useState(false);
+  const { remainingSeconds: cooldownSeconds, isCoolingDown, startCooldown } = useRateLimitCooldown();
   const formContainerRef = useRef(null);
   const { login, inviteLogin, googleLogin } = useAuth();
   const navigate = useNavigate();
@@ -46,6 +49,9 @@ export default function Login() {
       navigate('/');
     } catch (err) {
       const parsed = parseApiError(err, { context: 'auth' });
+      if (parsed.isRateLimited && parsed.retryAfter) {
+        startCooldown(parsed.retryAfter);
+      }
       setError(parsed.message);
     } finally {
       setLoading(false);
@@ -75,6 +81,9 @@ export default function Login() {
       navigate('/');
     } catch (err) {
       const parsed = parseApiError(err, { context: 'auth' });
+      if (parsed.isRateLimited && parsed.retryAfter) {
+        startCooldown(parsed.retryAfter);
+      }
       setFieldErrors(parsed.fieldErrors || {});
       setError(parsed.message);
       focusFirstError(parsed.fieldErrors, formContainerRef);
@@ -107,6 +116,9 @@ export default function Login() {
       navigate('/');
     } catch (err) {
       const parsed = parseApiError(err, { context: 'auth' });
+      if (parsed.isRateLimited && parsed.retryAfter) {
+        startCooldown(parsed.retryAfter);
+      }
       setFieldErrors(parsed.fieldErrors || {});
       setError(parsed.message);
       focusFirstError(parsed.fieldErrors, formContainerRef);
@@ -170,10 +182,10 @@ export default function Login() {
           </div>
 
           {/* Error */}
-          {error && (
-            <div className="mb-4 flex items-start gap-2.5 rounded-2xl border border-red-200 bg-red-50/90 px-4 py-3 text-sm text-red-700">
+          {(error || isCoolingDown) && (
+            <div className="mb-4 flex items-start gap-2.5 rounded-2xl border border-red-200 bg-red-50/90 px-4 py-3 text-sm text-red-700" role="alert">
               <span className="mt-0.5 shrink-0">⚠</span>
-              <span>{error}</span>
+              <span>{isCoolingDown ? formatRateLimitMessage(cooldownSeconds, error) : error}</span>
             </div>
           )}
 
@@ -233,7 +245,7 @@ export default function Login() {
 
                 <button
                   type="submit"
-                  disabled={loading}
+                  disabled={loading || isCoolingDown}
                   className="w-full flex h-11 items-center justify-center rounded-xl bg-brand-600 px-4 text-sm font-bold text-cream shadow-terracotta transition-all hover:bg-brand-700 focus:outline-none focus:ring-2 focus:ring-brand-500 focus:ring-offset-2 disabled:opacity-60 disabled:cursor-not-allowed"
                 >
                   {loading ? (
@@ -244,7 +256,7 @@ export default function Login() {
                       </svg>
                       Signing in…
                     </span>
-                  ) : 'Sign in'}
+                  ) : isCoolingDown ? `Try again in ${cooldownSeconds}s` : 'Sign in'}
                 </button>
               </form>
             </>
@@ -298,7 +310,7 @@ export default function Login() {
 
               <button
                 type="submit"
-                disabled={loading || !email.trim() || !inviteToken.trim()}
+                disabled={loading || isCoolingDown || !email.trim() || !inviteToken.trim()}
                 className="w-full flex h-11 items-center justify-center gap-2 rounded-xl bg-brand-600 px-4 text-sm font-bold text-cream shadow-terracotta transition-all hover:bg-brand-700 focus:outline-none focus:ring-2 focus:ring-brand-500 focus:ring-offset-2 disabled:opacity-60 disabled:cursor-not-allowed"
               >
                 {loading ? (
@@ -309,6 +321,8 @@ export default function Login() {
                     </svg>
                     Verifying Code…
                   </span>
+                ) : isCoolingDown ? (
+                  `Try again in ${cooldownSeconds}s`
                 ) : (
                   <>
                     Sign In with Invitation Code <ArrowRight size={16} />

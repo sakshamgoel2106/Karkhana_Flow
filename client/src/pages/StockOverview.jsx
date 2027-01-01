@@ -4,10 +4,13 @@ import {
   AlertCircle, Building2, Layers, ArrowRightLeft, X 
 } from 'lucide-react';
 import api, { parseApiError } from '../lib/api';
+import { useRevision } from '../hooks/useRevision';
 import FeatureGuide from '../components/FeatureGuide';
 import LoadErrorState from '../components/LoadErrorState';
 
 const StockOverview = () => {
+  const revision = useRevision('stock');
+  const prevQueryRef = React.useRef(`${''}|${''}`);
   const [stockLevels, setStockLevels] = useState([]);
   const [warehouses, setWarehouses] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -24,20 +27,22 @@ const StockOverview = () => {
     }
   };
 
-  const fetchStock = async () => {
+  const fetchStock = async (signal, background = false) => {
     try {
-      setLoading(true);
+      if (!background) setLoading(true);
       const params = new URLSearchParams();
       if (search) params.append('search', search);
       if (selectedWarehouse) params.append('warehouse', selectedWarehouse);
       
-      const res = await api.get(`/inventory/stock?${params.toString()}`);
+      const res = await api.get(`/inventory/stock?${params.toString()}`, { signal });
+      if (signal?.aborted) return;
       setStockLevels(res.data || []);
       setError(null);
     } catch (err) {
+      if (err?.code === 'ERR_CANCELED' || err?.name === 'CanceledError' || err?.name === 'AbortError' || signal?.aborted) return;
       setError(parseApiError(err, { fallback: 'Failed to load stock overview.' }));
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) setLoading(false);
     }
   };
 
@@ -46,11 +51,18 @@ const StockOverview = () => {
   }, []);
 
   useEffect(() => {
-    const delayDebounceFn = setTimeout(() => {
-      fetchStock();
-    }, 400);
-    return () => clearTimeout(delayDebounceFn);
-  }, [search, selectedWarehouse]);
+    const querySig = `${search}|${selectedWarehouse}`;
+    const queryChanged = prevQueryRef.current !== querySig;
+    prevQueryRef.current = querySig;
+    const isBackgroundLive = !queryChanged && revision > 0;
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => fetchStock(controller.signal, isBackgroundLive), search ? 400 : 0);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [search, selectedWarehouse, revision]);
 
   const getStockStatus = (quantity, reorderLevel) => {
     if (quantity <= 0) {
@@ -222,7 +234,7 @@ const StockOverview = () => {
             title="Could not load stock balances"
             message={typeof error === 'string' ? error : error.message}
             requestId={error.requestId}
-            onRetry={fetchStock}
+            onRetry={() => fetchStock()}
           />
         )}
 

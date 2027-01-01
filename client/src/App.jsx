@@ -5,6 +5,7 @@ import Layout from './components/Layout';
 import ProtectedRoute from './components/ProtectedRoute';
 import PermissionRoute from './components/PermissionRoute';
 import { AuthProvider } from './context/AuthContext';
+import { SocketProvider } from './context/SocketContext';
 import ErrorBoundary from './components/ErrorBoundary';
 import Login from './pages/auth/Login';
 import Register from './pages/auth/Register';
@@ -83,7 +84,7 @@ function App() {
             {/* Standalone Onboarding Route for users without active company */}
             <Route path="/onboarding" element={<CompanyOnboarding />} />
 
-            <Route path="/" element={<Layout />}>
+            <Route path="/" element={<SocketProvider><Layout /></SocketProvider>}>
               <Route index element={<PermissionRoute permission="dashboard.view"><Dashboard /></PermissionRoute>} />
               
               {/* User Profile & Enterprise Settings */}

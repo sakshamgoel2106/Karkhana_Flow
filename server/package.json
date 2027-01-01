@@ -15,6 +15,7 @@
   },
   "dependencies": {
     "@imagekit/nodejs": "^7.15.0",
+    "@socket.io/redis-adapter": "^8.3.0",
     "bcryptjs": "^3.0.3",
     "cors": "^2.8.5",
     "dotenv": "^16.3.1",
@@ -29,12 +30,14 @@
     "morgan": "^1.10.0",
     "multer": "^2.5.0",
     "nodemailer": "^10.0.10",
-    "sharp": "^0.35.6"
+    "sharp": "^0.35.6",
+    "socket.io": "^4.8.4"
   },
   "devDependencies": {
     "jest": "^29.7.0",
     "mongodb-memory-server": "^11.3.0",
     "nodemon": "^3.0.1",
+    "socket.io-client": "^4.8.4",
     "supertest": "^6.3.3"
   }
 }

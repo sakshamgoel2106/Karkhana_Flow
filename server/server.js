@@ -1,7 +1,7 @@
 const path = require('path');
 require('dotenv').config({ path: path.resolve(__dirname, '.env') });
 const { validateConfig } = require('./config/env');
-const app = require('./app');
+const server = require('./http');
 const connectDB = require('./config/db');
 const { connectRedis, disconnectRedis } = require('./services/redis.service');
 
@@ -14,12 +14,13 @@ connectDB()
     // Non-blocking optional Redis warmup on persistent Node.js server boot
     connectRedis().catch(() => {});
 
-    const server = app.listen(PORT, () => {
+    server.listen(PORT, () => {
       console.log(`Server running in ${process.env.NODE_ENV || 'development'} mode on port ${PORT}`);
     });
 
     const gracefulShutdown = async (signal) => {
-      console.log(`Received ${signal}. Closing HTTP server and Redis connections...`);
+      console.log(`Received ${signal}. Closing HTTP, Socket.IO, and Redis connections...`);
+      await server.realtime?.close?.().catch(() => {});
       await disconnectRedis().catch(() => {});
       server.close(() => {
         process.exit(0);

@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { usePermissions } from '../hooks/usePermissions';
+import { useRevision } from '../hooks/useRevision';
 import api, { getCompanyLogoUrl, getUserAvatarUrl, parseApiError } from '../lib/api';
 import toast from 'react-hot-toast';
 import SafeImage from './SafeImage';
@@ -42,6 +43,7 @@ const Layout = () => {
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const [isQuickAddOpen, setIsQuickAddOpen] = useState(false);
   
+  const liveOperations = useRevision('operations');
   const [notifications, setNotifications] = useState([]);
   const [notifLoading, setNotifLoading] = useState(false);
   const [notifError, setNotifError] = useState(null);
@@ -49,16 +51,21 @@ const Layout = () => {
   const [readNotifIds, setReadNotifIds] = useState(new Set());
   const notifSeqRef = useRef(0);
   const readNotifIdsRef = useRef(readNotifIds);
+  const prevNotifScopeRef = useRef(`${company?._id || ''}:${permissions.length}`);
   readNotifIdsRef.current = readNotifIds;
 
   useEffect(() => {
     const seq = ++notifSeqRef.current;
     const controller = new AbortController();
+    const currentScope = `${company?._id || ''}:${permissions.length}`;
 
-    // Clear previous company notifications immediately when workspace or permissions change
-    setNotifications([]);
+    if (prevNotifScopeRef.current !== currentScope) {
+      // Clear previous company notifications immediately when workspace or permissions change
+      prevNotifScopeRef.current = currentScope;
+      setNotifications([]);
+      setReadNotifIds(new Set());
+    }
     setNotifError(null);
-    setReadNotifIds(new Set());
 
     const loadNotifications = async () => {
       if (!company?._id || !canViewOperations) {
@@ -191,6 +198,7 @@ const Layout = () => {
     canViewDeliveries,
     canViewTransfers,
     notifReloadTick,
+    liveOperations,
   ]);
   
   const searchInputRef = useRef(null);

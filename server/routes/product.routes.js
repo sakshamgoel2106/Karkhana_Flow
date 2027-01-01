@@ -13,32 +13,37 @@ const {
 } = require('../controllers/product.controller');
 const { protect, requireCompany } = require('../middleware/auth.middleware');
 const { requirePermission } = require('../middleware/permission.middleware');
+const { createRateLimiter } = require('../middleware/rateLimit.middleware');
 const { validate, validateObjectIds } = require('../middleware/validate.middleware');
 const { productSchemas } = require('../validations/schemas');
 
+const readLimiter = createRateLimiter('INVENTORY_READ');
+const productWriteLimiter = createRateLimiter('PRODUCT_WRITE');
+
 router.use(protect);
 router.use(requireCompany);
+router.use(createRateLimiter('GENERAL_API'));
 router.param('id', validateObjectIds('id'));
 
 router.route('/')
-  .get(requirePermission('products.view'), getProducts)
-  .post(requirePermission('products.create'), validate(productSchemas.create), createProduct);
+  .get(readLimiter, requirePermission('products.view'), getProducts)
+  .post(productWriteLimiter, requirePermission('products.create'), validate(productSchemas.create), createProduct);
 
 router.route('/categories')
-  .get(requirePermission('products.view'), getProductCategories);
+  .get(readLimiter, requirePermission('products.view'), getProductCategories);
 
 router.route('/lookup')
-  .get(requirePermission('products.view'), lookupProductByCode);
+  .get(readLimiter, requirePermission('products.view'), lookupProductByCode);
 
 router.route('/bulk')
-  .post(requirePermission('products.create'), validate(productSchemas.bulkImport), createProductsBulk);
+  .post(productWriteLimiter, requirePermission('products.create'), validate(productSchemas.bulkImport), createProductsBulk);
 
 router.route('/:id/tracking-eligibility')
-  .get(requirePermission('products.view'), getTrackingEligibility);
+  .get(readLimiter, requirePermission('products.view'), getTrackingEligibility);
 
 router.route('/:id')
-  .get(requirePermission('products.view'), getProductById)
-  .put(requirePermission('products.update'), validate(productSchemas.update), updateProduct)
-  .delete(requirePermission('products.delete'), deleteProduct);
+  .get(readLimiter, requirePermission('products.view'), getProductById)
+  .put(productWriteLimiter, requirePermission('products.update'), validate(productSchemas.update), updateProduct)
+  .delete(productWriteLimiter, requirePermission('products.delete'), deleteProduct);
 
 module.exports = router;

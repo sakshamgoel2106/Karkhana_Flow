@@ -1,3 +1,4 @@
+const { operationChanged } = require('../sockets/events');
 const asyncHandler = require('express-async-handler');
 const mongoose = require('mongoose');
 const Operation = require('../models/Operation');
@@ -266,6 +267,7 @@ const createOperation = asyncHandler(async (req, res) => {
 
   const createdOperation = await operation.save();
   await invalidateByMutation(req, 'OPERATION_CREATED_OR_EDITED');
+  await operationChanged(req, createdOperation);
   res.status(201).json(createdOperation);
 });
 
@@ -396,6 +398,7 @@ const updateOperation = asyncHandler(async (req, res) => {
     throw new Error(`Operation in '${operation.status}' status cannot be edited.`);
   }
 
+  const previousWarehouses = [operation.sourceWarehouse, operation.destinationWarehouse];
   const nextDest = req.body.destinationWarehouse || operation.destinationWarehouse;
   const nextSrc = req.body.sourceWarehouse || operation.sourceWarehouse;
   const nextItems = req.body.items || operation.items;
@@ -457,6 +460,7 @@ const updateOperation = asyncHandler(async (req, res) => {
 
   await operation.save();
   await invalidateByMutation(req, 'OPERATION_CREATED_OR_EDITED');
+  await operationChanged(req, operation, false, previousWarehouses);
   res.json(operation);
 });
 
@@ -500,6 +504,7 @@ const validateOperationController = asyncHandler(async (req, res) => {
     if (operation?.purchaseOrder) {
       await invalidateByMutation(req, 'PO_CHANGED');
     }
+    await operationChanged(req, operation, true);
     res.json({ message: 'Operation validated successfully', operation });
   } catch (error) {
     if (!error.statusCode && error.name !== 'AppError') {
@@ -1084,6 +1089,7 @@ const approveOperation = asyncHandler(async (req, res) => {
   });
 
   await invalidateByMutation(req, 'OPERATION_CREATED_OR_EDITED');
+  await operationChanged(req, operation);
 
   res.json({ message: 'Operation approved', operation });
 });
@@ -1124,6 +1130,7 @@ const rejectOperation = asyncHandler(async (req, res) => {
   });
 
   await invalidateByMutation(req, 'OPERATION_CREATED_OR_EDITED');
+  await operationChanged(req, operation);
 
   res.json({ message: 'Operation rejected', operation });
 });
@@ -1383,6 +1390,7 @@ const createAndValidateReturn = asyncHandler(async (req, res) => {
       invalidateByMutation(req, 'STOCK_CHANGED'),
       invalidateByMutation(req, 'INVOICE_CHANGED'),
     ]);
+    await operationChanged(req, validatedReturn, true);
 
     res.status(201).json({
       message: returnDisposition === 'INSPECTION'

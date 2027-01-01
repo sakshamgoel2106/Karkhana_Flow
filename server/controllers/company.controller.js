@@ -1,3 +1,4 @@
+const { accessChanged } = require('../sockets/events');
 const asyncHandler = require('express-async-handler');
 const crypto = require('crypto');
 const mongoose = require('mongoose');
@@ -800,6 +801,7 @@ const updateMember = asyncHandler(async (req, res) => {
   }
 
   await invalidateByMutation(req, 'MEMBERSHIP_CHANGED');
+  await accessChanged(req, membership);
 
   res.json({ message: 'Member updated successfully.', membership: populated });
 });
@@ -842,6 +844,7 @@ const updateMemberRole = asyncHandler(async (req, res) => {
   }
 
   await invalidateByMutation(req, 'MEMBERSHIP_CHANGED');
+  await accessChanged(req, membership);
 
   res.json({ message: 'Member role updated', membership });
 });
@@ -887,6 +890,7 @@ const updateMemberWarehouses = asyncHandler(async (req, res) => {
   });
 
   await invalidateByMutation(req, 'MEMBERSHIP_CHANGED');
+  await accessChanged(req, membership);
 
   res.json({ message: 'Warehouse permissions updated', membership });
 });
@@ -928,6 +932,7 @@ const updateMemberStatus = asyncHandler(async (req, res) => {
   });
 
   await invalidateByMutation(req, 'MEMBERSHIP_CHANGED');
+  await accessChanged(req, membership);
 
   res.json({ message: `Member status updated to ${status}`, membership });
 });
@@ -960,6 +965,7 @@ const removeMember = asyncHandler(async (req, res) => {
 
   await membership.deleteOne();
   await invalidateByMutation(req, 'MEMBERSHIP_CHANGED');
+  await accessChanged(req, membership);
   res.json({ message: 'Member removed from company' });
 });
 
@@ -1564,6 +1570,7 @@ const approveMemberRemoval = asyncHandler(async (req, res) => {
   await membership.deleteOne();
 
   await invalidateByMutation(req, 'MEMBERSHIP_CHANGED');
+  await accessChanged(req, membership);
 
   res.json({ message: 'Team member removal approved and removed from active company workspace.' });
 });

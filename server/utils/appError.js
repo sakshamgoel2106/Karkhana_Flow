@@ -37,12 +37,13 @@ const FRACTIONAL_UOMS = new Set([
 ]);
 
 class AppError extends Error {
-  constructor(message, { statusCode = 400, code = 'BAD_REQUEST', fieldErrors = null, expose = true } = {}) {
+  constructor(message, { statusCode = 400, code = 'BAD_REQUEST', fieldErrors = null, retryAfter = null, expose = true } = {}) {
     super(message);
     this.name = 'AppError';
     this.statusCode = statusCode;
     this.code = code;
     this.fieldErrors = fieldErrors;
+    this.retryAfter = retryAfter;
     this.expose = expose;
     Error.captureStackTrace?.(this, AppError);
   }

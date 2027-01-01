@@ -4,6 +4,8 @@ import { useAuth } from '../../context/AuthContext';
 import { Eye, EyeOff, BarChart3, Boxes, Warehouse } from "lucide-react";
 import { GoogleLogin } from '@react-oauth/google';
 import { parseApiError, focusFirstError } from '../../lib/api';
+import { formatRateLimitMessage } from '../../lib/rateLimitHelper';
+import useRateLimitCooldown from '../../hooks/useRateLimitCooldown';
 
 const ROLES = [
   { value: 'WORKER', label: 'Worker', desc: 'Floor operations, receipts, deliveries & physical counts' },
@@ -21,6 +23,7 @@ export default function Register() {
   const [error, setError] = useState(null);
   const [fieldErrors, setFieldErrors] = useState({});
   const [loading, setLoading] = useState(false);
+  const { remainingSeconds: cooldownSeconds, isCoolingDown, startCooldown } = useRateLimitCooldown();
   const formContainerRef = useRef(null);
 
   const { register, googleLogin } = useAuth();
@@ -35,6 +38,9 @@ export default function Register() {
       navigate('/');
     } catch (err) {
       const parsed = parseApiError(err, { context: 'auth' });
+      if (parsed.isRateLimited && parsed.retryAfter) {
+        startCooldown(parsed.retryAfter);
+      }
       setError(parsed.message);
     } finally {
       setLoading(false);
@@ -63,6 +69,9 @@ export default function Register() {
       navigate('/');
     } catch (err) {
       const parsed = parseApiError(err, { context: 'auth' });
+      if (parsed.isRateLimited && parsed.retryAfter) {
+        startCooldown(parsed.retryAfter);
+      }
       setFieldErrors(parsed.fieldErrors || {});
       setError(parsed.message);
       focusFirstError(parsed.fieldErrors, formContainerRef);
@@ -98,10 +107,10 @@ export default function Register() {
           </div>
 
           {/* Error */}
-          {error && (
-            <div className="mb-5 flex items-start gap-2.5 rounded-2xl border border-red-200 bg-red-50/90 px-4 py-3 text-sm text-red-700">
+          {(error || isCoolingDown) && (
+            <div className="mb-5 flex items-start gap-2.5 rounded-2xl border border-red-200 bg-red-50/90 px-4 py-3 text-sm text-red-700" role="alert">
               <span className="mt-0.5 shrink-0">⚠</span>
-              <span>{error}</span>
+              <span>{isCoolingDown ? formatRateLimitMessage(cooldownSeconds, error) : error}</span>
             </div>
           )}
 
@@ -187,7 +196,7 @@ export default function Register() {
 
             <button
               type="submit"
-              disabled={loading}
+              disabled={loading || isCoolingDown}
               className="w-full flex h-11 items-center justify-center rounded-xl bg-brand-600 px-4 text-sm font-bold text-cream shadow-terracotta transition-all hover:bg-brand-700 focus:outline-none focus:ring-2 focus:ring-brand-500 focus:ring-offset-2 disabled:opacity-60 disabled:cursor-not-allowed"
             >
               {loading ? (
@@ -198,7 +207,7 @@ export default function Register() {
                   </svg>
                   Creating account…
                 </span>
-              ) : 'Create Account'}
+              ) : isCoolingDown ? `Try again in ${cooldownSeconds}s` : 'Create Account'}
             </button>
           </form>
 

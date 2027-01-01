@@ -22,61 +22,68 @@ const {
 } = require('../controllers/inventory.controller');
 const { protect, requireCompany } = require('../middleware/auth.middleware');
 const { requirePermission, requireOperationPermission } = require('../middleware/permission.middleware');
+const { createRateLimiter } = require('../middleware/rateLimit.middleware');
 const { validate, validateObjectIds } = require('../middleware/validate.middleware');
 const { inventorySchemas } = require('../validations/schemas');
 
+const readLimiter = createRateLimiter('INVENTORY_READ');
+const writeLimiter = createRateLimiter('INVENTORY_WRITE');
+const decisionLimiter = createRateLimiter('INVENTORY_DECISION');
+const exportLimiter = createRateLimiter('REPORT_EXPORT');
+
 router.use(protect);
 router.use(requireCompany);
+router.use(createRateLimiter('GENERAL_API'));
 router.param('id', validateObjectIds('id'));
 
 router.route('/operations')
-  .post(requireOperationPermission('create'), validate(inventorySchemas.createOperation), createOperation)
-  .get(requireOperationPermission('list'), getOperations);
+  .post(writeLimiter, requireOperationPermission('create'), validate(inventorySchemas.createOperation), createOperation)
+  .get(readLimiter, requireOperationPermission('list'), getOperations);
 
 router.route('/operations/:id')
-  .get(requireOperationPermission('view'), getOperationById)
-  .put(requireOperationPermission('update'), validate(inventorySchemas.updateOperation), updateOperation);
+  .get(readLimiter, requireOperationPermission('view'), getOperationById)
+  .put(writeLimiter, requireOperationPermission('update'), validate(inventorySchemas.updateOperation), updateOperation);
 
 router.route('/operations/:id/validate')
-  .post(requireOperationPermission('validate'), validateOperationController);
+  .post(decisionLimiter, requireOperationPermission('validate'), validateOperationController);
 
 router.route('/operations/:id/approve')
-  .put(requireOperationPermission('approve'), approveOperation);
+  .put(decisionLimiter, requireOperationPermission('approve'), approveOperation);
 
 router.route('/operations/:id/reject')
-  .put(requireOperationPermission('reject'), rejectOperation);
+  .put(decisionLimiter, requireOperationPermission('reject'), rejectOperation);
 
 router.route('/stock')
-  .get(requirePermission('inventory.view'), getStock);
+  .get(readLimiter, requirePermission('inventory.view'), getStock);
 
 router.route('/ledger')
-  .get(requirePermission('ledger.view'), getLedger);
+  .get(readLimiter, requirePermission('ledger.view'), getLedger);
 
 router.route('/serials')
-  .get(requirePermission('inventory.view'), getSerials);
+  .get(readLimiter, requirePermission('inventory.view'), getSerials);
 
 router.route('/serials/:serialNumber')
-  .get(requirePermission('inventory.view'), getSerialByNumber);
+  .get(readLimiter, requirePermission('inventory.view'), getSerialByNumber);
 
 router.route('/lots')
-  .get(requirePermission('inventory.view'), getLots);
+  .get(readLimiter, requirePermission('inventory.view'), getLots);
 
 router.route('/lots/fefo-suggest')
-  .get(requirePermission('inventory.view'), getFefoSuggestion);
+  .get(readLimiter, requirePermission('inventory.view'), getFefoSuggestion);
 
 router.route('/deliveries/:id/returnable')
-  .get(requirePermission('returns.view'), getDeliveryReturnable);
+  .get(readLimiter, requirePermission('returns.view'), getDeliveryReturnable);
 
 router.route('/returns')
-  .post(requirePermission('returns.create'), validate(inventorySchemas.createReturn), createAndValidateReturn);
+  .post(decisionLimiter, requirePermission('returns.create'), validate(inventorySchemas.createReturn), createAndValidateReturn);
 
 router.route('/aging')
-  .get(requirePermission('aging.view'), getStockAging);
+  .get(readLimiter, requirePermission('aging.view'), getStockAging);
 
 router.route('/valuation')
-  .get(requirePermission('valuation.view'), getValuation);
+  .get(readLimiter, requirePermission('valuation.view'), getValuation);
 
 router.route('/valuation/pdf')
-  .get(requirePermission('valuation.export'), getValuationPdf);
+  .get(exportLimiter, requirePermission('valuation.export'), getValuationPdf);
 
 module.exports = router;

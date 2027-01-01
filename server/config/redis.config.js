@@ -15,7 +15,7 @@ const REDIS_INTERNAL_DEFAULTS = Object.freeze({
   outageCooldownMs: 15000,
   keyPrefix: 'karkhana',
   cacheVersion: 'v1',
-  distributedRateLimitEnabled: false,
+  distributedRateLimitEnabled: true,
 });
 
 function parseBooleanEnv(rawValue, defaultValue = false) {
@@ -121,9 +121,8 @@ function getRedisConfig(env = process.env) {
     canUseRedis,
     isConfigValid,
     issues,
-    // REDIS_ENABLED acts as the master caching switch when valid
+    // REDIS_ENABLED acts as the master switch when valid
     cacheEnabled: canUseRedis,
-    // Keep distributed rate limiting disabled initially via internal configuration
     rateLimitEnabled: canUseRedis && REDIS_INTERNAL_DEFAULTS.distributedRateLimitEnabled,
     connection: {
       url: urlInfo.url || '',

@@ -1,12 +1,15 @@
 import React, { useState, useEffect } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
-import api from '../../lib/api';
+import api, { parseApiError } from '../../lib/api';
+import { formatRateLimitMessage } from '../../lib/rateLimitHelper';
+import useRateLimitCooldown from '../../hooks/useRateLimitCooldown';
 
 const ResetPassword = () => {
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [error, setError] = useState(null);
   const [loading, setLoading] = useState(false);
+  const { remainingSeconds: cooldownSeconds, isCoolingDown, startCooldown } = useRateLimitCooldown();
   
   const navigate = useNavigate();
   const location = useLocation();
@@ -35,7 +38,11 @@ const ResetPassword = () => {
       alert('Password reset successful. Please login.');
       navigate('/login');
     } catch (err) {
-      setError(err?.response?.data?.message || 'Failed to reset password');
+      const parsed = parseApiError(err, { context: 'auth', fallback: 'Failed to reset password' });
+      if (parsed.isRateLimited && parsed.retryAfter) {
+        startCooldown(parsed.retryAfter);
+      }
+      setError(parsed.message);
     } finally {
       setLoading(false);
     }
@@ -52,7 +59,11 @@ const ResetPassword = () => {
           <p className="mt-1 text-xs font-semibold text-brand-600">Inventory for shops, warehouses, workshops, and factories.</p>
         </div>
         <form className="mt-8 space-y-5" onSubmit={handleSubmit}>
-          {error && <div className="text-red-700 text-sm text-center bg-red-50 border border-red-200 p-3 rounded-2xl">{error}</div>}
+          {(error || isCoolingDown) && (
+            <div className="text-red-700 text-sm text-center bg-red-50 border border-red-200 p-3 rounded-2xl" role="alert">
+              {isCoolingDown ? formatRateLimitMessage(cooldownSeconds, error) : error}
+            </div>
+          )}
           <div className="space-y-3">
             <div>
               <input
@@ -81,10 +92,10 @@ const ResetPassword = () => {
           <div>
             <button
               type="submit"
-              disabled={loading}
+              disabled={loading || isCoolingDown}
               className="w-full flex justify-center py-3 px-4 border border-transparent text-sm font-bold rounded-xl text-cream bg-brand-600 hover:bg-brand-700 shadow-terracotta focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-brand-500 disabled:opacity-70 transition-all"
             >
-              {loading ? 'Resetting...' : 'Reset Password'}
+              {loading ? 'Resetting...' : isCoolingDown ? `Try again in ${cooldownSeconds}s` : 'Reset Password'}
             </button>
           </div>
         </form>

@@ -1,6 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import api from '../../lib/api';
+import api, { parseApiError } from '../../lib/api';
+import { formatRateLimitMessage } from '../../lib/rateLimitHelper';
+import useRateLimitCooldown from '../../hooks/useRateLimitCooldown';
 
 const ForgotPassword = () => {
   const [step, setStep] = useState(1);
@@ -10,6 +12,7 @@ const ForgotPassword = () => {
   const [error, setError] = useState(null);
   const [loading, setLoading] = useState(false);
   const [timer, setTimer] = useState(0);
+  const { remainingSeconds: cooldownSeconds, isCoolingDown, startCooldown } = useRateLimitCooldown();
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -31,7 +34,11 @@ const ForgotPassword = () => {
       setStep(2);
       setTimer(60);
     } catch (err) {
-      setError(err?.response?.data?.message || 'Failed to request reset');
+      const parsed = parseApiError(err, { context: 'auth', fallback: 'Failed to request reset' });
+      if (parsed.isRateLimited && parsed.retryAfter) {
+        startCooldown(parsed.retryAfter);
+      }
+      setError(parsed.message);
     } finally {
       setLoading(false);
     }
@@ -47,7 +54,11 @@ const ForgotPassword = () => {
       // Pass the resetToken to the ResetPassword route via state
       navigate('/reset-password', { state: { email, resetToken: res.data.resetToken } });
     } catch (err) {
-      setError(err?.response?.data?.message || 'Failed to verify OTP');
+      const parsed = parseApiError(err, { context: 'auth', fallback: 'Failed to verify OTP' });
+      if (parsed.isRateLimited && parsed.retryAfter) {
+        startCooldown(parsed.retryAfter);
+      }
+      setError(parsed.message);
     } finally {
       setLoading(false);
     }
@@ -69,7 +80,11 @@ const ForgotPassword = () => {
 
         {step === 1 ? (
           <form className="mt-8 space-y-5" onSubmit={handleRequestOtp}>
-            {error && <div className="text-red-700 text-sm text-center bg-red-50 border border-red-200 p-3 rounded-2xl">{error}</div>}
+            {(error || isCoolingDown) && (
+              <div className="text-red-700 text-sm text-center bg-red-50 border border-red-200 p-3 rounded-2xl" role="alert">
+                {isCoolingDown ? formatRateLimitMessage(cooldownSeconds, error) : error}
+              </div>
+            )}
             {message && <div className="text-emerald-700 text-sm text-center bg-emerald-50 border border-emerald-200 p-3 rounded-2xl">{message}</div>}
             <div>
               <input
@@ -85,16 +100,20 @@ const ForgotPassword = () => {
             <div>
               <button
                 type="submit"
-                disabled={loading}
+                disabled={loading || isCoolingDown}
                 className="w-full flex justify-center py-3 px-4 border border-transparent text-sm font-bold rounded-xl text-cream bg-brand-600 hover:bg-brand-700 shadow-terracotta focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-brand-500 disabled:opacity-70 transition-all"
               >
-                {loading ? 'Sending...' : 'Send OTP'}
+                {loading ? 'Sending...' : isCoolingDown ? `Try again in ${cooldownSeconds}s` : 'Send OTP'}
               </button>
             </div>
           </form>
         ) : (
           <form className="mt-8 space-y-5" onSubmit={handleVerifyOtp}>
-            {error && <div className="text-red-700 text-sm text-center bg-red-50 border border-red-200 p-3 rounded-2xl">{error}</div>}
+            {(error || isCoolingDown) && (
+              <div className="text-red-700 text-sm text-center bg-red-50 border border-red-200 p-3 rounded-2xl" role="alert">
+                {isCoolingDown ? formatRateLimitMessage(cooldownSeconds, error) : error}
+              </div>
+            )}
             {message && <div className="text-emerald-700 text-sm text-center bg-emerald-50 border border-emerald-200 p-3 rounded-2xl">{message}</div>}
             <div>
               <input
@@ -111,19 +130,19 @@ const ForgotPassword = () => {
             <div className="space-y-3">
               <button
                 type="submit"
-                disabled={loading || otp.length < 6}
+                disabled={loading || isCoolingDown || otp.length < 6}
                 className="w-full flex justify-center py-3 px-4 border border-transparent text-sm font-bold rounded-xl text-cream bg-brand-600 hover:bg-brand-700 shadow-terracotta focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-brand-500 disabled:opacity-70 transition-all"
               >
-                {loading ? 'Verifying...' : 'Verify OTP'}
+                {loading ? 'Verifying...' : isCoolingDown ? `Try again in ${cooldownSeconds}s` : 'Verify OTP'}
               </button>
 
               <button
                 type="button"
                 onClick={handleRequestOtp}
-                disabled={timer > 0 || loading}
+                disabled={timer > 0 || loading || isCoolingDown}
                 className="w-full flex justify-center py-2.5 px-4 border border-espresso-200 text-sm font-semibold rounded-xl text-espresso-700 bg-white hover:bg-espresso-50 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-brand-500 disabled:opacity-50 transition-colors"
               >
-                {timer > 0 ? `Resend OTP in ${timer}s` : 'Resend OTP'}
+                {isCoolingDown ? `Rate limited (${cooldownSeconds}s)` : timer > 0 ? `Resend OTP in ${timer}s` : 'Resend OTP'}
               </button>
             </div>
           </form>

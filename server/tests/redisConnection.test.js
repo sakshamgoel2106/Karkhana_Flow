@@ -133,7 +133,7 @@ describe('Redis Configuration (REDIS_ENABLED & REDIS_URL) & Connection Manager',
     const validProd = getRedisConfig();
     expect(validProd.isConfigValid).toBe(true);
     expect(validProd.cacheEnabled).toBe(true);
-    expect(validProd.rateLimitEnabled).toBe(false);
+    expect(validProd.rateLimitEnabled).toBe(true);
     expect(validProd.connection.tls.rejectUnauthorized).toBe(true);
   });
 

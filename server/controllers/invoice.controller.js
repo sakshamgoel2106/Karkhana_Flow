@@ -1,3 +1,4 @@
+const { operationChanged } = require('../sockets/events');
 const asyncHandler = require('express-async-handler');
 const mongoose = require('mongoose');
 const Invoice = require('../models/Invoice');
@@ -701,6 +702,9 @@ const createInvoice = asyncHandler(async (req, res) => {
     deductStock && sourceWarehouse ? invalidateByMutation(req, 'STOCK_CHANGED') : Promise.resolve(),
     requestedStatus === 'PAID' ? invalidateByMutation(req, 'PAYMENT_CHANGED') : Promise.resolve(),
   ]);
+  if (deductStock && sourceWarehouse) {
+    await operationChanged(req, { type: 'DELIVERY', sourceWarehouse }, true);
+  }
   res.status(201).json(sanitizeInvoiceForViewer(populatedInvoice, hasPermission(req, 'payments.view')));
 });
 
@@ -746,7 +750,8 @@ const createInvoiceFromDelivery = asyncHandler(async (req, res) => {
       }
 
       // If still DRAFT and requested, deduct inventory ONCE atomically
-      if (operation.status === 'DRAFT' && shouldDispatch) {
+      const wasDraft = operation.status === 'DRAFT';
+      if (wasDraft && shouldDispatch) {
         await validateOperation(operation._id, userId, userRole, { session });
       }
 
@@ -880,7 +885,7 @@ const createInvoiceFromDelivery = asyncHandler(async (req, res) => {
         { session }
       );
 
-      return { savedInvoice };
+      return { savedInvoice, dispatchedGoods: wasDraft && shouldDispatch, sourceWarehouse: operation.sourceWarehouse?._id || operation.sourceWarehouse };
     });
   } catch (dispatchErr) {
     if (!dispatchErr.statusCode && dispatchErr.name !== 'AppError') dispatchErr.statusCode = 400;
@@ -896,6 +901,9 @@ const createInvoiceFromDelivery = asyncHandler(async (req, res) => {
     invalidateByMutation(req, 'INVOICE_CHANGED'),
     shouldDispatch ? invalidateByMutation(req, 'STOCK_CHANGED') : Promise.resolve(),
   ]);
+  if (txOutcome.dispatchedGoods && txOutcome.sourceWarehouse) {
+    await operationChanged(req, { type: 'DELIVERY', sourceWarehouse: txOutcome.sourceWarehouse }, true);
+  }
   res.status(201).json(sanitizeInvoiceForViewer(populatedInvoice, hasPermission(req, 'payments.view')));
 });
 
