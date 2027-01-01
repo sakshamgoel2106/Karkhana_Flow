@@ -10,9 +10,9 @@ export function SocketProvider({ children }) {
   const { user, company, membership, switchingCompany, retrySession, permissions } = useAuth();
   const [revision, setRevision] = useState(initial);
   const companyId = company?._id;
-  const token = localStorage.getItem('token');
+  const userId = user?._id ? String(user._id) : null;
   const identity = JSON.stringify([
-    user?._id,
+    userId,
     companyId,
     membership?._id,
     membership?.role,
@@ -22,7 +22,7 @@ export function SocketProvider({ children }) {
   ]);
 
   useEffect(() => {
-    if (import.meta.env.VITE_SOCKET_ENABLED !== 'true' || !token || !companyId || switchingCompany) {
+    if (import.meta.env.VITE_SOCKET_ENABLED !== 'true' || !userId || !companyId || switchingCompany) {
       return undefined;
     }
 
@@ -31,14 +31,14 @@ export function SocketProvider({ children }) {
     let timer;
     let retry;
 
-    const current = () =>
-      alive && token === localStorage.getItem('token') && companyId === getActiveCompanyId();
+    const current = () => alive && Boolean(userId) && companyId === getActiveCompanyId();
 
     const socket = io(new URL(api.defaults.baseURL, window.location.origin).origin, {
       transports: ['websocket'],
       autoConnect: false,
       forceNew: true,
-      auth: { companyId, token },
+      withCredentials: true,
+      auth: { companyId },
       reconnectionDelayMax: 10000,
       timeout: 8000,
     });
@@ -121,7 +121,7 @@ export function SocketProvider({ children }) {
       socket.off();
       socket.disconnect();
     };
-  }, [identity, companyId, switchingCompany, token, retrySession]);
+  }, [identity, userId, companyId, switchingCompany, retrySession]);
 
   return (
     <Revisions.Provider key={identity} value={revision}>

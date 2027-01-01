@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Clock, Box, AlertTriangle, ShieldCheck, Filter, ChevronRight } from 'lucide-react';
+import { Clock, Box } from 'lucide-react';
 import api from '../lib/api';
 import FeatureGuide from '../components/FeatureGuide';
 

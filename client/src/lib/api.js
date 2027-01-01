@@ -33,16 +33,29 @@ export function getUserAvatarUrl(user) {
 const api = axios.create({
   baseURL: apiBase,
   timeout: 15000,
+  withCredentials: true,
 });
 
-// Interceptor to attach JWT token and tab-isolated active company header
-api.interceptors.request.use((config) => {
-  const token = localStorage.getItem('token');
-  if (token) {
-    config.headers.Authorization = `Bearer ${token}`;
+// Remove any legacy token left in localStorage by older builds
+export function clearLegacyAuthToken() {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage?.getItem('token')) {
+      window.localStorage.removeItem('token');
+    }
+  } catch {
+    // Ignore storage access errors
   }
+}
+
+clearLegacyAuthToken();
+
+// Attach CSRF non-simple header, cookie-transport marker, and per-tab company header
+api.interceptors.request.use((config) => {
+  config.headers = config.headers || {};
+  config.headers['X-Requested-With'] = 'KarkhanaFlow';
+  config.headers['X-Auth-Transport'] = 'cookie';
+
   const hasExplicitHeader =
-    config.headers &&
     Object.prototype.hasOwnProperty.call(config.headers, 'x-company-id') &&
     config.headers['x-company-id'];
   if (!hasExplicitHeader) {
@@ -59,7 +72,7 @@ api.interceptors.response.use(
   (response) => response,
   async (error) => {
     const url = String(error?.config?.url || '');
-    const isAuthEndpoint = /\/auth\/(login|register|invite-login|google|forgot-password|verify-otp|reset-password|me)\b/.test(url);
+    const isAuthEndpoint = /\/auth\/(login|register|invite-login|google|forgot-password|verify-otp|reset-password|logout|me)\b/.test(url);
     const parsed = parseApiError(error);
     error.parsedError = parsed;
 
@@ -92,7 +105,6 @@ api.interceptors.response.use(
     if (
       parsed.isAuthInvalid &&
       !isAuthEndpoint &&
-      localStorage.getItem('token') &&
       typeof window !== 'undefined'
     ) {
       window.dispatchEvent(new CustomEvent('kf:session-expired', { detail: parsed }));

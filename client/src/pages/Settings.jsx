@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   Building2, MapPin, Receipt, Landmark, Boxes, Globe, Save, RotateCcw,
-  Eye, X, ShieldAlert, CheckCircle2, AlertTriangle, Mail, Lock
+  Eye, X, CheckCircle2, AlertTriangle, Mail, Lock
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useAuth } from '../context/AuthContext';

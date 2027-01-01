@@ -8,14 +8,19 @@ const { OAuth2Client } = require('google-auth-library');
 const { getJwtSecret } = require('../config/env');
 const { AppError } = require('../utils/appError');
 const { sanitizeCompanyForViewer } = require('../utils/companySanitizer');
-const { storeValidatedMediaAsset } = require('../services/mediaStorage.service');
 const { validateIndianMobile } = require('../utils/indianTaxAndValidation');
+const {
+  JWT_EXPIRES_IN,
+  setAuthCookie,
+  clearAuthCookie,
+  buildAuthResponsePayload,
+} = require('../utils/authCookie');
 
 const client = new OAuth2Client(process.env.GOOGLE_CLIENT_ID);
 
 const generateToken = (id, tokenVersion = 0) => {
   return jwt.sign({ id, tv: tokenVersion }, getJwtSecret(), {
-    expiresIn: '30d',
+    expiresIn: JWT_EXPIRES_IN,
   });
 };
 
@@ -53,13 +58,20 @@ const register = asyncHandler(async (req, res) => {
   });
 
   if (user) {
-    res.status(201).json({
-      _id: user.id,
-      name: user.name,
-      email: user.email,
-      role: user.role,
-      token: generateToken(user._id, user.tokenVersion ?? 0),
-    });
+    const token = generateToken(user._id, user.tokenVersion ?? 0);
+    setAuthCookie(res, req, token);
+    res.status(201).json(
+      buildAuthResponsePayload(
+        req,
+        {
+          _id: user.id,
+          name: user.name,
+          email: user.email,
+          role: user.role,
+        },
+        token
+      )
+    );
   } else {
     res.status(400);
     throw new Error('Invalid user data');
@@ -74,15 +86,22 @@ const login = asyncHandler(async (req, res) => {
   if (user && (await user.matchPassword(password))) {
     user.lastLoginAt = new Date();
     await user.save({ validateBeforeSave: false });
-    res.json({
-      _id: user.id,
-      name: user.name,
-      displayName: user.displayName || '',
-      email: user.email,
-      avatarUrl: user.avatarUrl || '',
-      role: user.role,
-      token: generateToken(user._id, user.tokenVersion ?? 0),
-    });
+    const token = generateToken(user._id, user.tokenVersion ?? 0);
+    setAuthCookie(res, req, token);
+    res.json(
+      buildAuthResponsePayload(
+        req,
+        {
+          _id: user.id,
+          name: user.name,
+          displayName: user.displayName || '',
+          email: user.email,
+          avatarUrl: user.avatarUrl || '',
+          role: user.role,
+        },
+        token
+      )
+    );
   } else {
     throw new AppError('Email or password is incorrect.', {
       statusCode: 401,
@@ -387,13 +406,20 @@ const googleAuth = asyncHandler(async (req, res) => {
     });
   }
 
-  res.json({
-    _id: user.id,
-    name: user.name,
-    email: user.email,
-    role: user.role,
-    token: generateToken(user._id),
-  });
+  const token = generateToken(user._id, user.tokenVersion ?? 0);
+  setAuthCookie(res, req, token);
+  res.json(
+    buildAuthResponsePayload(
+      req,
+      {
+        _id: user.id,
+        name: user.name,
+        email: user.email,
+        role: user.role,
+      },
+      token
+    )
+  );
 });
 
 // @desc    Update user personal profile details & personal preferences (never alters company roles)
@@ -522,55 +548,6 @@ const updateProfile = asyncHandler(async (req, res) => {
   });
 });
 
-// @desc    Upload/replace user profile avatar image
-// @route   POST /api/v1/auth/profile/avatar
-// @access  Private
-const uploadAvatar = asyncHandler(async (req, res) => {
-  const user = await User.findById(req.user._id);
-  if (!user) {
-    throw new AppError('User not found.', { statusCode: 404, code: 'USER_NOT_FOUND' });
-  }
-
-  const stored = await storeValidatedMediaAsset({
-    companyId: null,
-    userId: user._id,
-    kind: 'USER_AVATAR',
-    fileName: req.file?.originalname || req.body?.fileName || 'avatar.png',
-    fileBuffer: req.file?.buffer || null,
-    dataUrl: req.body?.dataUrl,
-    dataBase64: req.body?.dataBase64,
-    mimeType: req.file?.mimetype || req.body?.mimeType,
-  });
-
-  user.avatarUrl = stored.url;
-  user.avatarAssetId = stored.assetId;
-  await user.save({ validateBeforeSave: false });
-
-  res.json({
-    message: 'Profile picture updated successfully.',
-    avatarUrl: stored.url,
-    asset: stored,
-  });
-});
-
-// @desc    Remove user profile avatar image
-// @route   DELETE /api/v1/auth/profile/avatar
-// @access  Private
-const removeAvatar = asyncHandler(async (req, res) => {
-  const user = await User.findById(req.user._id);
-  if (!user) {
-    throw new AppError('User not found.', { statusCode: 404, code: 'USER_NOT_FOUND' });
-  }
-  user.avatarUrl = '';
-  user.avatarAssetId = null;
-  await user.save({ validateBeforeSave: false });
-
-  res.json({
-    message: 'Profile picture removed.',
-    avatarUrl: '',
-  });
-});
-
 // @desc    Change password
 // @route   PUT /api/v1/auth/password
 // @access  Private
@@ -615,12 +592,26 @@ const updatePassword = asyncHandler(async (req, res) => {
   await user.save();
 
   const refreshedToken = generateToken(user._id, user.tokenVersion);
+  setAuthCookie(res, req, refreshedToken);
 
-  res.json({
-    message: 'Password updated successfully.',
-    passwordChangedAt: user.passwordChangedAt,
-    token: refreshedToken,
-  });
+  res.json(
+    buildAuthResponsePayload(
+      req,
+      {
+        message: 'Password updated successfully.',
+        passwordChangedAt: user.passwordChangedAt,
+      },
+      refreshedToken
+    )
+  );
+});
+
+// @desc    Sign out the current browser session by clearing the HttpOnly cookie
+// @route   POST /api/v1/auth/logout
+// @access  Public
+const logout = asyncHandler(async (req, res) => {
+  clearAuthCookie(res, req);
+  res.json({ message: 'Signed out successfully.' });
 });
 
 // @desc    Revoke all existing sessions for the current user
@@ -633,6 +624,7 @@ const logoutAllSessions = asyncHandler(async (req, res) => {
   }
   user.tokenVersion = (user.tokenVersion || 0) + 1;
   await user.save({ validateBeforeSave: false });
+  clearAuthCookie(res, req);
   res.json({ message: 'Signed out from all active sessions.' });
 });
 
@@ -795,21 +787,29 @@ const inviteLogin = asyncHandler(async (req, res) => {
   });
 
   const company = await Company.findById(claimedInvitation.companyId);
+  const authJwt = generateToken(user._id, user.tokenVersion ?? 0);
+  setAuthCookie(res, req, authJwt);
 
-  res.status(200).json({
-    _id: user._id,
-    name: user.name,
-    email: user.email,
-    role: membership.role,
-    token: generateToken(user._id, user.tokenVersion ?? 0),
-    company,
-    membership
-  });
+  res.status(200).json(
+    buildAuthResponsePayload(
+      req,
+      {
+        _id: user._id,
+        name: user.name,
+        email: user.email,
+        role: membership.role,
+        company,
+        membership,
+      },
+      authJwt
+    )
+  );
 });
 
 module.exports = {
   register,
   login,
+  logout,
   inviteLogin,
   getMe,
   forgotPassword,
@@ -817,8 +817,6 @@ module.exports = {
   resetPassword,
   googleAuth,
   updateProfile,
-  uploadAvatar,
-  removeAvatar,
   updatePassword,
   logoutAllSessions
 };

@@ -88,17 +88,6 @@ const Invoices = ({ defaultView = 'invoices' }) => {
   const [selectedReceipt, setSelectedReceipt] = useState(null);
   const [showReceiptModal, setShowReceiptModal] = useState(false);
 
-  useEffect(() => {
-    fetchInvoices();
-    fetchStats();
-    fetchWarehouses();
-  }, [statusFilter, warehouseFilter]);
-
-  useEffect(() => {
-    if (activeView === 'payments' && canViewPayments) fetchPayments();
-    if (activeView === 'returns' && canViewReturns) fetchReturns();
-  }, [activeView, paymentMethodFilter, canViewPayments, canViewReturns]);
-
   const fetchWarehouses = async () => {
     try {
       const res = await api.get('/warehouses');
@@ -159,6 +148,17 @@ const Invoices = ({ defaultView = 'invoices' }) => {
       // silent
     }
   };
+
+  useEffect(() => {
+    fetchInvoices();
+    fetchStats();
+    fetchWarehouses();
+  }, [statusFilter, warehouseFilter]);
+
+  useEffect(() => {
+    if (activeView === 'payments' && canViewPayments) fetchPayments();
+    if (activeView === 'returns' && canViewReturns) fetchReturns();
+  }, [activeView, paymentMethodFilter, canViewPayments, canViewReturns]);
 
   const handleRunReconciliationCheck = async () => {
     try {

@@ -42,9 +42,6 @@ const InvoiceDetailModal = ({ isOpen, onClose, invoice: initialInvoice, onPaymen
 
   const fin = getInvoiceFinancialSummary(invoice);
   const remainingDue = fin.outstandingAmount;
-  const isPaid = fin.isFullyPaid;
-  const isCancelled = fin.isCancelled;
-  const isDraft = fin.isDraft;
   const canCollectPayment = canCreatePayment && fin.canCollectPayment;
 
   const handlePrint = () => {

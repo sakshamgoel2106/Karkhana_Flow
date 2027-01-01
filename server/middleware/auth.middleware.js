@@ -7,21 +7,71 @@ const tenantStorage = require('../utils/tenantStorage');
 const { getJwtSecret } = require('../config/env');
 const { AppError } = require('../utils/appError');
 const { normalizeRole } = require('../utils/permissionService');
+const { extractAuthCookieToken } = require('../utils/authCookie');
+
+const MUTATING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+
+function assertCookieCsrf(req) {
+  if (!MUTATING_METHODS.has(String(req.method || 'GET').toUpperCase())) {
+    return;
+  }
+
+  const requestedWith = String(req.headers?.['x-requested-with'] || '').trim();
+  if (!requestedWith) {
+    throw new AppError('Security verification failed for cookie session. Please refresh and try again.', {
+      statusCode: 403,
+      code: 'CSRF_VALIDATION_FAILED',
+    });
+  }
+
+  const rawOrigin = req.headers?.origin || req.headers?.referer;
+  const allowlistFn = req.app?.locals?.allowedOrigins;
+  if (rawOrigin && typeof allowlistFn === 'function') {
+    let requestOrigin = '';
+    try {
+      requestOrigin = new URL(String(rawOrigin)).origin;
+    } catch {
+      requestOrigin = '';
+    }
+    const allowed = allowlistFn();
+    if (!requestOrigin || (Array.isArray(allowed) && allowed.length > 0 && !allowed.includes(requestOrigin))) {
+      throw new AppError('Request origin not allowed for cookie session.', {
+        statusCode: 403,
+        code: 'CSRF_ORIGIN_DENIED',
+      });
+    }
+  }
+}
 
 const protect = asyncHandler(async (req, res, next) => {
-  let token;
+  let token = '';
+  let authSource = null;
 
   if (
     req.headers.authorization &&
     req.headers.authorization.startsWith('Bearer')
   ) {
     token = req.headers.authorization.split(' ')[1];
+    authSource = 'bearer';
     if (!token || token === 'null' || token === 'undefined') {
       throw new AppError('Please sign in to continue.', {
         statusCode: 401,
         code: 'UNAUTHORIZED',
       });
     }
+  } else {
+    const cookieToken = extractAuthCookieToken(req);
+    if (cookieToken) {
+      token = cookieToken;
+      authSource = 'cookie';
+    }
+  }
+
+  if (token) {
+    if (authSource === 'cookie') {
+      assertCookieCsrf(req);
+    }
+    req.authSource = authSource;
 
     // Distinguish server JWT configuration failure (500 SERVER_CONFIG_ERROR) from user token failure (401)
     const jwtSecret = getJwtSecret();

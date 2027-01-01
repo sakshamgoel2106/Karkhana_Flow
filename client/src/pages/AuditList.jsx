@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
-import { ClipboardCheck, Plus, Eye, Edit, Box, Clock, CheckCircle2, AlertTriangle } from 'lucide-react';
+import { ClipboardCheck, Plus, Eye, Edit } from 'lucide-react';
 import api, { parseApiError } from '../lib/api';
 import { usePermissions } from '../hooks/usePermissions';
 import FeatureGuide from '../components/FeatureGuide';

@@ -12,7 +12,6 @@ import {
   Clock, 
   User, 
   Building2, 
-  Package, 
   Hash, 
   RefreshCw 
 } from 'lucide-react';
@@ -32,7 +31,7 @@ const StockLedger = () => {
       const res = await api.get('/inventory/ledger');
       setLedger(res.data || []);
       setError(null);
-    } catch (err) {
+    } catch {
       setError('Failed to load stock ledger transactions');
     } finally {
       setLoading(false);

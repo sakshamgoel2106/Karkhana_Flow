@@ -28,6 +28,7 @@ const uploadLimiter = createRateLimiter('FILE_UPLOAD');
 
 router.post('/register', registerLimiter, validate(authSchemas.register), authController.register);
 router.post('/login', loginIpLimiter, loginLimiter, validate(authSchemas.login), authController.login);
+router.post('/logout', authController.logout);
 router.post('/invite-login', loginIpLimiter, loginLimiter, validate(authSchemas.inviteLogin), authController.inviteLogin);
 router.post('/forgot-password', forgotPasswordIpLimiter, forgotPasswordLimiter, validate(authSchemas.forgotPassword), authController.forgotPassword);
 router.post('/verify-otp', otpVerifyIpLimiter, otpVerifyLimiter, validate(authSchemas.verifyOtp), authController.verifyOTP);

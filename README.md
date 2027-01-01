@@ -1,347 +1,79 @@
 # KarkhanaFlow
 
-> **Inventory, Purchasing, Sales & GST Billing for shops, warehouses, distributors, and wholesalers.**
+> **Inventory for shops, warehouses, workshops, and factories.**
 
-KarkhanaFlow is a multi-location inventory, warehouse, purchasing, sales, and billing management platform for shops, distributors, wholesalers, and warehouses. It combines a full-stack MERN architecture with deterministic operational and financial workflows including goods receipts, purchase orders, GST deliveries & tax invoices, customer returns, stock transfers & approvals, stock counting, serial & lot/expiry (FEFO) tracking, custody-aware stock aging, and FIFO-based inventory valuation.
+**KarkhanaFlow** is a multi-company, multi-warehouse inventory, purchasing, sales, and GST billing platform built on the MERN stack. It connects real-time warehouse custody with ACID-transactional stock movements, FIFO valuation, commercial invoicing, role-based access control (RBAC), Redis Cloud performance caching, distributed rate limiting, ImageKit media management, and Socket.IO live workspace updates.
 
-> *Project origin:* KarkhanaFlow began as **StockSense** during a hackathon and has evolved into a focused, multi-tenant inventory and billing platform while preserving existing data and API compatibility.
+## Core Capabilities
 
-This project is designed for real-world retail, wholesale, distribution, and warehouse operations where inventory accuracy and clean billing are the primary workflow.
+### Inventory, Traceability & Valuation
+- **Multi-Warehouse Control:** Manage active, inactive, and archived warehouses (`WH-<STATE>-XXX` auto-codes), structured addresses, transit defaults, and warehouse-scoped worker visibility.
+- **Transactional Stock Engine:** All stock-changing workflows (receipts, deliveries, inter-warehouse transfers, adjustments, physical count variance approvals, invoice dispatches, purchase receipts, customer returns) commit balances, FIFO layers, ledgers, and statuses inside MongoDB ACID transactions.
+- **Product Catalog, Variants & Barcodes:** SKU/barcode lookup, size/colour variant attributes, company-scoped categories, spreadsheet bulk import (`xlsx`), and safe tracking-mode eligibility checks.
+- **Lot/Batch (FEFO) & Individual Serial Tracking:** Supplier lot & expiry capture with earliest-expiry FEFO picking suggestions (separate from FIFO accounting valuation), plus unique per-unit serial tracking across receipts, transfers, deliveries, and customer returns (`SELLABLE` vs `INSPECTION`).
+- **FIFO Valuation & Custody Aging:** Warehouse-level and company-wide FIFO asset valuation (`0–30`, `31–60`, `61–90`, `90+` day age buckets) with downloadable valuation PDFs and full immutable stock ledger trails.
+- **Physical Stock Counting & Transfer Approvals:** Blind stock counts separating floor counting from Manager/Admin variance approval, plus configurable approval gates for inter-warehouse transfers and adjustments.
 
-## Why KarkhanaFlow exists
+### Purchasing, Sales & GST Billing
+- **Suppliers & Purchase Orders:** Company-scoped suppliers (`SUP-XXXX` auto-codes, GSTIN validation, payment terms) and PO lifecycles (`DRAFT` → `APPROVED` → `PARTIALLY_RECEIVED` / `COMPLETED` / `CANCELLED`) linked directly to goods receipts.
+- **Sales Deliveries, GST Tax Invoices & Payments:** Direct or delivery-linked GST invoices (`CGST`, `SGST`/`UTGST`, `IGST`, HSN grouping, FY sequential counters), offline UPI QR codes, printable invoice & receipt PDFs, idempotent full/partial payment recording, and Excel exports.
 
-Most basic stock tools separate billing from real warehouse custody. KarkhanaFlow gives teams a single operational layer for:
-
-- managing warehouses and team access across locations
-- tracking stock movement in real time with atomic ledger entries
-- managing suppliers, purchase orders, and partial/complete goods receipts
-- handling deliveries, GST tax invoices, payments, and customer returns
-- preserving accurate financial inventory values with FIFO cost layers
-- enabling physical stock counting, approvals, and inter-warehouse transfer governance
-
-This makes it useful not only for warehouse teams but also for operations managers, finance teams, and leadership who need visibility over both stock health and business risk.
-
----
-
-## Core value proposition / USP
-
-### 1. Multi-warehouse operational control
-The system is built around a multi-hub network model. Businesses can manage multiple warehouses, assign them to teams, restrict user visibility by warehouse, and run stock movement across the network without losing control over permissions or accountability.
-
-### 2. Multi-tenant company architecture
-Each company operates in its own isolated workspace. The backend applies a tenant-aware plugin that scopes data by company and ownership, which helps enforce business separation and privacy for teams managing multiple organizations or entities.
-
-### 3. Supplier & Purchase Order management
-Manage company-scoped suppliers (`SUP-*` auto-codes, structured addresses, payment terms, GSTIN verification) and purchase orders with lifecycle transitions (`DRAFT` -> `APPROVED` -> `PARTIALLY_RECEIVED` / `COMPLETED` / `CANCELLED`), partial receipts, and automatic stock ledger links.
-
-### 4. Sales, Deliveries, GST Tax Invoices & Payments
-Issue deliveries directly or alongside GST-compliant Tax Invoices (`CGST`, `SGST`/`UTGST`, `IGST`, HSN grouping, offline UPI QR code, printable vector PDFs), track partial/full payments with atomic concurrency guards, and process customer returns into sellable stock or inspection hold.
-
-### 5. FIFO-based stock aging and valuation
-The system tracks stock layers by receipt and age, allowing it to calculate inventory value using remaining quantity and unit cost. This improves financial reporting and helps managers understand what is aging, what is moving, and what is at risk of slow turnover.
-
-### 6. Stock Counting & Transfer governance
-For inter-warehouse transfers, workflows support pending, approved, and rejected states before stock moves. Physical stock counting separates floor counting from Manager/Admin variance approval and ledger adjustments.
-
-### 7. Traceable inventory ledger
-Every validated movement (receipts, deliveries, transfers, adjustments, stock count variance adjustments, and customer returns) writes an immutable double-entry stock ledger row with historical compatibility preserved for existing records.
+### Multi-Tenancy, Security & Platform Infrastructure
+- **Company Isolation & Granular RBAC:** Global Mongoose multi-tenancy plugin + `AsyncLocalStorage` company context, explicit per-tab workspace switching (`x-company-id` verified against active `Membership`), `COMPANY_ADMIN` / `MANAGER` / `WORKER` roles, centralized permission catalog, and warehouse-level restrictions.
+- **HttpOnly Cookie Auth + CSRF & Session Security:** JWT (`7d`) stored in `HttpOnly` `kf_auth` cookies (`SameSite=Lax` locally, `SameSite=None; Secure` over HTTPS), `X-Requested-With` + origin CSRF enforcement on cookie mutations, `tokenVersion` + `passwordChangedAt` invalidation, Google OAuth, OTP password resets, single-use admin invite codes, and per-tab multi-tab logout sync via `BroadcastChannel`.
+- **Redis Cloud Caching (`ioredis`):** Optional cache-aside acceleration using `O(1)` generation-token invalidation (`SET NX EX`), stampede coalescing, tenant/RBAC-scoped hashed keys, and seamless MongoDB fallback on Redis outages.
+- **Distributed Rate Limiting:** Atomic Redis `TIME` Lua sliding-window limiters across global IP, auth/OTP, uploads (before Multer), PDF exports, writes, and Socket.IO connections/events (`Retry-After`, `RateLimit-*`, bounded in-memory fallback, and frontend countdown UX).
+- **Live Warehouse Updates (Socket.IO):** Real-time stock & operation workspace refreshes with optional `@socket.io/redis-adapter` pub/sub relay and live RBAC re-verification.
+- **Cloud Media Storage (ImageKit.io):** Validated Multer + Sharp processing for company logos and user avatars stored securely in ImageKit.
 
 ---
 
-## What this project delivers
+## Tech Stack
 
-KarkhanaFlow is built as a reliable inventory, purchasing, sales, and billing platform with clear business and operational goals:
-
-- keep warehouse stock balances accurate in real time
-- prevent unauthorized stock movements with role-based permissions
-- strengthen stock traceability and ledger accountability
-- support physical stock counting and variance reconciliation
-- connect purchasing, warehouse custody, and GST billing cleanly
-- keep company and warehouse access strictly isolated
+| Layer | Technologies |
+| :--- | :--- |
+| **Frontend** | React 19, Vite 8, React Router 7, Tailwind CSS 3, Axios, Recharts, Lucide React, Socket.IO Client, SheetJS (`xlsx`), React Hot Toast |
+| **Backend** | Node.js, Express 4, MongoDB & Mongoose 8, Redis Cloud (`ioredis`), Socket.IO 4, Joi, Helmet, Multer, Sharp, ImageKit SDK, Nodemailer |
+| **Testing & Linting** | Jest 29, Supertest, `mongodb-memory-server` (`MongoMemoryReplSet`), Node `--test`, `oxlint` |
 
 ---
 
-## Main features
-
-### 1. Company onboarding and account setup
-Users can either:
-
-- create a company workspace as the admin
-- join an existing company through an invite token
-
-The platform then sets appropriate roles and permissions automatically. This makes onboarding faster and safer for enterprise teams.
-
-### 2. Roles and access control
-The system supports company-based roles such as:
-
-- COMPANY_ADMIN
-- MANAGER
-- WORKER
-
-It also supports warehouse-specific access restrictions, so a worker can be limited to certain hub responsibilities while managers and admins retain broader visibility.
-
-### 3. Product catalog management
-Each product includes:
-
-- name and SKU
-- category and description
-- cost price and pricing metadata
-- reorder level threshold and low-stock alert point
-- active/archive lifecycle status
-
-This provides the master data foundation for purchasing, sales, stock counting, and valuation.
-
-### 4. Warehouse management
-Each warehouse stores:
-
-- warehouse code and name
-- geographic location
-- transfer costs and transit times
-- active, inactive, and archived lifecycle states
-
-### 5. Stock overview and real-time balance visibility
-The system tracks stock balances by product and warehouse, showing:
-
-- on-hand quantity
-- available stock (respecting any legacy committed holds until reconciled)
-- inspection hold quantity and warehouse distribution
-
-This gives operations teams a live view of where inventory is sitting and what is actually available for dispatch.
-
-### 6. Receipt operations
-Receipts represent inbound stock additions. When a receipt is validated:
-
-- inventory quantity increases
-- a stock layer is created with the arrival time and unit cost
-- the stock ledger records the exact movement
-
-This supports later FIFO valuation and aging analysis.
-
-### 7. Delivery operations
-Deliveries represent outbound stock reductions. When a delivery is validated:
-
-- stock decreases from the source warehouse
-- the FIFO engine consumes older stock layers first
-- stock ledger entries are recorded for operational traceability
-
-This is the backbone of accurate stock movement logic and aging visibility.
-
-### 8. Transfer operations
-Transfers move stock between warehouse locations. The platform:
-
-- reduces inventory in the source warehouse
-- increases inventory in the destination warehouse
-- preserves original batch age using the same receivedAt reference when inbound transfer layers are created
-- supports approval states before validation to avoid unauthorized moves
-
-This helps maintain accurate historical aging and warehouse balancing.
-
-### 9. Adjustment operations
-Adjustments allow warehouse teams to fix mismatches or count variances. They may:
-
-- increase stock with a positive adjustment
-- decrease stock with a negative adjustment
-- create new layers for gains
-- consume FIFO layers for losses
-
-These are particularly useful during cycle counts and physical stock verification.
-
-### 10. Stock ledger and audit trail
-Every movement is written to the stock ledger with:
-
-- operation type
-- warehouse
-- product
-- quantity delta
-- before/after inventory quantity
-- user who triggered the action
-- associated operation reference
-
-This creates an immutable operational trail for auditing and accountability.
-
-### 12. Stock aging analysis
-The platform groups stock based on how long batches have been sitting in inventory:
-
-- 0–30 days
-- 31–60 days
-- 61–90 days
-- 90+ days
-
-This helps businesses identify stale inventory, slow-moving stock, and material that may need discounting, reallocation, or disposal.
-
-### 13. Inventory valuation
-Using stock layers and unit cost, the system calculates inventory value as the sum of remaining quantity multiplied by unit cost. This is essential for:
-
-- balance sheet visibility
-- product value reporting
-- warehouse-level asset tracking
-- inventory-based financial analysis
-
-### 14. Invoices, billing & customer returns
-The app includes GST invoice management for commercial transactions (FY counters, tax slabs, offline UPI QR code, PDF export, idempotent payments), and customer returns into sellable stock or inspection hold.
-
-### 15. Physical Stock Counting & reconciliation
-Stock counting workflows let teams compare expected stock vs counted stock, record variances, and review or re-count when discrepancies emerge.
-
-### 16. Team and company management
-Admins can manage:
-
-- member roles
-- company membership status
-- team access by warehouse
-- invitations and access approvals
-
-This makes KarkhanaFlow suitable for scaling across entire operations teams.
-
----
-
-## Internal architecture and how it is built
-
-### Frontend
-The frontend is built using React and Vite and includes:
-
-- React Router for navigation
-- Tailwind CSS for responsive design
-- Recharts for KPI and charting
-- Lucide icons and modern UI cards
-- Axios for API communication
-- role-aware pages for operational and executive workflows
-
-The client is organized by features such as dashboard, inventory (products, stock overview, warehouses, serials, lots), purchases (suppliers, purchase orders, goods receipts), sales & billing (deliveries, invoices & bills), stock operations (transfers & approvals, adjustments, stock counting, stock ledger), reports (stock aging, stock valuation), and administration.
-
-### Backend
-The backend is built with Node.js and Express. It handles:
-
-- authentication and authorization
-- multi-company workspace logic
-- inventory validation and movement processing
-- purchasing, suppliers, and sales invoicing
-- repository layer and schemas via Mongoose
-- tenant-scoped queries
-
-### Database design
-MongoDB is the system’s primary persistence layer. The app models high-level domain entities such as:
-
-- User
-- Company
-- Membership
-- Invitation
-- Product
-- Warehouse
-- Supplier
-- PurchaseOrder
-- Stock
-- Operation
-- StockLayer
-- StockLedger
-- Audit
-- Invoice
-- DocumentCounter
-
-The domain model supports operational traceability and financial inventory analysis without creating a brittle spreadsheet workflow.
-
-### Multi-tenancy model
-A tenant plugin is applied globally to Mongo schemas. This ensures that dataset queries are automatically scoped by company ownership and by assigned warehouse memberships. This is one of the most important architectural features for making the app behave like a real multi-company SaaS platform instead of a single-user internal app.
-
-### Stock movement engine
-The core inventory logic is implemented as a transactional stock engine. It validates operations and updates:
-
-- stock quantities
-- FIFO layers
-- ledger history
-- approval status
-- warehouse balances
-
-This is the engine that makes the platform dependable for operational use.
-
----
-
-## Repository structure
+## Project Structure
 
 ```text
-karkhana-flow/
-├── client/                        # React frontend
+Karkhana_Flow/
+├── client/                        # React + Vite frontend
+│   ├── public/brand/              # KarkhanaFlow logo & favicon assets
 │   ├── src/
-│   │   ├── components/
-│   │   ├── context/
-│   │   ├── lib/
-│   │   ├── pages/
-│   │   ├── App.jsx
-│   │   ├── main.jsx
-│   │   └── index.css
-│   ├── package.json
-│   ├── vite.config.js
-│   └── tailwind.config.js
-├── server/                        # Express backend
-│   ├── config/
-│   ├── controllers/
-│   ├── middleware/
-│   ├── models/
-│   ├── routes/
-│   ├── scripts/
-│   ├── services/
-│   ├── tests/
-│   ├── utils/
-│   ├── app.js
-│   ├── server.js
-│   ├── package.json
-│   └── .env.example
-├── README.md
-└── .gitignore
+│   │   ├── components/            # Shared UI, purchase, receipt, sales, supplier & warehouse modules
+│   │   ├── config/                # Industry presets & tracking mode definitions
+│   │   ├── context/               # AuthContext & SocketContext
+│   │   ├── hooks/                 # Permissions, Socket revisions & rate-limit cooldown hooks
+│   │   ├── lib/                   # Axios API client, error parser, GST/invoice/upload/rate-limit helpers
+│   │   └── pages/                 # Dashboard, inventory, purchases, sales, audits, settings & auth
+│   └── tests/                     # Frontend unit tests (.mjs)
+├── server/                        # Express API + Socket.IO backend
+│   ├── config/                    # Env validation, DB, Redis, rate-limit catalog, RBAC & ImageKit config
+│   ├── controllers/               # Route controllers
+│   ├── middleware/                # Auth/CSRF, RBAC permissions, Joi validation, uploads, cache, rate-limit, errors
+│   ├── models/                    # Mongoose schemas (company-scoped via tenantPlugin)
+│   ├── routes/                    # REST API v1 routes
+│   ├── scripts/                   # DB utilities, dry-run migrations, Redis check & demo seed
+│   ├── services/                  # Transactional stock engine, Redis cache, ImageKit, suppliers & warehouses
+│   ├── sockets/                   # Socket.IO auth, rate limits, Redis pub/sub & targeted room delivery
+│   ├── tests/                     # 32 Jest integration & unit test suites
+│   ├── utils/                     # Cookies, tenant storage/plugin, permissions, GST & PDF generators
+│   └── validations/               # Centralized Joi request schemas
+├── docs/                          # Architecture, RBAC, isolation, billing, migration & Redis guides
+└── start.bat                      # Windows quick launcher for backend + frontend dev servers
 ```
 
 ---
 
-## Technologies used
+## Environment Configuration
 
-### Frontend
-- React 19
-- Vite
-- React Router
-- Tailwind CSS
-- Recharts
-- Lucide React
-- Axios
-- React Hot Toast
-
-### Backend
-- Node.js
-- Express
-- MongoDB + Mongoose
-- JWT authentication
-- bcryptjs
-- Joi validation
-- Helmet and CORS
-- Nodemailer for OTP email flow
-
----
-
-## Typical user workflows
-
-### Warehouse operator flow
-1. Log in to the company workspace.
-2. View assigned warehouses and stock availability.
-3. Create or validate a receipt, delivery, transfer, or adjustment.
-4. Review ledger entries and serial/lot details.
-5. Submit physical stock counts for review.
-
-### Manager flow
-1. Review the executive dashboard and KPI cards.
-2. Monitor low-stock thresholds, open purchase orders, and outstanding invoices.
-3. Approve pending warehouse transfers and stock count variances.
-4. Monitor stock aging and FIFO valuation.
-
-### Admin flow
-1. Create company and workspace structure.
-2. Add team members and assign permissions by warehouse.
-3. Define warehouse network and operational policies.
-4. Maintain company billing settings and user access controls.
-
----
-
-## Environment variables
-
-Create a backend environment file at `server/.env`:
+### Backend (`server/.env`)
+Copy [server/.env.example](server/.env.example) to `server/.env`:
 
 ```env
 PORT=5000
@@ -349,187 +81,136 @@ NODE_ENV=development
 MONGO_URI=mongodb://127.0.0.1:27017/karkhanaflow?replicaSet=rs0
 JWT_SECRET=<strong-random-non-placeholder-secret>
 
-# Optional: SMTP for password reset / invite OTP emails
+# CORS allowlist
+CLIENT_URL=http://localhost:5173
+ALLOWED_ORIGINS=http://localhost:5173,http://127.0.0.1:5173
+
+# Optional: Google OAuth & SMTP OTP Emails
+GOOGLE_CLIENT_ID=
 SMTP_HOST=smtp.gmail.com
 SMTP_PORT=465
-SMTP_USER=your_email@gmail.com
-SMTP_PASS=your_app_password
+SMTP_USER=
+SMTP_PASS=
 
-# Optional: Google OAuth
-GOOGLE_CLIENT_ID=
+# Optional: ImageKit.io Cloud Media Storage (backend requires PRIVATE_KEY & URL_ENDPOINT)
+IMAGEKIT_PUBLIC_KEY=
+IMAGEKIT_PRIVATE_KEY=
+IMAGEKIT_URL_ENDPOINT=
+IMAGEKIT_FOLDER=/karkhanaflow
 
-# Optional: Seed script demo login email (never used automatically by runtime tests)
-DEMO_USER_EMAIL=
+# Optional: Redis Cloud Caching & Distributed Rate Limiting (strictly 2 env vars)
+REDIS_ENABLED=false
+REDIS_URL=rediss://default:<password>@<redis-cloud-host>:<port>
+
+# Optional: Live Socket.IO Updates
+SOCKET_ENABLED=false
 ```
 
-> **Startup validation:** `JWT_SECRET` has **no** default fallback. Placeholder strings (`secret`, `your_jwt_secret_key_here`, `changeme`, `default`) or empty values fail validation cleanly via `server/config/env.js`. In `NODE_ENV=production`, both `JWT_SECRET` and `MONGO_URI` are mandatory at boot.
+> **Startup Security:** `JWT_SECRET` has **no** default fallback. Placeholder strings (`secret`, `your_jwt_secret_key_here`, `changeme`, `default`) or empty values fail `validateConfig()` at boot in `NODE_ENV=production`, and fail `getJwtSecret()` (`500 SERVER_CONFIG_ERROR`) on any auth request in `development` via [env.js](server/config/env.js).
 
-Create a frontend environment file at `client/.env`:
+### Frontend (`client/.env`)
+Copy [client/.env.example](client/.env.example) to `client/.env`:
 
 ```env
-VITE_API_BASE_URL=http://localhost:5000/api/v1
 VITE_GOOGLE_CLIENT_ID=
+VITE_SOCKET_ENABLED=false
+# Optional override (defaults to http://localhost:5000/api/v1 when omitted)
+VITE_API_BASE_URL=http://localhost:5000/api/v1
 ```
 
 ---
 
-## Database requirements
+## Database Requirements
 
-- **MongoDB Replica Set Required:** Stock-mutating workflows (receipts, deliveries, transfers, stock count approvals, invoice dispatches, purchase-order receipts, and customer returns) use multi-document ACID transactions via `runWithTransaction` in `server/services/inventory.service.js`.
-- If connected to a **standalone** MongoDB instance without replica-set transactions, these operations intentionally abort before modifying records and return HTTP `503`. Use MongoDB Atlas or a local single-node replica set (`rs.initiate()`).
-- **Automated Integration Tests:** `npm test` in `server/` provisions an isolated in-memory replica set (`MongoMemoryReplSet` via `mongodb-memory-server` in `server/tests/testDb.js`) and never connects to your production `MONGO_URI`.
+- **MongoDB Replica Set Required:** Stock transactions (`runWithTransaction` in [inventory.service.js](server/services/inventory.service.js)) require multi-document ACID transaction support (MongoDB Atlas or a local `rs0` replica set via `rs.initiate()`). Standalone `mongod` instances abort stock-mutating writes safely with HTTP `503`.
+- **Isolated Test Suite:** Backend Jest tests spin up an ephemeral in-memory `MongoMemoryReplSet` via [testDb.js](server/tests/testDb.js) and never touch your configured `MONGO_URI`.
 
 ---
 
-## Verified setup, build & test steps
+## Local Setup, Build & Verification
 
-### 1. Clone and install dependencies
-
+### 1. Install Dependencies
 ```bash
-git clone https://github.com/sakshamgoel2106/stock_sense-odoo-hackthon.git
-cd stock_sense-odoo-hackthon
+git clone https://github.com/sakshamgoel2106/Karkhana_Flow.git
+cd Karkhana_Flow
 
 cd server && npm install
 cd ../client && npm install
 ```
 
-### 2. Run isolated backend integration tests
-
+### 2. Run Automated Tests, Lint & Build
 ```bash
+# Backend integration & security suites (32 suites)
 cd server
 npm test
-```
 
-Runs Jest (`jest --runInBand --detectOpenHandles`) against an isolated `MongoMemoryReplSet`, setting explicit test-only JWT configuration in `server/tests/setupEnv.js`.
+# Optional: Verify live Redis Cloud connectivity (if REDIS_ENABLED=true)
+npm run redis:check
 
-### 3. Run frontend lint & production build
-
-```bash
-cd client
+# Frontend lint, production build & unit tests
+cd ../client
 npm run lint
 npm run build
+node --test tests/*.mjs
 ```
 
-- `npm run lint` runs `oxlint`.
-- `npm run build` outputs the production static bundle to `client/dist/`.
-
-### 4. Run locally in development or preview mode
-
+### 3. Start Local Servers
 ```bash
-# Terminal 1 (Backend on :5000)
-cd server
-npm run dev
+# Windows quick start (launches backend :5000 + frontend :5173)
+start.bat
 
-# Terminal 2 (Frontend dev on :5173 or preview built dist)
-cd client
-npm run dev
-# Or serve production build: npx vite preview --port 5173
+# Or manually in two terminals:
+cd server && npm run dev
+cd client && npm run dev
 ```
 
 ---
 
 ## Migrations & Upgrading Existing StockSense Data
 
-- **Backward Compatibility:** Existing `Company`, `Product`, `Warehouse`, `Stock`, `StockLayer`, `Operation`, `Invoice`, and `StockLedger` records remain intact without destructive rewrites. Products missing `trackingMode` operate cleanly as `QUANTITY`-tracked items, while historical `StockLedger` entries and `Invoice` references remain queryable.
-- **Company-Scoped Index Migration (`server/scripts/migrateCompanyIndexes.js`):** Aligns `Product` (`{ company: 1, sku: 1 }`) and `Warehouse` (`{ company: 1, code: 1 }`) unique indexes away from legacy `owner`-scoped indexes:
-  1. Run a **read-only duplicate-detection dry run** (`inspectCompanyIndexMigration`) before replacing any indexes:
-     ```bash
-     cd server
-     node scripts/migrateCompanyIndexes.js
-     ```
-  2. Resolve any reported `missingCompanyCount` or `duplicateGroups` manually — the script never silently merges or deletes records.
-  3. Only once `safeToApply` is true, apply index replacement explicitly against a verified non-production backup first:
-     ```bash
-     node scripts/migrateCompanyIndexes.js --apply
-     ```
-- **Legacy Owner-to-Company Backfill (`server/scripts/migrateCompanyData.js`):** Links pre-tenancy records to a company workspace; inspect and run only after backing up your target database.
-- **Enterprise Settings & Membership Backfill (`server/scripts/migrateEnterpriseSettingsAndMemberships.js`):** Non-destructively backfills `Company.registeredAddress`, `billingSettings` defaults, and `Membership.warehouseAccessMode` (`SELECTED` when explicit warehouses exist, else `ALL`) + `joinedAt` without overwriting existing values or historical invoice snapshots:
+- **Non-Destructive Upgrades:** Products without `trackingMode` behave as `QUANTITY`-tracked; historical invoices, ledgers, and company data remain intact.
+- **Company-Scoped Index Alignment (`server/scripts/migrateCompanyIndexes.js`):**
   ```bash
   cd server
-  node scripts/migrateEnterpriseSettingsAndMemberships.js          # Read-only dry run
-  node scripts/migrateEnterpriseSettingsAndMemberships.js --apply  # Apply idempotently
+  node scripts/migrateCompanyIndexes.js          # Read-only duplicate & missing-company dry run
+  node scripts/migrateCompanyIndexes.js --apply  # Apply only when dry run reports safeToApply
   ```
-- **Legacy Reservation & Service Job Reconciliation (`server/scripts/reconcileAndReleaseReservations.js`, `server/scripts/reconcileServiceJobs.js`):** Dry-run/read-only inspection scripts for environments upgrading from earlier versions that created reservations or service jobs.
+- **Enterprise Settings & Membership Backfill:**
+  ```bash
+  cd server
+  node scripts/migrateEnterpriseSettingsAndMemberships.js          # Dry run
+  node scripts/migrateEnterpriseSettingsAndMemberships.js --apply  # Idempotent apply
+  ```
+- **Other Upgrade Utilities:** See [MIGRATION_GUIDE.md](docs/MIGRATION_GUIDE.md), [reconcileAndReleaseReservations.js](server/scripts/reconcileAndReleaseReservations.js), and [reconcileServiceJobs.js](server/scripts/reconcileServiceJobs.js).
+- **Wiping a Local Dev Database (`db:clear`):** `cd server && npm run db:clear` dynamically empties all non-system collections on the connected `MONGO_URI` (use only against isolated local/dev databases).
 
 ---
 
-## Demo Instructions
+## Documentation Index
 
-1. **Seed Isolated Demo Data (Optional local DB only — never point at production Atlas):**
-   ```bash
-   cd server
-   npm run seed
-   ```
-2. **Walkthrough Flows to Verify:**
-   - **Onboarding & Presets:** Create a new company (`/onboarding`) choosing an industry profile (`Retail`, `Grocery/Food`, `Electronics`, `Wholesale/Distribution`, `Industrial Supply & Stock`, `Spares & Parts Trade`, or `Custom`) and preview its defaults.
-   - **Variants & Barcodes:** Create product variants (e.g., Blue Shirt Sizes `M` and `L`) with distinct SKUs/barcodes or import via Spreadsheet Import, then scan barcodes on `/receipts/new` and `/deliveries/new`.
-   - **Serial & Lot/FEFO Tracking:** Receive serial-tracked items (e.g. two unique serials) or lot-tracked batches (two expiry dates), verify `/serials` and `/lots` history, dispatch via FEFO, and record customer returns (`SELLABLE` vs `INSPECTION`).
-   - **Purchase Orders & Suppliers:** Create supplier + draft PO (`/purchase-orders`) -> Approve -> Receive partial (e.g. `60` of `100` -> `40` outstanding) -> Cancel remaining or Receive remainder -> inspect linked `PO-*` refs in `/ledger`.
-   - **Deliveries & GST Invoices:** Dispatch goods via `/deliveries/new`, optionally generate a GST Tax Invoice, record full or partial payments on `/invoices`, and download GST Invoice / Payment Receipt PDFs.
-   - **Stock Counting:** Create a blind count session (`/audits`), record physical quantities, review variance and approve to post ledger adjustments atomically.
+- [API_CONTRACTS.md](docs/API_CONTRACTS.md) — Endpoint contracts & response schemas
+- [RBAC_PERMISSIONS.md](docs/RBAC_PERMISSIONS.md) — Roles, permission keys & warehouse scoping
+- [MULTI_COMPANY_ISOLATION.md](docs/MULTI_COMPANY_ISOLATION.md) — Tenant isolation & workspace switching rules
+- [SECURITY_ARCHITECTURE.md](docs/SECURITY_ARCHITECTURE.md) & [SECURITY_TEST_REPORT.md](docs/SECURITY_TEST_REPORT.md) — Security controls & verification
+- [FINANCIAL_CALCULATION_RULES.md](docs/FINANCIAL_CALCULATION_RULES.md) — GST, paise precision & payment rules
+- [REDIS_SETUP.md](docs/REDIS_SETUP.md), [REDIS_ARCHITECTURE.md](docs/REDIS_ARCHITECTURE.md), [REDIS_CACHE_MATRIX.md](docs/REDIS_CACHE_MATRIX.md), [REDIS_TEST_REPORT.md](docs/REDIS_TEST_REPORT.md) — Caching & distributed rate-limiting guides
+- [MIGRATION_GUIDE.md](docs/MIGRATION_GUIDE.md) & [MANUAL_TESTING_CHECKLIST.md](docs/MANUAL_TESTING_CHECKLIST.md) — Upgrade steps & QA flows
 
 ---
 
 ## Known Limitations
 
-1. **Accounting Valuation Method:** `FIFO` is the only active accounting valuation method; Weighted Average Cost (AVCO) was removed from UI options until backend calculation layers are implemented.
-2. **Replica Set Dependency:** Stock transactions cannot run on a standalone single-instance `mongod`; deployments must use MongoDB Atlas or a replica-set configuration (`rs.initiate()`).
-3. **Frontend Static Analysis Warnings:** `npm run lint` (`oxlint`) passes with `0` errors but currently reports non-blocking unused-import and `react/set-state-in-effect` / `exhaustive-deps` warnings across legacy pages.
-4. **Live Browser E2E Verification:** Interactive Chrome verification requires a running Chrome session with DevTools remote debugging enabled (`DevToolsActivePort`); when headless browser attachment is unavailable, workflow coverage relies on backend Supertest + `MongoMemoryReplSet` integration suites.
-5. **Legacy URLs:** Production hosting/repository links listed below still retain historical `stock-sense` naming until dedicated KarkhanaFlow endpoints are deployed.
+1. **Accounting Valuation:** `FIFO` is the active accounting valuation method; AVCO/Weighted Average is excluded until dedicated backend support is added.
+2. **Replica Set Dependency:** Multi-document ACID transactions cannot run on standalone single-node `mongod` instances without replica-set initialization.
+3. **Cross-Origin Third-Party Cookie Policies:** Production frontend/backend hosted on completely separate domains require HTTPS + third-party cookies allowed by the browser for `SameSite=None; Secure` cookies (or hosting both behind the same root domain).
 
 ---
 
-## Deployment notes
+## Legacy Hosted URLs (Origin Release)
 
-Keep releases local until explicitly ready to deploy. Hosted infrastructure compatibility:
+These original URLs still carry the hackathon `stock-sense` / `stock_sense` naming and remain active until dedicated KarkhanaFlow deployments replace them:
 
-- Frontend: Vercel or Netlify (`client/dist`)
-- Backend: Render, Railway, or Node 18+ host (`NODE_ENV=production`)
-- Database: MongoDB Atlas (replica-set enabled by default)
-
----
-
-## Key operational benefits
-
-KarkhanaFlow is valuable because it solves the gap between raw inventory data and actionable management decisions. It helps organizations:
-
-- avoid stockouts before they escalate
-- move inventory to the right place faster
-- maintain financial accuracy through valuation logic
-- preserve traceability in every commodity movement
-- support multi-warehouse transfers with approval governance
-- operate an inventory network with secure team access
-- provide clean GST billing, receipts, and FIFO cost valuation
-
----
-
-## Future-ready positioning
-
-This project is structured as a reliable operational inventory and billing platform focused on:
-
-- clean multi-warehouse stock operations
-- purchasing, suppliers, and goods receipt tracking
-- GST invoicing, payments, and customer returns
-- serial, lot/expiry (FEFO), and FIFO valuation accuracy
-
----
-
-## Project status
-
-KarkhanaFlow is implemented as a multi-tenant inventory, purchasing, sales, and billing management platform with company onboarding, warehouse management, stock operations, GST invoices and payments, stock aging, FIFO valuation, and physical stock counting workflows.
-
----
-
-## License
-
-This project is provided for educational, demo, and portfolio use unless otherwise specified by the repository owner.
-
-## Links & Legacy Hosted URLs
-
-These hosted endpoints and repository links still carry the original `stock-sense` / `stock_sense` names from the hackathon release and remain active until replacement KarkhanaFlow deployments are provisioned:
-
-- **GitHub Repository** (used in `README.md` clone instructions): https://github.com/sakshamgoel2106/stock_sense-odoo-hackthon
-- **Live Frontend (Vercel)** (used in `README.md` links): https://stock-sense-odoo-hackthon-iv5r.vercel.app/
-- **Backend API (Vercel)** (used in `README.md` links; configure `VITE_API_BASE_URL` in `client/.env` if pointing a build to it): https://stock-sense-odoo-hackthon.vercel.app/api/v1
-- **Demo Video**: https://youtu.be/dGGIwiUV6Ug?si=wz78s3EJzpOxL99k
+- **GitHub Repository:** https://github.com/sakshamgoel2106/stock_sense-odoo-hackthon
+- **Live Frontend (Vercel):** https://stock-sense-odoo-hackthon-iv5r.vercel.app/
+- **Backend API (Vercel):** https://stock-sense-odoo-hackthon.vercel.app/api/v1
+- **Demo Video:** https://youtu.be/dGGIwiUV6Ug?si=wz78s3EJzpOxL99k

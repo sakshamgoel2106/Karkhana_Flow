@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import toast from 'react-hot-toast';
-import api, { parseApiError } from '../lib/api';
+import api, { clearLegacyAuthToken, parseApiError } from '../lib/api';
 import {
   getActiveCompanyId,
   setActiveCompanyId,
@@ -8,6 +8,28 @@ import {
   setActiveCompanySnapshot,
   switchCompany as verifyAndCommitWorkspace,
 } from '../lib/companyWorkspace';
+
+const AUTH_SYNC_CHANNEL = 'kf_auth_sync';
+const AUTH_SYNC_STORAGE_KEY = 'kf_auth_event';
+
+function broadcastAuthSync(type) {
+  try {
+    if (typeof BroadcastChannel !== 'undefined') {
+      const bc = new BroadcastChannel(AUTH_SYNC_CHANNEL);
+      bc.postMessage({ type, at: Date.now() });
+      bc.close();
+    }
+  } catch {
+    // Fallback to storage ping below
+  }
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.setItem(AUTH_SYNC_STORAGE_KEY, `${type}:${Date.now()}`);
+    }
+  } catch {
+    // Ignore
+  }
+}
 
 const AuthContext = createContext();
 
@@ -43,16 +65,8 @@ export const AuthProvider = ({ children }) => {
   }, []);
 
   const fetchUser = useCallback(async ({ silent = false } = {}) => {
-    const token = localStorage.getItem('token');
-    if (!token) {
-      authUserIdRef.current = null;
-      clearCompanyContext();
-      setUser(null);
-      setSessionError(null);
-      setIsSessionOutage(false);
-      setLoading(false);
-      return null;
-    }
+    clearLegacyAuthToken();
+    const hadSession = Boolean(authUserIdRef.current);
 
     if (!silent) {
       setLoading(true);
@@ -65,13 +79,13 @@ export const AuthProvider = ({ children }) => {
       return res.data;
     } catch (err) {
       const parsed = parseApiError(err, { context: 'auth' });
-      // Clear session ONLY when API confirms the token/user is invalid or expired (401).
+      // Clear React session ONLY when API confirms the cookie/session is invalid or expired (401).
       if (parsed.isAuthInvalid) {
-        localStorage.removeItem('token');
+        clearLegacyAuthToken();
         authUserIdRef.current = null;
         clearCompanyContext();
         setUser(null);
-        setSessionError(parsed.message);
+        setSessionError(hadSession ? parsed.message : null);
         setIsSessionOutage(false);
       } else if (
         parsed.status === 403 &&
@@ -96,11 +110,19 @@ export const AuthProvider = ({ children }) => {
           return retryRes.data;
         } catch (retryErr) {
           const retryParsed = parseApiError(retryErr, { context: 'auth' });
-          setIsSessionOutage(true);
-          setSessionError(retryParsed.message);
+          if (retryParsed.isAuthInvalid) {
+            authUserIdRef.current = null;
+            clearCompanyContext();
+            setUser(null);
+            setSessionError(hadSession ? retryParsed.message : null);
+            setIsSessionOutage(false);
+          } else {
+            setIsSessionOutage(true);
+            setSessionError(retryParsed.message);
+          }
         }
       } else {
-        // Temporary network/database/serverless outage or suspended membership: preserve stored token.
+        // Temporary network/database/serverless outage: preserve active session state cleanly.
         setIsSessionOutage(true);
         setSessionError(parsed.message);
       }
@@ -114,30 +136,48 @@ export const AuthProvider = ({ children }) => {
     fetchUser();
   }, [fetchUser]);
 
-  // Multi-tab session synchronization: if another tab signs out or changes logged-in account,
-  // re-sync this tab while preserving independent per-tab company selection otherwise.
+  // Multi-tab session synchronization via non-sensitive BroadcastChannel / storage signal
   useEffect(() => {
-    const handleStorageChange = (e) => {
-      if (e.key !== 'token') return;
-      if (!e.newValue) {
+    const applySyncSignal = (signalType) => {
+      if (signalType === 'logout') {
+        clearLegacyAuthToken();
         authUserIdRef.current = null;
         clearCompanyContext();
         setUser(null);
         setSessionError(null);
         setIsSessionOutage(false);
-      } else if (e.newValue !== e.oldValue) {
+      } else if (signalType === 'login') {
         clearCompanyContext();
         fetchUser({ silent: true });
       }
     };
+
+    let bc = null;
+    try {
+      if (typeof BroadcastChannel !== 'undefined') {
+        bc = new BroadcastChannel(AUTH_SYNC_CHANNEL);
+        bc.onmessage = (event) => applySyncSignal(event?.data?.type);
+      }
+    } catch {
+      bc = null;
+    }
+
+    const handleStorageChange = (e) => {
+      if (e.key !== AUTH_SYNC_STORAGE_KEY || !e.newValue) return;
+      const [signalType] = String(e.newValue).split(':');
+      applySyncSignal(signalType);
+    };
     window.addEventListener('storage', handleStorageChange);
-    return () => window.removeEventListener('storage', handleStorageChange);
+    return () => {
+      window.removeEventListener('storage', handleStorageChange);
+      bc?.close();
+    };
   }, [fetchUser]);
 
   useEffect(() => {
     const handleExpired = (e) => {
       const msg = e?.detail?.message || 'Your session has expired. Please sign in again.';
-      localStorage.removeItem('token');
+      clearLegacyAuthToken();
       authUserIdRef.current = null;
       clearCompanyContext();
       setUser(null);
@@ -150,20 +190,22 @@ export const AuthProvider = ({ children }) => {
   }, []);
 
   const login = async (email, password) => {
+    clearLegacyAuthToken();
     clearCompanyContext();
-    const res = await api.post('/auth/login', { email, password });
-    localStorage.setItem('token', res.data.token);
+    await api.post('/auth/login', { email, password });
     await fetchUser();
+    broadcastAuthSync('login');
   };
 
   const inviteLogin = async (email, token, password) => {
+    clearLegacyAuthToken();
     clearCompanyContext();
     const res = await api.post('/auth/invite-login', { email, token, password });
-    localStorage.setItem('token', res.data.token);
     if (res.data?.company?._id) {
       setActiveCompanyId(String(res.data.company._id));
     }
     await fetchUser();
+    broadcastAuthSync('login');
     return res.data;
   };
 
@@ -187,31 +229,39 @@ export const AuthProvider = ({ children }) => {
   };
 
   const register = async (name, email, password, role = 'WORKER') => {
+    clearLegacyAuthToken();
     clearCompanyContext();
-    const res = await api.post('/auth/register', { name, email, password, role });
-    localStorage.setItem('token', res.data.token);
+    await api.post('/auth/register', { name, email, password, role });
     await fetchUser();
+    broadcastAuthSync('login');
   };
 
   const googleLogin = async (credential) => {
+    clearLegacyAuthToken();
     clearCompanyContext();
-    const res = await api.post('/auth/google', { credential });
-    localStorage.setItem('token', res.data.token);
+    await api.post('/auth/google', { credential });
     await fetchUser();
+    broadcastAuthSync('login');
   };
 
-  const logout = () => {
+  const logout = async () => {
     if (switchAbortRef.current) {
       switchAbortRef.current.abort();
       switchAbortRef.current = null;
     }
-    localStorage.removeItem('token');
+    clearLegacyAuthToken();
     authUserIdRef.current = null;
     clearCompanyContext();
     setUser(null);
     setSessionError(null);
     setIsSessionOutage(false);
     setSwitchingCompany(false);
+    broadcastAuthSync('logout');
+    try {
+      await api.post('/auth/logout');
+    } catch {
+      // Best-effort server cookie clear
+    }
   };
 
   const refreshUser = async () => {

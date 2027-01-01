@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { 
   Plus, Search, Edit, Trash2, Box, FileSpreadsheet, 
-  Tag, Clock, ShieldCheck, Filter, X, ChevronRight, GitBranch 
+  Tag, X, GitBranch 
 } from 'lucide-react';
 import api, { parseApiError } from '../lib/api';
 import { usePermissions } from '../hooks/usePermissions';

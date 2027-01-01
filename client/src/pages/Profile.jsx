@@ -279,13 +279,10 @@ const Profile = () => {
 
     try {
       setPasswordSaving(true);
-      const res = await api.put('/auth/password', {
+      await api.put('/auth/password', {
         currentPassword: requiresCurrentPassword ? currentPassword : '',
         newPassword,
       });
-      if (res.data?.token) {
-        localStorage.setItem('token', res.data.token);
-      }
       setCurrentPassword('');
       setNewPassword('');
       setConfirmPassword('');

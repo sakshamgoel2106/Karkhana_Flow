@@ -10,20 +10,14 @@ import { INDUSTRY_PRESET_LIST, getPresetDefinition, getTrackingModeMeta } from '
 const CompanyOnboarding = () => {
   const { user, refreshUser, acceptInvitation, logout } = useAuth();
   const navigate = useNavigate();
-  const [activeMode, setActiveMode] = useState('create'); // 'create' or 'join'
 
-  // Auto-detect URL query params (e.g. /onboarding?token=XYZ or /onboarding?tab=join)
-  React.useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const token = params.get('token') || params.get('code');
-    const tab = params.get('tab') || params.get('mode');
-    if (token) {
-      setInviteToken(token);
-      setActiveMode('join');
-    } else if (tab === 'join') {
-      setActiveMode('join');
-    }
-  }, []);
+  const initialQuery = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
+  const initialToken = initialQuery?.get('token') || initialQuery?.get('code') || '';
+  const initialTab = initialQuery?.get('tab') || initialQuery?.get('mode');
+
+  const [activeMode, setActiveMode] = useState(
+    initialToken || initialTab === 'join' ? 'join' : 'create'
+  ); // 'create' or 'join'
 
   // Create Company state
   const [companyName, setCompanyName] = useState('');
@@ -35,7 +29,7 @@ const CompanyOnboarding = () => {
   const selectedPreset = getPresetDefinition(industryPreset);
 
   // Join Company state
-  const [inviteToken, setInviteToken] = useState('');
+  const [inviteToken, setInviteToken] = useState(initialToken);
   const [joinLoading, setJoinLoading] = useState(false);
 
   // Auto-generate code preview

@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { 
   Search, AlertTriangle, CheckCircle, XCircle, Package, Database, 
-  AlertCircle, Building2, Layers, ArrowRightLeft, X 
+  AlertCircle, Layers, X 
 } from 'lucide-react';
 import api, { parseApiError } from '../lib/api';
 import { useRevision } from '../hooks/useRevision';

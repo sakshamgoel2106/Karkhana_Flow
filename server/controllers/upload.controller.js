@@ -305,5 +305,4 @@ module.exports = {
   uploadUserAvatarHandler,
   deleteUserAvatarHandler,
   resolveUserAvatarDelivery,
-  extractImageBufferFromRequest,
 };

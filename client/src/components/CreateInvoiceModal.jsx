@@ -82,6 +82,27 @@ const CreateInvoiceModal = ({ isOpen, onClose, onSuccess }) => {
   const [checkingStatus, setCheckingStatus] = useState(false);
   const formRef = useRef(null);
 
+  const loadDependencies = async () => {
+    try {
+      setLoadingInitial(true);
+      const [prodRes, whRes] = await Promise.all([
+        api.get('/products'),
+        api.get('/warehouses?activeOnly=true'),
+      ]);
+      setProducts(prodRes.data || []);
+      const whList = whRes.data || [];
+      setWarehouses(whList);
+      if (whList.length > 0) {
+        setSourceWarehouse((prev) => prev || whList[0]._id);
+      }
+    } catch (err) {
+      const parsed = parseApiError(err, { fallback: 'Failed to load products or warehouses.' });
+      setFormError(parsed.message);
+    } finally {
+      setLoadingInitial(false);
+    }
+  };
+
   useEffect(() => {
     if (isOpen) {
       const dueDays = company?.billingSettings?.defaultPaymentTermsDays ?? 15;
@@ -126,27 +147,6 @@ const CreateInvoiceModal = ({ isOpen, onClose, onSuccess }) => {
       })
       .catch(() => setStockMap({}));
   }, [isOpen, sourceWarehouse]);
-
-  const loadDependencies = async () => {
-    try {
-      setLoadingInitial(true);
-      const [prodRes, whRes] = await Promise.all([
-        api.get('/products'),
-        api.get('/warehouses?activeOnly=true'),
-      ]);
-      setProducts(prodRes.data || []);
-      const whList = whRes.data || [];
-      setWarehouses(whList);
-      if (whList.length > 0) {
-        setSourceWarehouse((prev) => prev || whList[0]._id);
-      }
-    } catch (err) {
-      const parsed = parseApiError(err, { fallback: 'Failed to load products or warehouses.' });
-      setFormError(parsed.message);
-    } finally {
-      setLoadingInitial(false);
-    }
-  };
 
   const handleProductSelect = (index, productId) => {
     const selected = products.find((p) => p._id === productId);

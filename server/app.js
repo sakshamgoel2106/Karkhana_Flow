@@ -51,7 +51,7 @@ app.use(async (req, res, next) => {
     await connectDB();
     // Trigger lazy non-blocking Redis Cloud warm connection on first serverless request
     if (process.env.NODE_ENV !== 'test') {
-      connectRedis().catch(() => {});
+      connectRedis().catch(() => { });
     }
     next();
   } catch (err) {
@@ -126,7 +126,7 @@ app.use(
     },
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization', 'x-company-id', 'x-idempotency-key'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'x-company-id', 'x-idempotency-key', 'X-Requested-With', 'X-Auth-Transport'],
     exposedHeaders: ['Retry-After', 'RateLimit-Limit', 'RateLimit-Remaining', 'RateLimit-Reset', 'x-request-id'],
     optionsSuccessStatus: 204,
   })

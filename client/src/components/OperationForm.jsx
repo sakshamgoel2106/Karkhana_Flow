@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
-  Plus, Trash2, Truck, Receipt, Hash, Layers, Calendar,
+  Plus, Trash2, Receipt, Hash, Layers, Calendar,
   RefreshCw, ClipboardList, FileCheck2, Save, Package
 } from 'lucide-react';
 import toast from 'react-hot-toast';

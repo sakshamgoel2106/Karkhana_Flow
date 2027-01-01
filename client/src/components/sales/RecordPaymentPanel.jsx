@@ -30,7 +30,7 @@ const RecordPaymentPanel = ({ invoice, onCancel, onSuccess }) => {
   const [bankName, setBankName] = useState('');
   const [payerDetails, setPayerDetails] = useState('');
   const [chequeNumber, setChequeNumber] = useState('');
-  const [chequeDate, setChequeDate] = useState('');
+  const chequeDate = '';
   const [clearanceStatus, setClearanceStatus] = useState('SUCCESS');
   const [paymentDate, setPaymentDate] = useState(new Date().toISOString().slice(0, 10));
   const [notes, setNotes] = useState('');

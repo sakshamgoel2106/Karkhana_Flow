@@ -2,9 +2,9 @@ import React, { useState, useEffect } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { 
   Plus, CheckCircle, Clock, Receipt, FileText, Search, 
-  Filter, CheckCircle2, AlertCircle, ArrowRightLeft, 
-  ArrowDownToLine, ArrowUpFromLine, Sliders, ChevronRight,
-  Building2, X, MapPin, Truck, Check, RotateCcw, ShieldAlert
+  CheckCircle2, ArrowRightLeft, 
+  ArrowDownToLine, ArrowUpFromLine, Sliders,
+  Building2, X, Truck, Check, RotateCcw, ShieldAlert
 } from 'lucide-react';
 import api, { parseApiError } from '../lib/api';
 import { INDIAN_STATES_AND_UTS, validateCustomerForm } from '../lib/invoiceUtils';
@@ -21,7 +21,6 @@ const OperationList = ({ title, type, newLink }) => {
   const canApproveAdjustments = can('adjustments.approve');
   const canCreateReturn = can('returns.create');
   const canBillDelivery = can('invoices.createFromDelivery') || can('invoices.create');
-  const isManager = canApproveTransfers || canApproveAdjustments;
 
   const revision = useRevision('operations');
   const requestSeqRef = React.useRef(0);
@@ -97,7 +96,7 @@ const OperationList = ({ title, type, newLink }) => {
       const res = await api.get(`/invoices/${invId}`);
       setSelectedInvoice(res.data);
       setShowInvoiceModal(true);
-    } catch (err) {
+    } catch {
       toast.error('Failed to load invoice details');
     }
   };

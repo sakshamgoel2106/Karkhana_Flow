@@ -17,7 +17,7 @@ import SafeImage from './SafeImage';
 
 const Layout = () => {
   const { user, company, role, permissions, logout, switchCompany, switchingCompany } = useAuth();
-  const { can, canAny, isCompanyAdmin, isManagerOrAdmin } = usePermissions();
+  const { can, canAny } = usePermissions();
   const canApproveTransfers = can('transfers.approve');
   const canApproveAdjustments = can('adjustments.approve');
   const canViewReceipts = can('receipts.view');
@@ -35,14 +35,14 @@ const Layout = () => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [switchingCompanyId, setSwitchingCompanyId] = useState(null);
-  
+
   // Header state
   const [searchQuery, setSearchQuery] = useState('');
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [isNotifOpen, setIsNotifOpen] = useState(false);
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const [isQuickAddOpen, setIsQuickAddOpen] = useState(false);
-  
+
   const liveOperations = useRevision('operations');
   const [notifications, setNotifications] = useState([]);
   const [notifLoading, setNotifLoading] = useState(false);
@@ -200,7 +200,7 @@ const Layout = () => {
     notifReloadTick,
     liveOperations,
   ]);
-  
+
   const searchInputRef = useRef(null);
   const searchRef = useRef(null);
   const notifRef = useRef(null);
@@ -269,9 +269,9 @@ const Layout = () => {
   const navSections = [
     ...(can('dashboard.view')
       ? [{
-          label: 'Dashboard',
-          items: [{ to: '/', icon: <LayoutDashboard size={18} />, label: 'Dashboard' }],
-        }]
+        label: 'Dashboard',
+        items: [{ to: '/', icon: <LayoutDashboard size={18} />, label: 'Dashboard' }],
+      }]
       : []),
     {
       label: 'Inventory',
@@ -309,12 +309,12 @@ const Layout = () => {
     },
     ...(canAny(['aging.view', 'valuation.view'])
       ? [{
-          label: 'Reports & Analytics',
-          items: [
-            ...(can('aging.view') ? [{ to: '/aging', icon: <Clock size={18} />, label: 'Stock Aging' }] : []),
-            ...(can('valuation.view') ? [{ to: '/valuation', icon: <DollarSign size={18} />, label: 'Inventory Valuation' }] : []),
-          ],
-        }]
+        label: 'Reports & Analytics',
+        items: [
+          ...(can('aging.view') ? [{ to: '/aging', icon: <Clock size={18} />, label: 'Stock Aging' }] : []),
+          ...(can('valuation.view') ? [{ to: '/valuation', icon: <DollarSign size={18} />, label: 'Inventory Valuation' }] : []),
+        ],
+      }]
       : []),
   ].filter((sec) => sec.items.length > 0);
 
@@ -351,11 +351,10 @@ const Layout = () => {
         to={to}
         title={sidebarCollapsed ? label : undefined}
         onClick={() => setMobileMenuOpen(false)}
-        className={`group relative flex items-center ${sidebarCollapsed ? 'md:justify-center md:px-2.5' : 'justify-between'} justify-between px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold transition-all duration-200 ${
-          isActive
-            ? 'bg-gradient-to-r from-brand-600 to-brand-500 text-cream shadow-terracotta font-bold'
-            : 'text-cream/75 hover:bg-white/[0.07] hover:text-cream'
-        }`}
+        className={`group relative flex items-center ${sidebarCollapsed ? 'md:justify-center md:px-2.5' : 'justify-between'} justify-between px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold transition-all duration-200 ${isActive
+          ? 'bg-gradient-to-r from-brand-600 to-brand-500 text-cream shadow-terracotta font-bold'
+          : 'text-cream/75 hover:bg-white/[0.07] hover:text-cream'
+          }`}
       >
         <div className="flex items-center gap-3 min-w-0">
           <span className={`shrink-0 transition-transform duration-200 ${isActive ? 'text-cream' : 'text-cream/55 group-hover:text-brand-400 group-hover:scale-110'}`}>
@@ -364,11 +363,10 @@ const Layout = () => {
           <span className={`truncate ${sidebarCollapsed ? 'md:hidden' : ''}`}>{label}</span>
         </div>
         {badge && (
-          <span className={`${sidebarCollapsed ? 'md:hidden' : ''} text-[10px] font-extrabold px-1.5 py-0.5 rounded-md uppercase tracking-wider ${
-            isActive
-              ? 'bg-white/20 text-cream'
-              : 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/25'
-          }`}>
+          <span className={`${sidebarCollapsed ? 'md:hidden' : ''} text-[10px] font-extrabold px-1.5 py-0.5 rounded-md uppercase tracking-wider ${isActive
+            ? 'bg-white/20 text-cream'
+            : 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/25'
+            }`}>
             {badge}
           </span>
         )}
@@ -401,9 +399,8 @@ const Layout = () => {
       )}
 
       {/* Espresso Brand Sidebar */}
-      <aside className={`fixed inset-y-0 left-0 transform ${
-        mobileMenuOpen ? 'translate-x-0' : '-translate-x-full'
-      } md:relative md:translate-x-0 ${sidebarCollapsed ? 'w-64 md:w-20' : 'w-64 lg:w-72'} bg-espresso-900 border-r border-white/10 flex flex-col z-40 transition-all duration-300 ease-in-out shadow-2xl md:shadow-none`}>
+      <aside className={`fixed inset-y-0 left-0 transform ${mobileMenuOpen ? 'translate-x-0' : '-translate-x-full'
+        } md:relative md:translate-x-0 ${sidebarCollapsed ? 'w-64 md:w-20' : 'w-64 lg:w-72'} bg-espresso-900 border-r border-white/10 flex flex-col z-40 transition-all duration-300 ease-in-out shadow-2xl md:shadow-none`}>
 
         {/* Brand Header (Dark Espresso -> Light-Text Cream + Coral Squirrel Logo) */}
         <div className={`h-16 flex items-center ${sidebarCollapsed ? 'justify-between md:justify-center md:px-2' : 'justify-between px-4'} px-4 border-b border-white/10 bg-espresso-950/40 gap-2`}>
@@ -599,9 +596,8 @@ const Layout = () => {
             {/* Global Search Bar with Keyboard Hint */}
             {can('products.view') && (
               <div className="relative flex items-center" ref={searchRef}>
-                <div className={`overflow-hidden transition-all duration-300 ease-in-out flex items-center ${
-                  isSearchOpen ? 'w-56 sm:w-72 opacity-100 mr-1.5' : 'w-0 opacity-0'
-                }`}>
+                <div className={`overflow-hidden transition-all duration-300 ease-in-out flex items-center ${isSearchOpen ? 'w-56 sm:w-72 opacity-100 mr-1.5' : 'w-0 opacity-0'
+                  }`}>
                   <form onSubmit={handleSearch} className="w-full relative">
                     <input
                       ref={searchInputRef}
@@ -623,9 +619,8 @@ const Layout = () => {
                     setIsSearchOpen(!isSearchOpen);
                     if (!isSearchOpen) setTimeout(() => searchInputRef.current?.focus(), 50);
                   }}
-                  className={`p-2 rounded-xl transition-all flex items-center gap-1.5 ${
-                    isSearchOpen ? 'bg-brand-100 text-brand-700' : 'text-espresso-600 hover:bg-espresso-100 hover:text-espresso-900'
-                  }`}
+                  className={`p-2 rounded-xl transition-all flex items-center gap-1.5 ${isSearchOpen ? 'bg-brand-100 text-brand-700' : 'text-espresso-600 hover:bg-espresso-100 hover:text-espresso-900'
+                    }`}
                   title="Search (Ctrl + K)"
                 >
                   <Search size={18} />
@@ -640,9 +635,8 @@ const Layout = () => {
             <div className="relative" ref={notifRef}>
               <button
                 onClick={() => setIsNotifOpen(!isNotifOpen)}
-                className={`p-2 rounded-xl transition-colors relative ${
-                  isNotifOpen ? 'bg-brand-100 text-brand-700' : 'text-espresso-600 hover:bg-espresso-100 hover:text-espresso-900'
-                }`}
+                className={`p-2 rounded-xl transition-colors relative ${isNotifOpen ? 'bg-brand-100 text-brand-700' : 'text-espresso-600 hover:bg-espresso-100 hover:text-espresso-900'
+                  }`}
                 title="Notifications"
               >
                 <Bell size={18} />
@@ -700,9 +694,8 @@ const Layout = () => {
                             if (notif.link) navigate(notif.link);
                             setIsNotifOpen(false);
                           }}
-                          className={`px-4 py-3 hover:bg-espresso-50 transition-colors cursor-pointer ${
-                            notif.unread ? 'bg-brand-50/40' : ''
-                          }`}
+                          className={`px-4 py-3 hover:bg-espresso-50 transition-colors cursor-pointer ${notif.unread ? 'bg-brand-50/40' : ''
+                            }`}
                         >
                           <div className="flex items-start justify-between gap-2">
                             <p className="text-xs font-bold text-espresso-900 leading-tight">{notif.title}</p>
@@ -738,9 +731,8 @@ const Layout = () => {
                 aria-haspopup="menu"
                 aria-expanded={isProfileOpen}
                 onClick={() => setIsProfileOpen((open) => !open)}
-                className={`h-9 w-9 rounded-full bg-gradient-to-tr from-brand-50 to-brand-100 border border-brand-200 text-brand-700 flex items-center justify-center font-bold text-sm transition-all hover:ring-2 hover:ring-brand-300 overflow-hidden ${
-                  isProfileOpen ? 'ring-2 ring-brand-500' : ''
-                }`}
+                className={`h-9 w-9 rounded-full bg-gradient-to-tr from-brand-50 to-brand-100 border border-brand-200 text-brand-700 flex items-center justify-center font-bold text-sm transition-all hover:ring-2 hover:ring-brand-300 overflow-hidden ${isProfileOpen ? 'ring-2 ring-brand-500' : ''
+                  }`}
               >
                 <SafeImage
                   src={getUserAvatarUrl(user)}
@@ -808,11 +800,10 @@ const Layout = () => {
                         navigate('/profile');
                         profileButtonRef.current?.focus();
                       }}
-                      className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold transition-colors ${
-                        location.pathname.startsWith('/profile')
-                          ? 'bg-brand-50 text-brand-700 font-bold'
-                          : 'text-espresso-800 hover:bg-espresso-100/70'
-                      }`}
+                      className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold transition-colors ${location.pathname.startsWith('/profile')
+                        ? 'bg-brand-50 text-brand-700 font-bold'
+                        : 'text-espresso-800 hover:bg-espresso-100/70'
+                        }`}
                     >
                       <span className="flex items-center gap-2.5">
                         <UserCircle size={15} className={location.pathname.startsWith('/profile') ? 'text-brand-600' : 'text-espresso-500'} />
@@ -829,11 +820,10 @@ const Layout = () => {
                           navigate('/settings');
                           profileButtonRef.current?.focus();
                         }}
-                        className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold transition-colors ${
-                          location.pathname.startsWith('/settings')
-                            ? 'bg-brand-50 text-brand-700 font-bold'
-                            : 'text-espresso-800 hover:bg-espresso-100/70'
-                        }`}
+                        className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold transition-colors ${location.pathname.startsWith('/settings')
+                          ? 'bg-brand-50 text-brand-700 font-bold'
+                          : 'text-espresso-800 hover:bg-espresso-100/70'
+                          }`}
                       >
                         <span className="flex items-center gap-2.5">
                           <Settings size={15} className={location.pathname.startsWith('/settings') ? 'text-brand-600' : 'text-espresso-500'} />
@@ -851,11 +841,10 @@ const Layout = () => {
                           navigate('/team');
                           profileButtonRef.current?.focus();
                         }}
-                        className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold transition-colors ${
-                          location.pathname.startsWith('/team')
-                            ? 'bg-brand-50 text-brand-700 font-bold'
-                            : 'text-espresso-800 hover:bg-espresso-100/70'
-                        }`}
+                        className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold transition-colors ${location.pathname.startsWith('/team')
+                          ? 'bg-brand-50 text-brand-700 font-bold'
+                          : 'text-espresso-800 hover:bg-espresso-100/70'
+                          }`}
                       >
                         <span className="flex items-center gap-2.5">
                           <Users size={15} className={location.pathname.startsWith('/team') ? 'text-brand-600' : 'text-espresso-500'} />
@@ -902,11 +891,10 @@ const Layout = () => {
                                   setSwitchingCompanyId(null);
                                 }
                               }}
-                              className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-xs transition-colors ${
-                                isCurrent
-                                  ? 'bg-espresso-100 text-espresso-900 font-bold'
-                                  : 'text-espresso-700 hover:bg-espresso-50 font-semibold'
-                              }`}
+                              className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-xs transition-colors ${isCurrent
+                                ? 'bg-espresso-100 text-espresso-900 font-bold'
+                                : 'text-espresso-700 hover:bg-espresso-50 font-semibold'
+                                }`}
                             >
                               <div className="flex items-center gap-2 min-w-0">
                                 <div className="h-6 w-6 rounded-md bg-white border border-espresso-200 flex items-center justify-center shrink-0 overflow-hidden text-[10px] font-bold text-espresso-700">

@@ -10,9 +10,7 @@ import {
   Square, 
   ClipboardCheck, 
   Building2, 
-  Package, 
-  AlertCircle,
-  HelpCircle
+  AlertCircle
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api, { parseApiError, isFractionalUnit } from '../lib/api';
@@ -50,7 +48,7 @@ const AuditForm = () => {
           if (whRes.data?.length > 0) {
             setSelectedWarehouse(whRes.data[0]._id);
           }
-        } catch (err) {
+        } catch {
           setError('Failed to load warehouses and product inventory');
         }
       };

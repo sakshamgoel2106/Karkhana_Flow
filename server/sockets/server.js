@@ -8,6 +8,7 @@ const { resolveCacheEnvironment, getRedisConfig } = require('../config/redis.con
 const { RATE_LIMIT_POLICIES, SOCKET_CONCURRENT_LIMIT_PER_USER } = require('../config/rateLimit.config');
 const { evaluateRateLimit, extractClientIp } = require('../middleware/rateLimit.middleware');
 const { getRedisClient, connectRedis } = require('../services/redis.service');
+const { extractAuthCookieToken } = require('../utils/authCookie');
 const Membership = require('../models/Membership');
 const User = require('../models/User');
 
@@ -81,9 +82,14 @@ async function releaseUserConnectionSlot(userId, socketId) {
 
 function createSocketAuthMiddleware({ enforceRateLimitInTest = false, maxConcurrentPerUser = SOCKET_CONCURRENT_LIMIT_PER_USER, io } = {}) {
   // Reuse the existing JWT, token version, membership and company checks.
-  // A socket always selects one explicit workspace. No implicit company fallback.
+  // Accepts HttpOnly cookie from browser handshakes or explicit token for API/test clients.
   return async function authorize(socket, next) {
-    const { token, companyId } = socket.handshake.auth || {};
+    const { token: handshakeToken, companyId } = socket.handshake.auth || {};
+    const cookieToken = extractAuthCookieToken(socket.request);
+    const token =
+      typeof handshakeToken === 'string' && handshakeToken.trim()
+        ? handshakeToken.trim()
+        : cookieToken;
     socket.handshake.auth = {};
     const denied = (code, extra = {}) =>
       next(Object.assign(new Error(extra.message || 'Connection unavailable'), { data: { code, ...extra } }));

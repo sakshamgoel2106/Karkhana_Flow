@@ -1,8 +1,8 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import {
-  Users, UserPlus, Mail, Shield, Building2, MapPin, CheckCircle2, XCircle,
-  Clock, Trash2, Copy, Check, RefreshCw, X, Search, MoreVertical, Edit3,
-  Send, History, Eye, Ban, AlertTriangle, ChevronRight, Lock, UserCheck
+  Users, UserPlus, Mail, Shield, CheckCircle2,
+  Trash2, Copy, Check, RefreshCw, X, Search, MoreVertical, Edit3,
+  History, Eye, Ban, AlertTriangle, ChevronRight, Lock, UserCheck
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useAuth } from '../context/AuthContext';

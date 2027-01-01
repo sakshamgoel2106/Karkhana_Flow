@@ -16,7 +16,7 @@ import { formatSupplierAddress, formatPaymentTermsLabel } from '../lib/supplierU
 
 export default function Suppliers() {
   const navigate = useNavigate();
-  const { can, isManagerOrAdmin } = usePermissions();
+  const { can } = usePermissions();
   const canManageSuppliers = can('suppliers.create') || can('suppliers.update');
 
   const [suppliers, setSuppliers] = useState([]);
